@@ -1,0 +1,105 @@
+{
+  "name": "profitpilot",
+  "private": true,
+  "scripts": {
+    "build": "prisma generate && react-router build",
+    "dev": "react-router dev",
+    "shopify:dev": "shopify app dev",
+    "config:link": "shopify app config link",
+    "generate": "shopify app generate",
+    "shopify:deploy": "shopify app deploy",
+    "config:use": "shopify app config use",
+    "env": "shopify app env",
+    "start:node": "react-router-serve ./build/server/index.js",
+    "docker-start": "npm run setup && npm run start:node",
+    "setup": "prisma generate && prisma migrate deploy",
+    "lint": "eslint --ignore-path .gitignore --cache --cache-location ./node_modules/.cache/eslint .",
+    "shopify": "shopify",
+    "prisma": "prisma",
+    "graphql-codegen": "graphql-codegen",
+    "vite": "vite",
+    "typecheck": "react-router typegen && tsc --noEmit",
+    "security:audit": "npm audit --omit=dev",
+    "db:deploy": "prisma migrate deploy",
+    "security:encrypt-sessions": "node scripts/encrypt-existing-sessions.mjs",
+    "test:refunds": "node --experimental-strip-types scripts/test-refund-reconciliation.mjs",
+    "test:profit-quality": "node --experimental-strip-types scripts/test-profit-quality.mjs",
+    "audit:cloudflare": "node scripts/audit-cloudflare-runtime.mjs",
+    "test:load:multi-shop": "k6 run scripts/load-test-multi-shop.js",
+    "test:profit-intelligence": "node --experimental-strip-types scripts/test-profit-intelligence.mjs",
+    "test:session-crypto": "node scripts/test-session-crypto.mjs",
+    "test:provider-token-crypto": "node scripts/test-provider-token-crypto.mjs",
+    "test:node-token-crypto": "node scripts/test-node-token-crypto.mjs",
+    "migrate:profit-js": "node scripts/transpile-typescript-module.mjs app/lib/profit.server.ts app/lib/profit.server.js",
+    "migrate:sync-js": "node scripts/transpile-typescript-module.mjs app/lib/sync-queue.server.ts app/lib/sync-queue.server.js",
+    "migrate:pdf-js": "node scripts/transpile-typescript-module.mjs app/lib/pdf.server.ts app/lib/pdf.server.js",
+    "migrate:server-js": "node scripts/transpile-typescript-module.mjs app/lib/profit.server.ts app/lib/profit.server.js && node scripts/transpile-typescript-module.mjs app/lib/sync-queue.server.ts app/lib/sync-queue.server.js && node scripts/transpile-typescript-module.mjs app/lib/pdf.server.ts app/lib/pdf.server.js",
+    "preview": "npm run build && vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "cf-typegen": "wrangler types && react-router typegen"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "@react-router/dev": "7.18.2",
+    "@react-router/fs-routes": "7.18.2",
+    "@react-router/node": "7.18.2",
+    "@react-router/serve": "7.18.2",
+    "@shopify/app-bridge-react": "^4.2.4",
+    "@shopify/shopify-app-react-router": "^3.0.1",
+    "@shopify/shopify-app-session-storage-prisma": "^11.0.0",
+    "isbot": "^5.1.31",
+    "prisma": "^6.19.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router": "7.18.2",
+    "vite-tsconfig-paths": "^6.0.4",
+    "@sfpy/node-core": "^0.3.7",
+    "@prisma/adapter-neon": "^6.19.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.2",
+    "wrangler": "^4.173.1",
+    "@shopify/api-codegen-preset": "^2.0.0",
+    "@shopify/polaris-types": "1.0.1",
+    "@types/eslint": "^9.6.1",
+    "@types/node": "^25.5.2",
+    "@types/react": "^18.3.25",
+    "@types/react-dom": "^18.3.7",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
+    "@typescript-eslint/parser": "^6.21.0",
+    "eslint": "^8.57.1",
+    "eslint-import-resolver-typescript": "^4.4.4",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "graphql-config": "^5.1.1",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1"
+  },
+  "workspaces": {
+    "packages": [
+      "extensions/*"
+    ]
+  },
+  "trustedDependencies": [
+    "@shopify/plugin-cloudflare"
+  ],
+  "overrides": {
+    "p-map": "^4.0.0",
+    "qs": "^6.16.0"
+  },
+  "resolutions": {
+    "qs": "^6.16.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "qs": "^6.16.0"
+    }
+  }
+}
