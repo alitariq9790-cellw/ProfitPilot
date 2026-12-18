@@ -1,0 +1,455 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider   = "prisma-client"
+  output     = "../app/generated/prisma"
+  engineType = "client"
+  runtime    = "workerd"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+
+model Expense {
+  id          String   @id @default(cuid())
+  shop        String
+  description String
+  category    String
+  amount      Float
+  incurredAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([shop, incurredAt])
+}
+
+
+// Immutable per-order-line cost record. The first capture is retained so later
+// edits to a Shopify variant's current inventory cost do not rewrite old COGS.
+model OrderLineCostSnapshot {
+  id                 String   @id @default(cuid())
+  shop               String
+  orderId            String
+  orderName          String?
+  orderLineItemId    String
+  productVariantId   String?
+  productTitle       String
+  variantTitle       String?
+  quantityAtCapture  Int
+  unitCost           Float?
+  currencyCode       String?
+  orderCreatedAt     DateTime
+  capturedAt         DateTime @default(now())
+  captureSource      String   @default("dashboard_first_seen")
+
+  @@unique([shop, orderLineItemId])
+  @@index([shop, orderCreatedAt])
+  @@index([shop, productVariantId, orderCreatedAt])
+}
+
+
+model OrderSyncJob {
+  id          String   @id @default(cuid())
+  shop        String
+  orderId     String
+  topic       String
+  status      String   @default("pending")
+  attempts    Int      @default(0)
+  lastError   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  processedAt DateTime?
+  lockedAt    DateTime?
+  lockToken   String?
+
+  @@unique([shop, orderId, topic])
+  @@index([status, createdAt])
+  @@index([shop, status])
+}
+
+
+// Marketing spend entered by the merchant. It supports blended efficiency
+// reporting without pretending to provide campaign-level attribution.
+model MarketingSpend {
+  id          String   @id @default(cuid())
+  shop        String
+  channel     String
+  campaign    String?
+  amount      Float
+  spendDate   DateTime
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([shop, spendDate])
+  @@index([shop, channel, spendDate])
+}
+
+
+// Advertising provider OAuth credentials. Tokens are AES-256-GCM encrypted at rest.
+model AdPlatformConnection {
+  id String @id @default(cuid())
+  shop String
+  provider String
+  externalAccountId String?
+  accountName String?
+  accessTokenEncrypted String
+  refreshTokenEncrypted String?
+  tokenExpiresAt DateTime?
+  scopes String?
+  status String @default("connected")
+  lastSyncedAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  syncLeaseUntil DateTime?
+  syncLeaseToken String?
+  @@unique([shop, provider, externalAccountId])
+  @@index([shop, provider])
+}
+
+model AdSpendDaily {
+  id String @id @default(cuid())
+  shop String
+  provider String
+  externalAccountId String
+  campaignId String
+  campaignName String
+  spendDate DateTime
+  spend Float
+  currency String
+  impressions Int?
+  clicks Int?
+  syncedAt DateTime @default(now())
+  @@unique([shop, provider, externalAccountId, campaignId, spendDate])
+  @@index([shop, spendDate])
+}
+
+model OAuthState {
+  id String @id @default(cuid())
+  state String @unique
+  shop String
+  provider String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([expiresAt])
+}
+
+
+// Consent-aware Shopify Web Pixel events. clientId is Shopify's pseudonymous
+// pixel visitor ID; no email, phone, or raw customer profile is stored.
+model AttributionPixelConfig {
+  id          String   @id @default(cuid())
+  shop        String   @unique
+  pixelId     String?
+  publicToken String   @unique
+  status      String   @default("pending")
+  firstTouchWeight Int @default(40)
+  middleTouchWeight Int @default(20)
+  lastTouchWeight Int @default(40)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AttributionTouchpoint {
+  id          String   @id @default(cuid())
+  shop        String
+  eventId     String
+  clientId    String
+  orderId     String?
+  eventName   String
+  url         String?
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  occurredAt  DateTime
+  createdAt   DateTime @default(now())
+  @@unique([shop, eventId])
+  @@index([shop, clientId, occurredAt])
+  @@index([shop, orderId, occurredAt])
+  @@index([shop, occurredAt])
+}
+
+
+// Fixed-window request throttling for public storefront ingestion. Keys are HMACs, never raw IPs or visitor IDs.
+model ApiRateLimit {
+  key         String   @id
+  shop        String
+  count       Int      @default(0)
+  windowStart DateTime
+  expiresAt   DateTime
+  @@index([expiresAt])
+  @@index([shop, expiresAt])
+}
+
+
+// Merchant-downloadable compliance export. Customer identifiers are HMACed; the report expires automatically.
+model PrivacyDataRequest {
+  id          String   @id @default(cuid())
+  shop        String
+  requestKey  String
+  reportJson  String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+  @@unique([shop, requestKey])
+  @@index([shop, expiresAt])
+}
+
+
+
+// Normalized seller order data. Monetary values retain source currency and
+// separate gross sales, discounts, refunds and platform fees for reconciliation.
+
+
+model CustomerCohortMetric {
+  id String @id @default(cuid())
+  shop String
+  cohortMonth DateTime
+  periodIndex Int
+  customers Int @default(0)
+  retainedCustomers Int @default(0)
+  revenue Float @default(0)
+  currency String
+  source String @default("shopify_orders")
+  calculatedAt DateTime @default(now())
+  @@unique([shop, cohortMonth, periodIndex, source])
+  @@index([shop, cohortMonth])
+}
+
+model CustomDashboard {
+  id String @id @default(cuid())
+  shop String
+  name String
+  description String?
+  layout Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([shop, updatedAt])
+}
+
+model SavedSqlReport {
+  id String @id @default(cuid())
+  shop String
+  name String
+  description String?
+  queryTemplate String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([shop, updatedAt])
+}
+
+model AiOperatorAction {
+  id String @id @default(cuid())
+  shop String
+  actionType String
+  title String
+  explanation String
+  proposedPayload Json
+  status String @default("pending_approval")
+  approvedBy String?
+  executedAt DateTime?
+  result Json?
+  createdAt DateTime @default(now())
+  @@index([shop, status, createdAt])
+}
+
+// Short-lived per-shop dashboard cache. It prevents every page view from
+// re-fetching the full Shopify order history and recalculating profit.
+model ProfitTrendSnapshot {
+  id             String   @id @default(cuid())
+  shop           String
+  rangeDays      Int
+  snapshotDate   DateTime
+  revenue        Float
+  estimatedProfit Float
+  margin         Float
+  shippingFees   Float @default(0)
+  paymentFees    Float @default(0)
+  refundRate     Float @default(0)
+  createdAt      DateTime @default(now())
+
+  @@unique([shop, rangeDays, snapshotDate])
+}
+
+model DashboardSnapshotCache {
+  cacheKey          String   @id
+  shop              String
+  rangeDays         Int
+  payload           Json?
+  expiresAt         DateTime
+  refreshLockUntil  DateTime?
+  refreshLockToken  String?
+  updatedAt         DateTime @updatedAt
+
+  @@index([shop, rangeDays])
+  @@index([expiresAt])
+}
+
+
+
+
+// Safepay recurring subscription records. Activation is webhook-driven.
+model BillingSubscription {
+  id                     String   @id @default(cuid())
+  reference              String   @unique
+  customerEmail          String
+  planCode               String
+  safepayPlanId          String
+  safepaySubscriptionId  String?  @unique
+  status                 String   @default("PENDING")
+  lastTransactionId      String?
+  activatedAt            DateTime?
+  cancelledAt            DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@index([customerEmail, createdAt])
+  @@index([status, createdAt])
+}
+
+model SafepayWebhookEvent {
+  eventId      String   @id
+  eventType    String
+  payload      String
+  processedAt  DateTime?
+  createdAt    DateTime @default(now())
+  @@index([eventType, createdAt])
+}
+
+
+// Merchant operations modules: supplier costs, purchase orders, payout matching,
+// stock adjustments and competitor price observations. All records are tenant-scoped.
+model Supplier {
+  id          String   @id @default(cuid())
+  shop        String
+  name        String
+  email       String?
+  currency    String   @default("USD")
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  purchaseOrders PurchaseOrder[]
+  @@unique([shop, name])
+  @@index([shop, updatedAt])
+}
+
+model PurchaseOrder {
+  id          String   @id @default(cuid())
+  shop        String
+  supplierId  String
+  reference   String
+  status      String   @default("draft")
+  currency    String
+  subtotal    Float    @default(0)
+  freight     Float    @default(0)
+  duties      Float    @default(0)
+  otherCosts  Float    @default(0)
+  orderedAt   DateTime @default(now())
+  expectedAt  DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  @@unique([shop, reference])
+  @@index([shop, status, orderedAt])
+}
+
+model SettlementRecord {
+  id              String   @id @default(cuid())
+  shop            String
+  channel         String
+  externalRef     String
+  currency        String
+  expectedAmount  Float
+  receivedAmount  Float
+  settlementDate  DateTime
+  status          String   @default("needs_review")
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([shop, channel, externalRef])
+  @@index([shop, settlementDate])
+  @@index([shop, status])
+}
+
+model InventoryAdjustment {
+  id          String   @id @default(cuid())
+  shop        String
+  channel     String
+  sku         String
+  quantity    Int
+  reason      String
+  reference   String?
+  createdAt   DateTime @default(now())
+  @@index([shop, channel, sku, createdAt])
+}
+
+model CompetitorPriceObservation {
+  id              String   @id @default(cuid())
+  shop            String
+  sku             String
+  competitorName  String
+  productUrl      String?
+  observedPrice   Float
+  currency        String
+  observedAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+  @@index([shop, sku, observedAt])
+}
+
+
+// Meta Ads ad-level daily performance. Meta-reported purchases/revenue are estimates
+// attributed by Meta and are intentionally kept separate from reconciled store profit.
+model MetaAdInsightDaily {
+  id String @id @default(cuid())
+  shop String
+  externalAccountId String
+  adId String
+  adName String
+  adSetId String?
+  adSetName String?
+  campaignId String?
+  campaignName String?
+  spendDate DateTime
+  spend Float @default(0)
+  impressions Int @default(0)
+  clicks Int @default(0)
+  linkClicks Int @default(0)
+  ctr Float?
+  cpc Float?
+  cpm Float?
+  purchases Float @default(0)
+  purchaseValue Float @default(0)
+  purchaseRoas Float?
+  currency String
+  syncedAt DateTime @default(now())
+  @@unique([shop, externalAccountId, adId, spendDate])
+  @@index([shop, spendDate])
+  @@index([shop, campaignId, spendDate])
+}

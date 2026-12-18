@@ -1,0 +1,118 @@
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useLoaderData } from "react-router";
+import { authenticate } from "../shopify.server";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import { getProfitSnapshot } from "../lib/profit.server";
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const requestedRange = url.searchParams.get("range");
+  const range = (["7", "30", "90", "365"].includes(requestedRange ?? "") ? requestedRange : "30") as "7" | "30" | "90" | "365";
+  return getProfitSnapshot(admin, session.shop, range);
+};
+
+function money(value: number, currency: string) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+}
+
+export default function ProfitDashboard() {
+  const data = useLoaderData<typeof loader>();
+  const margin = data.revenue > 0 ? (data.estimatedProfit / data.revenue) * 100 : 0;
+  const adShare = data.revenue > 0 ? (data.adSpend / data.revenue) * 100 : 0;
+  return (
+    <s-page heading="Profit dashboard">
+      <s-section>
+        <s-stack direction="inline" gap="base" alignItems="center">
+          <s-badge color="success">Shop connected</s-badge>
+          <s-text color="subdued">{data.shop} · Last {data.rangeDays} days · {data.currency}</s-text>
+        </s-stack>
+        <s-paragraph>Product sales are calculated from discounted order lines less refunded product-line subtotals. Shipping charged to customers is shown separately. Actual carrier charges and payment processing fees must be entered under Expenses unless connected through a supported integration. Product costs are saved per order line; older backfills are first-seen estimates, not verified historical purchase costs.</s-paragraph>
+        <s-stack direction="inline" gap="small">
+          <s-button href="/app?range=7" variant={data.rangeDays === 7 ? "primary" : "secondary"}>7 days</s-button>
+          <s-button href="/app?range=30" variant={data.rangeDays === 30 ? "primary" : "secondary"}>30 days</s-button>
+          <s-button href="/app?range=90" variant={data.rangeDays === 90 ? "primary" : "secondary"}>90 days</s-button>
+          <s-button href="/app?range=365" variant={data.rangeDays === 365 ? "primary" : "secondary"}>12 months</s-button>
+        </s-stack>
+      </s-section>
+      {data.hasApiErrors && <s-section><s-banner tone="warning" heading="Some Shopify data could not be loaded">Check app permissions and Shopify API access.</s-banner></s-section>}
+      <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
+        <s-grid-item><s-section heading="Revenue"><s-heading>{money(data.revenue, data.currency)}</s-heading><s-text color="subdued">{data.orderCount} orders loaded</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Estimated profit (recorded costs)"><s-heading>{money(data.estimatedProfit, data.currency)}</s-heading><s-text color="subdued">{margin.toFixed(1)}% estimated margin</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Product costs"><s-heading>{money(data.cogs, data.currency)}</s-heading><s-text color="subdued">Known inventory unit costs</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Refunded product sales"><s-heading>{money(data.refundedProductSales, data.currency)}</s-heading><s-text color="subdued">Refunded product-line subtotals</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Shipping charged"><s-heading>{money(data.shippingRevenue, data.currency)}</s-heading><s-text color="subdued">Shipping charged on orders, before shipping refunds/costs</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Recorded expenses"><s-heading>{money(data.expenseTotal, data.currency)}</s-heading><s-text color="subdued">{data.expenseCount} entries</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Advertising spend"><s-heading>{money(data.adSpend, data.currency)}</s-heading><s-text color="subdued">{adShare.toFixed(1)}% of revenue · {data.adSpendSource}</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Profit after recorded costs"><s-heading>{money(data.estimatedProfit, data.currency)}</s-heading><s-text color="subdued">Net product sales + shipping revenue − known product costs − recorded expenses</s-text></s-section></s-grid-item>
+      </s-grid>
+      <s-section heading="Profit calculation">
+        <s-stack direction="block" gap="small">
+          <s-text>Gross product sales after discounts: {money(data.grossProductSales, data.currency)}</s-text>
+          <s-text>Less successfully processed product refunds: −{money(data.refundedProductSales, data.currency)}</s-text>
+          <s-text>Net product sales: {money(data.revenue, data.currency)}</s-text>
+          <s-text>Customer-paid shipping after shipping refunds: {money(data.shippingRevenue, data.currency)}</s-text>
+          <s-text>Less known product costs: −{money(data.cogs, data.currency)}</s-text>
+          <s-text>Less recorded expenses and synced Meta spend: −{money(data.expenseTotal, data.currency)}</s-text>
+          <s-divider /><s-heading>Estimated profit from recorded costs: {money(data.estimatedProfit, data.currency)}</s-heading>
+        </s-stack>
+      </s-section>
+      <s-section heading="Profit data coverage">
+        <s-stack direction="block" gap="small">
+          <s-badge tone={data.profitDataQuality.status === "Good source coverage" ? "success" : "warning"}>{data.profitDataQuality.status}</s-badge>
+          <s-text>Known product-cost coverage: {data.profitDataQuality.costCoveragePercent == null ? "Not measurable" : `${data.profitDataQuality.costCoveragePercent.toFixed(1)}%`}</s-text>
+          <s-text>Units with known cost: {data.profitDataQuality.knownCostUnits} / {data.profitDataQuality.totalCogsUnits}</s-text>
+          <s-text>Refund data: {data.profitDataQuality.refundStatus}</s-text>
+          <s-text>Expense data: {data.profitDataQuality.expenseStatus}</s-text>
+          {data.profitDataQuality.issues.map((issue) => <s-banner key={issue} tone="warning">{issue}</s-banner>)}
+          <s-paragraph>{data.profitDataQuality.disclaimer}</s-paragraph>
+        </s-stack>
+      </s-section>
+      <s-section heading="Profit alerts">
+        {data.refundDataIncomplete && <s-banner tone="warning" heading="Refund data needs review">Some refunds could not be confirmed as fully processed, or Shopify returned a page limit. They are not silently deducted from sales. Check the affected orders in Shopify before relying on the estimate.</s-banner>}
+        {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
+      </s-section>
+      <s-section heading="Product profit intelligence"><s-paragraph>{data.productProfitMethod} Meta advertising source: {data.adSpendSource}. Store margin comparison becomes available after at least two separate daily snapshots have been recorded for this reporting range.</s-paragraph></s-section>
+      <s-section heading="Top products by sales">
+        {data.products.length === 0 ? <s-paragraph>No orders found in the last 30 days.</s-paragraph> : <s-table>
+          <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>Units</s-table-header><s-table-header>Sales</s-table-header><s-table-header>Gross profit</s-table-header><s-table-header>Allocated net profit</s-table-header><s-table-header>Net margin</s-table-header></s-table-header-row>
+          <s-table-body>{data.products.slice(0, 8).map((product) => <s-table-row key={product.id}><s-table-cell>{product.title}</s-table-cell><s-table-cell>{product.units}</s-table-cell><s-table-cell>{money(product.revenue, data.currency)}</s-table-cell><s-table-cell>{product.missingCostUnits ? "Incomplete cost" : money(product.profit, data.currency)}</s-table-cell><s-table-cell>{product.netProfit == null ? "Incomplete cost" : money(product.netProfit, data.currency)}</s-table-cell><s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell></s-table-row>)}</s-table-body>
+        </s-table>}
+      </s-section>
+      <s-section heading="Refund and return reconciliation">
+        <s-stack direction="block" gap="small">
+          <s-text>Successfully processed product refunds: {money(data.refundedProductSales, data.currency)}</s-text>
+          <s-text>Successfully processed shipping refunds: {money(data.refundedShipping, data.currency)}</s-text>
+          <s-text>Refund reconciliation status: {data.refundDataIncomplete ? "Review required" : "No incomplete refunds detected in the loaded orders"}</s-text>
+          <s-paragraph>Refunded product quantities marked NO_RESTOCK remain in cost of goods sold because the merchant did not return those units to inventory. Returned/restocked quantities are excluded from retained-unit COGS. Shopify refund transactions must be successful before the refund is deducted from sales.</s-paragraph>
+        </s-stack>
+      </s-section>
+      <s-section heading="Shopify reconciliation check">
+        <s-stack direction="block" gap="small">
+          <s-text>Our net product sales: {money(data.revenue, data.currency)}</s-text>
+          <s-text>Shopify current order subtotal benchmark: {money(data.shopifySubtotalBenchmark, data.currency)}</s-text>
+          <s-text>Difference: {money(data.revenueVariance, data.currency)}</s-text>
+          <s-paragraph>A difference can occur because Shopify's current subtotal and this app's refunded-line calculation use different refund and order-edit treatment. Compare the same dates and timezone in Shopify Analytics before relying on the estimate.</s-paragraph>
+        </s-stack>
+      </s-section>
+      <s-section heading="Profit data quality">
+        <s-stack direction="block" gap="small">
+          <s-text>Orders included: {data.orderCount}</s-text>
+          <s-text>Cancelled orders excluded: {data.skippedCancelledOrders}</s-text>
+          <s-text>Order lines without a known unit cost: {data.missingCostLines}</s-text>
+          <s-text>Units without a known unit cost: {data.missingCostUnits}</s-text>
+          <s-text>Known-cost unit coverage: {data.profitDataQuality.costCoveragePercent == null ? "Not measurable" : `${data.profitDataQuality.costCoveragePercent.toFixed(1)}%`}</s-text>
+          <s-text>Expenses included in this period: {data.expenseCount}</s-text>
+          <s-text>Webhook sync jobs waiting: {data.syncQueue.pending ?? 0}</s-text>
+          <s-text>Webhook sync jobs failed: {data.syncQueue.failed ?? 0}</s-text>
+        </s-stack>
+      </s-section>
+      <s-section heading="Expense breakdown">
+        {data.expenseBreakdown.length === 0 ? <s-paragraph>Add expenses to see where your money is going.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Category</s-table-header><s-table-header>Amount</s-table-header></s-table-header-row><s-table-body>{data.expenseBreakdown.map((item) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+      </s-section>
+      {(data.missingCostLines > 0 || data.reachedSafetyLimit) && <s-section><s-banner tone="warning" heading="Profit data is incomplete">{data.missingCostLines > 0 ? `${data.missingCostLines} order line(s) are missing product costs. ` : ""}{data.reachedSafetyLimit ? "The dashboard reached its 10,000-order safety limit; background syncing is needed for larger stores." : ""}</s-banner></s-section>}
+      <s-section slot="aside" heading="Improve accuracy"><s-unordered-list><s-list-item>Enter accurate unit costs for every product in Shopify.</s-list-item><s-list-item>Record actual carrier charges and payment processing fees under Expenses; customer-paid shipping is not the same as carrier cost.</s-list-item><s-list-item>Use the Shipping and Payment fees expense categories for these costs.</s-list-item><s-list-item>Connect Meta Ads and sync ad-level spend; product allocations remain blended until reliable SKU-level attribution is available.</s-list-item><s-list-item>Review the estimate; it is not a reconciled accounting statement.</s-list-item></s-unordered-list></s-section>
+    </s-page>
+  );
+}
+export const headers: HeadersFunction = (args) => boundary.headers(args);
