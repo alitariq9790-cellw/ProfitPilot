@@ -14,6 +14,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const form = await request.formData();
+  if (form.get("privacyConsent") !== "yes") return Response.json({ ok: false, error: "Please confirm that aggregated financial metrics will be sent to Google Gemini." }, { status: 400 });
   const allowedShops = (process.env.GEMINI_FOUNDATION_SHOPS || "")
     .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
   if (!allowedShops.includes(shop.toLowerCase())) {
@@ -57,7 +59,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       missingCostLines: snapshot.missingCostLines,
       alerts: snapshot.alerts.slice(0, 8).map((item: any) => ({ title: item.title, detail: item.detail })),
       topProducts: snapshot.products.slice(0, 5).map((item: any) => ({
-        product: item.title, sales: item.revenue, netProfit: item.netProfit, netMargin: item.netMargin,
+        product: `Product ${snapshot.products.indexOf(item) + 1}`, sales: item.revenue, netProfit: item.netProfit, netMargin: item.netMargin,
       })),
     };
 
@@ -95,8 +97,9 @@ export default function ProfitManager() {
   const result = useActionData<typeof action>();
   return <s-page heading="AI Profit Manager">
     <s-section>
-      <s-banner tone="info" heading="Gemini-powered financial insights">Generate a concise report from this store's 30-day financial aggregates. ProfitPilot calculates the figures; Gemini explains the patterns and suggests actions.</s-banner>
+      <s-banner tone="info" heading="Gemini-powered financial insights">Generate a concise report from this store's 30-day financial aggregates. ProfitPilot calculates the figures; Gemini explains the patterns and suggests actions. Google may use free-tier prompts and responses to improve its products. Do not use this free-tier integration for confidential or regulated financial data.</s-banner>
       <Form method="post">
+        <label style={{ display: "block", marginBottom: 12 }}><input type="checkbox" name="privacyConsent" value="yes" required /> I understand that aggregated store financial metrics will be sent to Google Gemini. The free-tier data handling terms apply.</label>
         <s-button variant="primary" submit>Generate AI financial report</s-button>
       </Form>
       {result?.ok && <s-section heading="Your AI financial report">
