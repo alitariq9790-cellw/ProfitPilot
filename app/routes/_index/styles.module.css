@@ -44,3 +44,54 @@
 .ctaSection { max-width: 1440px; margin: auto; padding: 110px 8%; display: grid; grid-template-columns: 1.2fr .8fr; align-items: center; gap: 8%; }.ctaSection h2 { font-size: clamp(37px,4.3vw,56px); }.ctaSection p { max-width: 410px; }.loginCard { padding: 26px; border-radius: 14px; border: 1px solid rgba(255,255,255,.11); background: linear-gradient(145deg,#191e31,#101525); box-shadow: 0 20px 70px rgba(0,0,0,.22); }.loginCardTop { display: flex; gap: 12px; align-items: center; padding-bottom: 22px; border-bottom: 1px solid rgba(255,255,255,.08); }.loginCardTop b,.loginCardTop small { display: block; }.loginCardTop b { font-size: 13px; }.loginCardTop small { color: #858ca0; font-size: 9px; margin-top: 4px; }.form { display: grid; gap: 10px; padding-top: 22px; }.form label { color: #bfc3d1; font-size: 10px; font-weight: 650; }.form input { width: 100%; border: 1px solid #373d54; border-radius: 7px; padding: 13px; background: #0b1020; color: #fff; outline: none; font: inherit; font-size: 11px; }.form input:focus { border-color: #a99bff; box-shadow: 0 0 0 3px rgba(169,155,255,.12); }.form button { border: 0; border-radius: 7px; padding: 14px; margin-top: 5px; background: #a99bff; color: #101020; font-size: 11px; font-weight: 800; cursor: pointer; }.form button span { margin-left: 9px; }.form>small { color: #777f93; font-size: 8px; }.footer { max-width: 1440px; margin: auto; border-top: 1px solid rgba(255,255,255,.08); padding: 26px 5.5%; display: flex; align-items: center; justify-content: space-between; color: #747b8f; font-size: 9px; }.footer .brand { font-size: 15px; }.footer .brandMark { width: 25px; height: 25px; font-size: 18px; }
 @media (max-width: 900px) { .nav { display: none; }.hero { grid-template-columns: 1fr; padding-top: 75px; gap: 55px; }.heroCopy { max-width: 680px; }.heroVisual { max-width: 700px; width: 100%; margin: auto; transform: none; }.measureSection { padding: 75px 6%; grid-template-columns: 1fr; gap: 45px; }.ctaSection { padding: 85px 6%; grid-template-columns: 1fr 1fr; gap: 5%; } }
 @media (max-width: 640px) { .header { height: 66px; padding: 0 5%; }.headerActions { gap: 12px; }.loginLink { display: none; }.headerCta { padding: 11px 13px; font-size: 10px; }.hero { padding: 65px 5% 65px; min-height: 0; }.hero h1 { font-size: 47px; letter-spacing: -2.7px; }.heroText { font-size: 13px; }.heroActions { gap: 15px; flex-wrap: wrap; }.heroProof { margin-top: 30px; }.heroVisual { padding: 13px; border-radius: 12px; }.metric { padding: 10px 7px; }.metric small { font-size: 7px; }.metric strong { font-size: 16px; }.metric em { font-size: 8px; }.chartPanel { padding: 11px 9px 6px; }.chart { height: 145px; }.chart svg { height: 125px; }.visualBottom { grid-template-columns: 1fr; }.aiCard { min-height: 65px; }.channelNames { justify-content: center; gap: 17px 24px; }.channelNames span { font-size: 11px; }.featureSection { padding: 75px 5% 65px; }.featureGrid { grid-template-columns: 1fr; }.featureCard { min-height: 315px; }.sectionIntro h2,.measureCopy h2 { font-size: 37px; }.measureSection { padding: 70px 5%; }.stackVisual { padding: 14px; }.stackRow { grid-template-columns: 25px 82px 1fr 30px; gap: 7px; }.stackRow b { font-size: 9px; }.ctaSection { padding: 75px 5%; grid-template-columns: 1fr; gap: 35px; }.ctaSection h2 { font-size: 42px; }.footer { padding: 22px 5%; flex-wrap: wrap; gap: 15px; }.footer>span:nth-child(2) { display: none; } }
+
+
+/* Light theme */
+:global(body) { background: #f7f8fc; color: #20263a; }
+.site { background: #f7f8fc; color: #20263a; --muted: #667085; --purple: #7564dc; --green: #159b78; }
+.header { border-bottom-color: #e7e9f0; }
+.brand { color: #20263a; }
+.brandAccent { color: #7564dc; }
+.nav a,.loginLink { color: #596174; }
+.nav a:hover,.loginLink:hover { color: #20263a; }
+.headerCta,.primaryCta,.form button { background: #7564dc; color: #fff; }
+.headerCta:hover,.primaryCta:hover,.form button:hover { background: #6654ce; }
+.eyebrow,.hero h1 span,.sectionIntro h2 span,.measureCopy h2 span,.ctaSection h2 span { color: #7564dc; }
+.heroText,.sectionIntro p,.measureCopy>p,.ctaSection p { color: #626b7d; }
+.secondaryCta { color: #394256; }
+.heroProof { color: #727b8d; }
+.avatarStack i { border-color: #f7f8fc; }
+.heroVisual { background: linear-gradient(145deg,#ffffff,#f0f2fa); border-color: #e2e5ef; box-shadow: 0 28px 75px rgba(31,39,67,.12),0 0 55px rgba(117,100,220,.07); }
+.visualTop { color: #394256; }
+.period { color: #687286; border-color: #dfe3ed; }
+.metric,.channelCard,.aiCard { background: #fff; border-color: #e7e9f0; }
+.metric small,.chartHeading small,.chartLegend,.channelCard small,.aiCard small { color: #727b8d; }
+.metric strong,.chartHeading b,.channelCard b,.aiCard b { color: #20263a; }
+.chartPanel { background: #f8f9fd; border-color: #e7e9f0; }
+.chartLines i { border-color: #e3e6ef; }
+.chartDates,.previewNote { color: #8790a2; }
+.aiCard p { color: #687286; }
+.channelStrip { background: #eef0f8; border-color: #e1e4ed; }
+.channelStrip p { color: #727b8d; }
+.channelNames span { color: #485267; opacity: 1; }
+.featureCard { background: linear-gradient(145deg,#fff,#f1f3fa); border-color: #e4e7f0; box-shadow: 0 12px 35px rgba(31,39,67,.045); }
+.featureNumber { color: #727b8d; }
+.featureCard p { color: #626b7d; }
+.featureCard>a,.stackFooter b { color: #7564dc; }
+.aiMini { background: #f1efff; border-color: #e1dcff; }
+.aiMini small { color: #687286; }
+.measureSection { background: #eef0f8; border-color: #e1e4ed; }
+.measureCopy li span,.stackHeader,.stackFooter { color: #727b8d; }
+.stackVisual { background: linear-gradient(145deg,#fff,#f4f5fb); border-color: #e2e5ef; box-shadow: 0 20px 55px rgba(31,39,67,.08); }
+.stackHeader,.stackRow { border-color: #e7e9f0; }
+.stackRow b { color: #30394e; }
+.stackTrack { background: #e5e8f1; }
+.stackRow small { color: #626b7d; }
+.loginCard { background: linear-gradient(145deg,#fff,#f3f4fa); border-color: #e2e5ef; box-shadow: 0 18px 55px rgba(31,39,67,.09); }
+.loginCardTop { border-color: #e7e9f0; }
+.loginCardTop b { color: #20263a; }
+.loginCardTop small,.form>small { color: #727b8d; }
+.form label { color: #485267; }
+.form input { background: #fff; border-color: #d9deea; color: #20263a; }
+.footer { border-color: #e1e4ed; color: #727b8d; }
+.footer .brand { color: #20263a; }
