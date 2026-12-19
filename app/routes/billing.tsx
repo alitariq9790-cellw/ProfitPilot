@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
-import { Form, useActionData, useLoaderData } from "react-router";
+import { Form, redirect, useActionData, useLoaderData } from "react-router";
 import type { CSSProperties } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
@@ -17,9 +17,13 @@ function configured() {
   return Boolean(process.env.SAFEPAY_SECRET_KEY && process.env.SAFEPAY_WEBHOOK_SECRET && process.env.SAFEPAY_CHECKOUT_HOST && plans.foundation.planId && plans.automate.planId && plans.foundation.amount > 0 && plans.automate.amount > 0);
 }
 export async function loader(_args: LoaderFunctionArgs) {
+  // Temporary test mode: skip Safepay checkout unless explicitly re-enabled.
+  if (process.env.PAYMENTS_ENABLED !== "true") throw redirect("/auth/login");
   return Response.json({ plans, configured: configured(), currency: "USD" });
 }
 export async function action({ request }: ActionFunctionArgs) {
+  // Keep the Safepay implementation available for launch, but bypass it in test mode.
+  if (process.env.PAYMENTS_ENABLED !== "true") throw redirect("/auth/login");
   const form = await request.formData();
   const email = String(form.get("email") || "").trim().toLowerCase();
   const planCode = String(form.get("plan") || "");
