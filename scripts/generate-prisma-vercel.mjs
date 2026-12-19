@@ -6,9 +6,11 @@ import path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const schemaPath = path.join(root, "prisma", "schema.prisma");
 const vercelSchemaPath = path.join(root, "prisma", "schema.vercel.prisma");
+const entryPath = path.join(root, "app", "entry.server.tsx");
 
 const schema = await readFile(schemaPath, "utf8");
-const runtimeLine = /(^\s*runtime\s*=\s*)"workerd"(\s*$)/m;
+const originalEntry = await readFile(entryPath, "utf8");
+const runtimeLine = /(^\\s*runtime\\s*=\\s*)"workerd"(\\s*$)/m;
 
 if (!runtimeLine.test(schema)) {
   throw new Error('Expected Prisma generator runtime = "workerd" in prisma/schema.prisma.');
@@ -19,19 +21,50 @@ if (vercelSchema === schema) {
   throw new Error("Could not create the Node.js Prisma schema for Vercel.");
 }
 
-try {
-  await writeFile(vercelSchemaPath, vercelSchema, { flag: "wx" });
-  const command = process.platform === "win32" ? "npx.cmd" : "npx";
-  const result = spawnSync(command, ["prisma", "generate", "--schema", vercelSchemaPath], {
+const vercelEntry = `import { handleRequest } from "@vercel/react-router/entry.server";
+import type { AppLoadContext, EntryContext } from "react-router";
+import { addDocumentResponseHeaders } from "./shopify.server";
+
+export default async function (
+  request: Request,
+  responseStatusCode: number,
+  responseHeaders: Headers,
+  routerContext: EntryContext,
+  loadContext?: AppLoadContext,
+): Promise<Response> {
+  addDocumentResponseHeaders(request, responseHeaders);
+  return handleRequest(
+    request,
+    responseStatusCode,
+    responseHeaders,
+    routerContext,
+    loadContext,
+  );
+}
+`;
+
+function run(command, args) {
+  const result = spawnSync(command, args, {
     cwd: root,
     stdio: "inherit",
     env: process.env,
   });
-
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`Prisma generation for Vercel failed with exit code ${result.status}.`);
+    throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}.`);
   }
+}
+
+try {
+  await writeFile(vercelSchemaPath, vercelSchema, { flag: "wx" });
+  const command = process.platform === "win32" ? "npx.cmd" : "npx";
+  run(command, ["prisma", "generate", "--schema", vercelSchemaPath]);
+
+  // Keep the Cloudflare-specific streaming entry locally; Vercel's documented
+  // entry handler is used only for this Vercel build.
+  await writeFile(entryPath, vercelEntry);
+  run(command, ["react-router", "build"]);
 } finally {
+  await writeFile(entryPath, originalEntry);
   await unlink(vercelSchemaPath).catch(() => {});
 }
