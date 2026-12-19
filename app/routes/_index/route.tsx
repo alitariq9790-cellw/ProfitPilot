@@ -27,8 +27,8 @@ export default function App() {
           <a href="#integrations">Integrations</a>
         </nav>
         <div className={styles.headerActions}>
-          <a className={styles.loginLink} href="/billing">Plans</a>
-          <a className={styles.headerCta} href="/billing">Get started <span>↗</span></a>
+          <a className={styles.loginLink} href="/auth/login">Connect store</a>
+          <a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a>
         </div>
       </header>
 
@@ -39,7 +39,7 @@ export default function App() {
           <h1>Turn ad spend into <span>profitable growth.</span></h1>
           <p className={styles.heroText}>One clear view of your sales, marketing and margins. Understand what drives growth across every store and channel—and know what to do next.</p>
           <div className={styles.heroActions}>
-            <a className={styles.primaryCta} href="/billing">Explore your dashboard <span>→</span></a>
+            <a className={styles.primaryCta} href="/auth/login">Explore your dashboard <span>→</span></a>
             <a className={styles.secondaryCta} href="#platform">See how it works <span>↓</span></a>
           </div>
           <div className={styles.heroProof}><span className={styles.avatarStack}><i> S </i><i> T </i><i> W </i><i> e </i></span><span>One workspace. Multiple commerce channels.</span></div>
@@ -113,7 +113,7 @@ export default function App() {
       <section className={styles.ctaSection} id="get-started">
         <div><div className={styles.eyebrow}>YOUR NEXT GROWTH DECISION STARTS HERE</div><h2>Make every growth dollar<br/><span>work harder.</span></h2><p>Connect your store and bring your business performance into focus.</p></div>
         <div className={styles.loginCard}><div className={styles.loginCardTop}><span className={styles.brandMark}>p</span><div><b>Get started</b><small>Open your commerce dashboard</small></div></div>
-          <div className={styles.form}><a className={styles.primaryCta} href="/billing">Choose a plan & continue <span>→</span></a><small>Choose your plan and complete payment before connecting your stores.</small></div>
+          <div className={styles.form}><a className={styles.primaryCta} href="/auth/login">Connect your Shopify store <span>→</span></a><small>No payment required during testing. Connect your Shopify store to open ProfitPilot.</small></div>
         </div>
       </section>
       <footer className={styles.footer}><a className={styles.brand} href="/"><span className={styles.brandMark}>p</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a><span>Commerce performance, made clearer.</span><span>© 2026 ProfitPilot</span></footer>
