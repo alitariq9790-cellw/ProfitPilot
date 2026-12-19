@@ -33,6 +33,8 @@ if (host === "localhost") {
   };
 }
 
+const isVercel = process.env.VERCEL === "1";
+
 export default defineConfig({
   server: {
     allowedHosts: [host],
@@ -42,13 +44,14 @@ export default defineConfig({
     fs: { allow: ["app", "node_modules"] },
   },
   plugins: [
-    cloudflare({ viteEnvironment: { name: "ssr" } }),
+    // Vercel uses its React Router preset/runtime; Cloudflare's Worker plugin
+    // must only run for Cloudflare deployments and local Shopify development.
+    ...(!isVercel ? [cloudflare({ viteEnvironment: { name: "ssr" } })] : []),
     reactRouter(),
     tsconfigPaths(),
   ],
   // Prisma generates its runtime entry under node_modules/.prisma.
-  // Bundle the client into the Worker SSR build so Vite does not leave
-  // the generated .prisma/client import for the Worker runtime to resolve.
+  // Bundle the client into the SSR build so Vite can resolve the generated client.
   ssr: {
     noExternal: ["@prisma/client"],
   },
