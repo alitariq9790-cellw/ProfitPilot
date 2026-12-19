@@ -10,7 +10,7 @@ const entryPath = path.join(root, "app", "entry.server.tsx");
 
 const schema = await readFile(schemaPath, "utf8");
 const originalEntry = await readFile(entryPath, "utf8");
-const runtimeLine = /(^\\s*runtime\\s*=\\s*)"workerd"(\\s*$)/m;
+const runtimeLine = /(^\s*runtime\s*=\s*)"workerd"(\s*$)/m;
 
 if (!runtimeLine.test(schema)) {
   throw new Error('Expected Prisma generator runtime = "workerd" in prisma/schema.prisma.');
