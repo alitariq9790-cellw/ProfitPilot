@@ -40,7 +40,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": "22.x"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
