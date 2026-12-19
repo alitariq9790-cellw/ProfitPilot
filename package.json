@@ -2,7 +2,7 @@
   "name": "profitpilot",
   "private": true,
   "scripts": {
-    "build": "prisma generate && react-router build",
+    "build": "if [ \"$VERCEL\" = \"1\" ]; then node scripts/generate-prisma-vercel.mjs; else prisma generate; fi && react-router build",
     "dev": "react-router dev",
     "shopify:dev": "shopify app dev",
     "config:link": "shopify app config link",
