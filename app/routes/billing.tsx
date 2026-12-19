@@ -71,7 +71,7 @@ export default function BillingPage() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
           {Object.values(availablePlans).map((plan) => <label key={plan.code} style={{ border: "1px solid #343b55", borderRadius: 14, padding: 20, background: "#151b2d", cursor: "pointer" }}>
             <input type="radio" name="plan" value={plan.code} required defaultChecked={plan.code === "foundation"}/>
-            <h2>{plan.name}</h2><p style={{ color: "#aeb4c7" }}>{plan.amount > 0 ? `$${(plan.amount / 100).toFixed(2)} USD / month` : "Monthly price to be configured"}</p>
+            <h2>{plan.name}</h2><p style={{ color: "#aeb4c7" }}>{plan.amount > 0 ? `${(plan.amount / 100).toFixed(2)} USD / month` : "$0.00 USD / month (placeholder)"}</p>
           </label>)}
         </div>
         <button type="submit" disabled={!ready} style={{ padding: 16, border: 0, borderRadius: 9, background: ready ? "#a99bff" : "#51566a", color: "#111326", fontWeight: 800, cursor: ready ? "pointer" : "not-allowed" }}>Continue to secure recurring card checkout →</button>
