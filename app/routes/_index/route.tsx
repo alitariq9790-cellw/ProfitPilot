@@ -10,6 +10,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return null;
 };
 
+const channels = ["Shopify", "TikTok Shop", "WooCommerce", "eBay"];
+
 export default function App() {
   return (
     <main className={styles.site}>
