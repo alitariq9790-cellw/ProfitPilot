@@ -68,7 +68,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const since = new Date(); since.setDate(since.getDate() - days);
   const query = `created_at:>=${since.toISOString()}`;
   const rows = new Map<string, CampaignRow>();
-  let after: string | null = null; let hasNext = true; let orderCount = 0; let totalRevenue = 0; const orderRefs: Array<{ id: string; revenue: number }> = [];
+  let after: string | null = null; let hasNext = true; let orderCount = 0; let totalRevenue = 0; const orderRefs: Array<{ id: string; revenue: number; createdAt: Date }> = [];
   let currency = "USD";
   while (hasNext && orderCount < 10000) {
     const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
@@ -80,7 +80,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const order = edge.node; orderCount++;
       const revenue = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
       totalRevenue += Number.isFinite(revenue) ? revenue : 0;
-      orderRefs.push({ id: order.id, revenue: Number.isFinite(revenue) ? revenue : 0 });
+      orderRefs.push({ id: order.id, revenue: Number.isFinite(revenue) ? revenue : 0, createdAt: new Date(order.createdAt) });
       const landing = readParams(order.landingPageUrl);
       const source = landing.get("utm_source") ?? "";
       const medium = landing.get("utm_medium") ?? "";
@@ -109,6 +109,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     for (const touch of found) { const list = touchpointsByOrder.get(touch.orderId!) ?? []; list.push(touch); touchpointsByOrder.set(touch.orderId!, list); }
   }
   const multiTouchMap = new Map<string, MultiTouchRow & { weightedRevenue: number }>();
+  const journeyPathMap = new Map<string, { path: string; orders: number; revenue: number; conversionDays: number; touchCount: number }>();
+  let journeyOrderCount = 0, totalJourneyDays = 0, totalJourneyTouches = 0;
   const weights = { first: pixelConfig?.firstTouchWeight ?? 40, middle: pixelConfig?.middleTouchWeight ?? 20, last: pixelConfig?.lastTouchWeight ?? 40 };
   for (const order of orderRefs) {
     const journey = touchpointsByOrder.get(order.id) ?? [];
@@ -122,6 +124,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
     const touches = [...distinct.entries()];
     if (!touches.length) continue;
+    const path = touches.map(([, item]) => item.channel + " · " + item.campaign).join(" → ");
+    const conversionDays = Math.max(0, (order.createdAt.getTime() - journey[0].occurredAt.getTime()) / 86400000);
+    const pathRow = journeyPathMap.get(path) || { path, orders: 0, revenue: 0, conversionDays: 0, touchCount: 0 };
+    pathRow.orders += 1; pathRow.revenue += order.revenue; pathRow.conversionDays += conversionDays; pathRow.touchCount += journey.length;
+    journeyPathMap.set(path, pathRow);
+    journeyOrderCount += 1; totalJourneyDays += conversionDays; totalJourneyTouches += journey.length;
     const credit = order.revenue / touches.length;
     touches.forEach(([key, item], index) => {
       const row = multiTouchMap.get(key) ?? { key, channel: item.channel, campaign: item.campaign, firstTouchRevenue: 0, lastTouchRevenue: 0, linearRevenue: 0, weightedRevenue: 0, attributedOrders: 0, touchpoints: 0 };
@@ -137,6 +145,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
   }
   const multiTouch = [...multiTouchMap.values()].sort((a, b) => b.linearRevenue - a.linearRevenue);
+  const journeyPaths = [...journeyPathMap.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 20).map((row) => ({ ...row, averageConversionDays: row.orders ? row.conversionDays / row.orders : 0, averageTouchpoints: row.orders ? row.touchCount / row.orders : 0 }));
   const spendByCampaign = new Map<string, number>();
   for (const entry of spend) {
     const channel = entry.channel.toLowerCase().replace(/ ads$/, "");
@@ -156,7 +165,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   for (const entry of spend) spendTotals.set(currency, (spendTotals.get(currency) ?? 0) + entry.amount);
   for (const entry of importedSpend) spendTotals.set(entry.currency, (spendTotals.get(entry.currency) ?? 0) + entry.spend);
   const spendTotalsByCurrency = [...spendTotals.entries()].map(([code, amount]) => ({ currency: code, amount }));
-  return { days, currency, campaigns, multiTouch, weights, pixelInstalled: Boolean(pixelConfig?.pixelId), touchpointCount: await prisma.attributionTouchpoint.count({ where: { shop: session.shop, occurredAt: { gte: since } } }), orderCount, totalRevenue, capped: orderCount >= 10000 && hasNext, spendTotalsByCurrency, importedSpendCount: importedSpend.length };
+  return { days, currency, campaigns, multiTouch, journeyPaths, journeyOrderCount, averageJourneyDays: journeyOrderCount ? totalJourneyDays / journeyOrderCount : 0, averageJourneyTouchpoints: journeyOrderCount ? totalJourneyTouches / journeyOrderCount : 0, weights, pixelInstalled: Boolean(pixelConfig?.pixelId), touchpointCount: await prisma.attributionTouchpoint.count({ where: { shop: session.shop, occurredAt: { gte: since } } }), orderCount, totalRevenue, capped: orderCount >= 10000 && hasNext, spendTotalsByCurrency, importedSpendCount: importedSpend.length };
 };
 function money(value: number, currency: string) { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
 export default function AttributionReport() {
@@ -192,6 +201,14 @@ export default function AttributionReport() {
       {!d.pixelInstalled ? <s-banner tone="warning">Install the storefront tracking pixel to start collecting journeys. No multi-touch results are available until it is installed and receives consented events.</s-banner> : <s-text>{d.touchpointCount.toLocaleString()} touchpoints captured in this period.</s-text>}
       {d.multiTouch.length === 0 ? <s-paragraph>No completed orders with linked touchpoints in this period yet.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Channel / campaign</s-table-header><s-table-header>First-touch revenue</s-table-header><s-table-header>Last-touch revenue</s-table-header><s-table-header>Linear revenue</s-table-header><s-table-header>Weighted revenue</s-table-header><s-table-header>Orders credited</s-table-header></s-table-header-row><s-table-body>{d.multiTouch.map((r) => <s-table-row key={r.key}><s-table-cell>{r.channel} · {r.campaign}</s-table-cell><s-table-cell>{money(r.firstTouchRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.lastTouchRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.linearRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.weightedRevenue,d.currency)}</s-table-cell><s-table-cell>{r.attributedOrders}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
       <s-button href="/app/pixel">Configure storefront tracking</s-button>
+    </s-section>
+    <s-section heading="Customer journey path analysis">
+      <s-paragraph>See the most common observed campaign sequences before a Shopify order. Paths use consented, order-linked storefront events only; they do not identify anonymous visitors across devices or include journeys that could not be linked to an order.</s-paragraph>
+      <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+        <s-grid-item><s-section heading="Orders with linked journeys"><s-heading>{d.journeyOrderCount.toLocaleString()}</s-heading></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Average time from first observed touch"><s-heading>{d.averageJourneyDays.toFixed(1)} days</s-heading></s-section></s-grid-item>
+      </s-grid>
+      {d.journeyPaths.length===0 ? <s-paragraph>No linked customer paths are available yet. Install the storefront pixel and collect consented events.</s-paragraph> : <s-table><s-table-header-row><s-table-header>Observed campaign path</s-table-header><s-table-header>Orders</s-table-header><s-table-header>Revenue</s-table-header><s-table-header>Avg. days to order</s-table-header><s-table-header>Avg. events</s-table-header></s-table-header-row><s-table-body>{d.journeyPaths.map((p:any)=><s-table-row key={p.path}><s-table-cell>{p.path}</s-table-cell><s-table-cell>{p.orders}</s-table-cell><s-table-cell>{money(p.revenue,d.currency)}</s-table-cell><s-table-cell>{p.averageConversionDays.toFixed(1)}</s-table-cell><s-table-cell>{p.averageTouchpoints.toFixed(1)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
     </s-section>
     <s-section heading="Channel and campaign performance">
       {d.campaigns.length===0?<s-paragraph>No Shopify orders found in this period.</s-paragraph>:<s-table><s-table-header-row><s-table-header listSlot="primary">Channel / campaign</s-table-header><s-table-header>Orders</s-table-header><s-table-header>Customers</s-table-header><s-table-header>Revenue</s-table-header><s-table-header>Spend matched</s-table-header><s-table-header>Indicative ROAS</s-table-header></s-table-header-row><s-table-body>{d.campaigns.map((r)=><s-table-row key={r.key}><s-table-cell>{r.channel} · {r.campaign}</s-table-cell><s-table-cell>{r.orders}</s-table-cell><s-table-cell>{r.customers}</s-table-cell><s-table-cell>{money(r.revenue,d.currency)}</s-table-cell><s-table-cell>{r.spend?money(r.spend,d.currency):"—"}</s-table-cell><s-table-cell>{r.roas===null?"—":`${r.roas.toFixed(2)}x`}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
