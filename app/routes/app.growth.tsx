@@ -11,7 +11,7 @@ const features = [
   {
     title: "Multi-touch marketing attribution",
     status: "Established · pixel setup required",
-    detail: "Compare first-touch, last-touch, linear and configurable weighted attribution using consented Shopify storefront journeys. Review campaign revenue and matched spend; orders without linked journeys remain outside pixel-based models.",
+    detail: "Compare first-touch, last-touch, linear and configurable weighted attribution using consented Shopify storefront journeys. Explore common campaign paths, linked-order counts and average time from first observed touch to purchase. Orders without linked journeys remain outside pixel-based models.",
     href: "/app/attribution",
     action: "Open attribution",
   },
@@ -32,7 +32,7 @@ const features = [
   {
     title: "Custom dashboards and SQL reports",
     status: "Foundation available · expansion needed",
-    detail: "Create dashboards with selectable revenue, estimated profit, orders, margin, ad spend and missing-cost widgets. Run tenant-scoped, read-only SQL report templates including Meta campaign attribution. Arbitrary SQL execution remains disabled for safety.",
+    detail: "Build store-specific dashboards with selectable revenue, gross sales, refunds, known COGS, expenses, estimated profit, orders, margin, advertising spend and product-cost coverage widgets. Switch between 7-, 30-, 90- and 365-day views. Run tenant-scoped, read-only SQL report templates including Meta campaign attribution; arbitrary SQL remains disabled for safety.",
     href: "/app/workbench",
     action: "Open analytics workbench",
   },
@@ -79,7 +79,7 @@ export default function GrowthIntelligence() {
         ))}
       </s-grid>
       <s-section slot="aside" heading="What still needs setup">
-        <s-paragraph>Connect advertising accounts to import real spend and performance data. Install the storefront pixel and collect consented events for multi-touch journeys. Configure the Gemini API key to enable live AI answers.</s-paragraph>
+        <s-paragraph>Connect advertising accounts to import real spend and performance data. Install the storefront pixel and collect consented events for multi-touch journeys and path analysis. Configure the Gemini API key to enable live AI answers.</s-paragraph>
         <s-paragraph>Multi-store reporting, fully editable dashboard widgets and automatic execution of external AI actions require further development. No unavailable integration is represented as connected.</s-paragraph>
         <s-link href="/app/insights">Open AI Profit Manager</s-link>
         <s-link href="/app/reports">Open Profit &amp; Loss reports</s-link>
