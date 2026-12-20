@@ -412,6 +412,7 @@ model PurchaseOrderReceipt {
   quantity        Int
   locationId      String
   inventoryAdjustmentId String?
+  idempotencyKey String @unique
   receivedAt      DateTime @default(now())
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   line            PurchaseOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
