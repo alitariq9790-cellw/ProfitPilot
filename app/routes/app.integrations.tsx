@@ -208,6 +208,7 @@ export default function Integrations() {
     { name: "QuickBooks Online", category: "Accounting", source: "quickbooks", detail: "OAuth connection and read-only company / Profit & Loss report sync.", route: "/app/integrations", mode: "quickbooks" },
     { name: "Xero", category: "Accounting", source: "xero", detail: "Planned: accounting exports and financial reconciliation.", route: "/app/reports", mode: "planned" },
   ];
+  const connected = (provider: string) => d.integrations.find((i) => i.provider === provider);
   const integrationStatus = (item: typeof directory[number]) => {
     if (item.mode === "core") return "Core platform";
     if (item.mode === "ads") {
@@ -229,9 +230,9 @@ export default function Integrations() {
     };
     document.body.appendChild(script); return () => { script.remove(); };
   }, [(result as any)?.linkToken, submit]);
-  const connected = (provider: string) => d.integrations.find((i) => i.provider === provider);
   return <s-page heading="Carrier & financial integrations">
     {result && <s-section><s-banner tone={result.ok ? "success" : "critical"}>{result.message}</s-banner></s-section>}
+    {typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quickbooksMessage") && <s-section><s-banner tone="info">{new URLSearchParams(window.location.search).get("quickbooksMessage")}</s-banner></s-section>}
     <s-section><s-banner tone="info" heading="Credentials stay server-side">API keys are encrypted before being stored. They are never returned to the browser. Save a key, test it, then use the relevant sync or tracking action. Live credentials can incur charges or create real shipments; use provider test keys until you are ready.</s-banner></s-section>
     <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
       {(["shippo","easypost","stripe"] as const).map((provider) => <s-grid-item key={provider}><s-section heading={provider === "shippo" ? "Shippo" : provider === "easypost" ? "EasyPost" : "Stripe payouts"}>
