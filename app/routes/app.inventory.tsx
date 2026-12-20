@@ -210,9 +210,62 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       return rank(a.status) - rank(b.status) || (a.daysRemaining ?? 9999) - (b.daysRemaining ?? 9999);
     });
 
+  let aiForecasting = false;
+  let aiForecastNote = "Seasonality-aware statistical model active; configure GEMINI_API_KEY for AI refinement.";
+  const geminiKey = process.env.GEMINI_API_KEY;
+  if (geminiKey && rows.some((row) => row.unitsSold > 0)) {
+    try {
+      const candidates = rows.filter((row) => row.unitsSold > 0).slice(0, 12);
+      const payload = candidates.map((row) => ({
+        id: row.id,
+        product: row.product,
+        sku: row.sku,
+        dailyUnits: dayKeys.map((key) => dailyByVariant.get(row.id)?.get(key) ?? 0),
+        baselineForecast7d: Number(row.forecast7d.toFixed(2)),
+        baselineForecast30d: Number(row.forecast30d.toFixed(2)),
+      }));
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": geminiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: "You are a conservative retail demand forecasting model. Use the supplied 365 daily sales observations to infer trend, weekday seasonality, month/annual seasonality and intermittent demand. Do not invent promotions, holidays, stockouts or external events. Return forecasts only for supplied variant IDs. Keep forecasts close to the statistical baseline unless the time series supports a meaningful change. Output valid JSON only." }] },
+          contents: [{ role: "user", parts: [{ text: JSON.stringify({ today: dateKey(today), horizonDays: [7, 30], variants: payload, output: { forecasts: [{ id: "exact input id", forecast7d: "non-negative number", forecast30d: "non-negative number" }] } }) }] }],
+          generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+        }),
+      });
+      const body: any = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message || "Gemini forecasting request failed.");
+      const raw = body.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || "";
+      const parsed = JSON.parse(raw);
+      const predictions = new Map<string, any>((parsed.forecasts || []).map((item: any) => [String(item.id), item]));
+      for (const row of candidates) {
+        const prediction = predictions.get(row.id);
+        const next7 = Number(prediction?.forecast7d);
+        const next30 = Number(prediction?.forecast30d);
+        if (!Number.isFinite(next7) || !Number.isFinite(next30) || next7 < 0 || next30 < 0) continue;
+        // Clamp AI outputs to 50–200% of the independently calculated baseline to reduce hallucinated spikes.
+        const forecast7d = Math.max(row.forecast7d * 0.5, Math.min(row.forecast7d * 2, next7));
+        const forecast30d = Math.max(row.forecast30d * 0.5, Math.min(row.forecast30d * 2, next30));
+        const ratio = row.forecast30d > 0 ? forecast30d / row.forecast30d : 1;
+        row.forecast7d = forecast7d;
+        row.forecast30d = forecast30d;
+        row.forecastDailyDemand = forecast30d / 30;
+        row.daysRemaining = row.forecastDailyDemand > 0 ? row.available / row.forecastDailyDemand : null;
+        row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * 37 - row.available)) : null;
+        row.forecastLower = Math.max(0, forecast30d - (row.forecast30d - row.forecastLower) * ratio);
+        row.forecastUpper = forecast30d + (row.forecastUpper - row.forecast30d) * ratio;
+      }
+      aiForecasting = predictions.size > 0;
+      if (aiForecasting) aiForecastNote = "Gemini AI refined forecasts for up to 12 top-selling variants using daily history and seasonality. Outputs are constrained to 50–200% of the independently calculated baseline.";
+    } catch {
+      aiForecastNote = "AI refinement was unavailable for this refresh; the seasonality-aware statistical forecast remains active.";
+    }
+  }
   return {
     rows,
     currency,
+    aiForecasting,
+    aiForecastNote,
     scannedOrders,
     scannedVariants: variants.length,
     inventoryCapped: variants.length >= 2000 && variantHasNext,
