@@ -2,10 +2,10 @@ import type { ActionFunctionArgs } from "react-router";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import prisma from "../db.server.js";
 import { syncProvider } from "../lib/ad-platforms.server.js";
-function authorized(request: Request, secret: string | undefined) { const value = request.headers.get("authorization") || ""; return !!secret && /^[a-f0-9]{64}$/i.test(secret) && value.length === 71 && value.startsWith("Bearer ") && timingSafeEqual(Buffer.from(value.slice(7)), Buffer.from(secret)); }
+function authorized(request: Request) { const value = request.headers.get("authorization") || ""; const candidates = [process.env.ADS_SYNC_WORKER_SECRET, process.env.CRON_SECRET].filter((secret): secret is string => !!secret && /^[a-f0-9]{64}$/i.test(secret)); return candidates.some((secret) => value.length === 71 && value.startsWith("Bearer ") && timingSafeEqual(Buffer.from(value.slice(7)), Buffer.from(secret))); }
 export const action = async ({ request }: ActionFunctionArgs) => {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  if (!authorized(request, process.env.ADS_SYNC_WORKER_SECRET)) return new Response("Unauthorized", { status: 401 });
+  if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
   const now = new Date();
   const connections = await prisma.adPlatformConnection.findMany({ where: { status: "connected", OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }] }, orderBy: { updatedAt: "asc" }, take: 20 });
   let processed = 0, skipped = 0;
