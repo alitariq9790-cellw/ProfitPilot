@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { Form, useActionData, useLoaderData, useSubmit } from "react-router";
+import { Form, redirect, useActionData, useLoaderData, useSubmit } from "react-router";
 import { useEffect } from "react";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -27,11 +27,45 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.settlementRecord.findMany({ where: { shop: session.shop, channel: { in: ["Stripe", "Plaid bank feed"] } }, orderBy: { settlementDate: "desc" }, take: 30 }),
     prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, accountName: true, lastSyncedAt: true } }),
   ]);
-  return { integrations, tracking, settlements, adConnections, plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
+  const quickbooksConfig = integrations.some((x) => x.provider === "quickbooks") ? await prisma.externalIntegration.findUnique({ where: { shop_provider: { shop: session.shop, provider: "quickbooks" } }, select: { config: true } }) : null;
+  return { integrations, tracking, settlements, adConnections, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
   try {
+    if (intent === "quickbooks-connect") {
+      const clientId = process.env.QUICKBOOKS_CLIENT_ID;
+      if (!clientId || !process.env.QUICKBOOKS_CLIENT_SECRET || !process.env.APP_ENCRYPTION_KEY) throw new Error("QuickBooks is not configured. Add QUICKBOOKS_CLIENT_ID, QUICKBOOKS_CLIENT_SECRET and APP_ENCRYPTION_KEY to Preview.");
+      const url = new URL(request.url); const redirectUri = `${url.origin}/auth/quickbooks/callback`;
+      const { randomUUID, createHmac } = await import("node:crypto");
+      const statePayload = Buffer.from(JSON.stringify({ shop, nonce: randomUUID(), createdAt: Date.now(), host: url.searchParams.get("host") || "" })).toString("base64url");
+      const state = `${statePayload}.${createHmac("sha256", process.env.APP_ENCRYPTION_KEY).update(statePayload).digest("hex")}`;
+      await prisma.externalIntegration.upsert({ where: { shop_provider: { shop, provider: "quickbooks" } }, create: { shop, provider: "quickbooks", encryptedSecret: encryptIntegrationSecret("oauth-pending"), status: "pending", config: { oauthState: state, redirectUri } }, update: { config: { oauthState: state, redirectUri }, status: "pending", lastError: null } });
+      const authorize = new URL("https://appcenter.intuit.com/connect/oauth2"); authorize.searchParams.set("client_id", clientId); authorize.searchParams.set("response_type", "code"); authorize.searchParams.set("scope", "com.intuit.quickbooks.accounting"); authorize.searchParams.set("redirect_uri", redirectUri); authorize.searchParams.set("state", state);
+      return redirect(authorize.toString());
+    }
+    if (intent === "quickbooks-sync") {
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: "quickbooks" } });
+      if (!integration || integration.status !== "connected") throw new Error("Connect QuickBooks Online first.");
+      const tokenData = JSON.parse(decryptIntegrationSecret(integration.encryptedSecret));
+      let accessToken = tokenData.access_token; let refreshToken = tokenData.refresh_token;
+      if (!accessToken || !refreshToken || !tokenData.realmId) throw new Error("QuickBooks authorization is incomplete. Reconnect the company.");
+      if (Date.now() > Number(tokenData.expires_at || 0) - 120000) {
+        const credentials = Buffer.from(`${process.env.QUICKBOOKS_CLIENT_ID}:${process.env.QUICKBOOKS_CLIENT_SECRET}`).toString("base64");
+        const refreshed = await fetch("https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer", { method: "POST", headers: { Authorization: `Basic ${credentials}`, "content-type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }) });
+        const tokenBody: any = await refreshed.json(); if (!refreshed.ok) throw new Error(tokenBody.error_description || tokenBody.error || "QuickBooks token refresh failed. Reconnect the company.");
+        accessToken = tokenBody.access_token; refreshToken = tokenBody.refresh_token; tokenData.access_token = accessToken; tokenData.refresh_token = refreshToken; tokenData.expires_at = Date.now() + Number(tokenBody.expires_in || 3600) * 1000;
+      }
+      const environment = (process.env.QUICKBOOKS_ENV || "sandbox").toLowerCase(); if (!["sandbox", "production"].includes(environment)) throw new Error("QUICKBOOKS_ENV must be sandbox or production.");
+      const base = environment === "production" ? "https://quickbooks.api.intuit.com" : "https://sandbox-quickbooks.api.intuit.com";
+      const apiHeaders = { Authorization: `Bearer ${accessToken}`, Accept: "application/json" };
+      const companyResponse = await fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/companyinfo/${encodeURIComponent(tokenData.realmId)}?minorversion=75`, { headers: apiHeaders }); const companyBody: any = await companyResponse.json(); if (!companyResponse.ok) throw new Error(companyBody.Fault?.Error?.[0]?.Message || "QuickBooks company details could not be loaded.");
+      const end = new Date(); const start = new Date(end); start.setDate(start.getDate() - 30); const fmt = (d: Date) => d.toISOString().slice(0,10);
+      const reportResponse = await fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/reports/ProfitAndLoss?start_date=${fmt(start)}&end_date=${fmt(end)}&accounting_method=Accrual&minorversion=75`, { headers: apiHeaders }); const reportBody: any = await reportResponse.json(); if (!reportResponse.ok) throw new Error(reportBody.Fault?.Error?.[0]?.Message || "QuickBooks Profit and Loss report could not be loaded.");
+      const company = companyBody.CompanyInfo || {}; const nextConfig = { realmId: tokenData.realmId, companyName: company.CompanyName || "QuickBooks company", country: company.Country || null, currency: company.CurrencyRef?.value || null, lastReportStart: fmt(start), lastReportEnd: fmt(end), lastReportName: reportBody.Header?.ReportName || "ProfitAndLoss", lastReportGeneratedAt: new Date().toISOString(), lastReportRows: Array.isArray(reportBody.Rows?.Row) ? reportBody.Rows.Row.length : 0 };
+      tokenData.expires_at = Number(tokenData.expires_at || Date.now()); await prisma.externalIntegration.update({ where: { id: integration.id }, data: { encryptedSecret: encryptIntegrationSecret(JSON.stringify(tokenData)), status: "connected", config: nextConfig, lastSyncedAt: new Date(), lastError: null } });
+      return { ok: true, message: `QuickBooks connected: ${nextConfig.companyName}. Refreshed the last 30 days of Profit & Loss report metadata (${nextConfig.lastReportRows} report rows). Detailed financial mapping is a separate next step.` };
+    }
     if (intent === "save") {
       const provider = clean(form.get("provider"), 20) as Provider; const secret = clean(form.get("secret"), 4000);
       if (!PROVIDERS.includes(provider)) throw new Error("Unsupported provider.");
@@ -171,7 +205,7 @@ export default function Integrations() {
     { name: "Microsoft Advertising", category: "Advertising", source: "microsoft-ads", detail: "Planned: search campaign spend and conversion reporting.", route: "/app/ads", mode: "planned" },
     { name: "AfterShip", category: "Shipping", source: "aftership", detail: "Planned: shipment tracking events and delivery performance.", route: "/app/integrations", mode: "planned" },
     { name: "Loop Returns", category: "Returns", source: "loop-returns", detail: "Planned: returns, exchanges and refund-cost signals.", route: "/app/integrations", mode: "planned" },
-    { name: "QuickBooks Online", category: "Accounting", source: "quickbooks", detail: "Planned: accounting exports and financial reconciliation.", route: "/app/reports", mode: "planned" },
+    { name: "QuickBooks Online", category: "Accounting", source: "quickbooks", detail: "OAuth connection and read-only company / Profit & Loss report sync.", route: "/app/integrations", mode: "quickbooks" },
     { name: "Xero", category: "Accounting", source: "xero", detail: "Planned: accounting exports and financial reconciliation.", route: "/app/reports", mode: "planned" },
   ];
   const integrationStatus = (item: typeof directory[number]) => {
@@ -181,6 +215,7 @@ export default function Integrations() {
       return matches.some((x) => x.status === "connected") ? "Connected" : matches.length ? "Needs attention" : "Not connected";
     }
     if (item.mode === "planned") return "Planned";
+    if (item.mode === "quickbooks") return connected("quickbooks")?.status === "connected" ? "Connected" : connected("quickbooks")?.status === "pending" ? "Authorization started" : d.quickbooksConfigured ? "Ready to connect" : "Needs credentials";
     if (item.mode === "plaid") return d.integrations.some((x) => x.provider === "plaid" && x.status === "connected") ? "Connected" : d.plaidConfigured ? "Ready to connect" : "Needs credentials";
     const match = d.integrations.find((x) => x.provider === item.source);
     return match?.status === "connected" ? "Connected" : match?.status === "configured" ? "Saved · test connection" : "Not connected";
@@ -208,6 +243,14 @@ export default function Integrations() {
         <Form method="post"><input type="hidden" name="intent" value="disconnect"/><input type="hidden" name="provider" value={provider}/><s-button submit variant="tertiary">Disconnect</s-button></Form>
       </s-section></s-grid-item>)}
     </s-grid>
+    <s-section heading="QuickBooks Online accounting">
+      <s-paragraph>Connect a QuickBooks Online company through Intuit OAuth. ProfitPilot currently reads company details and the last 30 days of Profit & Loss report metadata; it does not create or modify accounting records.</s-paragraph>
+      <s-badge tone={connected("quickbooks")?.status === "connected" ? "success" : "warning"}>{connected("quickbooks")?.status || "Not connected"}</s-badge>
+      {(d.quickbooksConfig as any)?.companyName && <s-text>Company: {(d.quickbooksConfig as any).companyName} · Currency: {(d.quickbooksConfig as any).currency || "Not provided"} · Last sync: {connected("quickbooks")?.lastSyncedAt ? new Date(connected("quickbooks")!.lastSyncedAt!).toLocaleString() : "Never"}</s-text>}
+      <Form method="post"><input type="hidden" name="intent" value="quickbooks-connect"/><s-button submit variant="primary">Connect QuickBooks Online</s-button></Form>
+      {connected("quickbooks")?.status === "connected" && <Form method="post"><input type="hidden" name="intent" value="quickbooks-sync"/><s-button submit>Sync QuickBooks Profit & Loss</s-button></Form>}
+      {!d.quickbooksConfigured && <s-banner tone="warning">Intuit credentials are not configured. Add QUICKBOOKS_CLIENT_ID and QUICKBOOKS_CLIENT_SECRET to the isolated Preview environment. Register this callback URL in your Intuit app: {"/auth/quickbooks/callback"} (on your Preview domain).</s-banner>}
+    </s-section>
     <s-section heading="Track a shipment">
       <Form method="post"><input type="hidden" name="intent" value="track"/><s-stack direction="block" gap="base"><s-select label="Tracking provider" name="provider"><s-option value="shippo">Shippo</s-option><s-option value="easypost">EasyPost</s-option></s-select><s-text-field label="Carrier (required for Shippo; optional for EasyPost)" name="carrier" placeholder="usps, ups, fedex"/><s-text-field label="Tracking number" name="trackingCode" required/><s-button submit variant="primary">Look up tracking</s-button></s-stack></Form>
       {d.tracking.length > 0 && <s-table><s-table-header-row><s-table-header>Tracking number</s-table-header><s-table-header>Provider</s-table-header><s-table-header>Carrier</s-table-header><s-table-header>Status</s-table-header><s-table-header>Updated</s-table-header></s-table-header-row><s-table-body>{d.tracking.map((t) => <s-table-row key={t.id}><s-table-cell>{t.trackingCode}</s-table-cell><s-table-cell>{t.provider}</s-table-cell><s-table-cell>{t.carrier}</s-table-cell><s-table-cell>{t.status}{t.statusDetail ? ` · ${t.statusDetail}` : ""}</s-table-cell><s-table-cell>{new Date(t.updatedAt).toLocaleString()}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
