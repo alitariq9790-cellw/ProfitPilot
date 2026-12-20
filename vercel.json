@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/internal/ads-sync-worker",
-      "schedule": "*/30 * * * *"
+      "schedule": "0 3 * * *"
     }
   ]
 }
