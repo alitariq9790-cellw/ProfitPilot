@@ -50,10 +50,12 @@ export default function AdsConnections() {
   const { connections, spend, metaAds, days, metaConnected } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const metaConnections = connections.filter((item) => item.provider === "meta");
-  const totalSpend = metaAds.reduce((sum, row) => sum + row.spend, 0);
-  const totalPurchases = metaAds.reduce((sum, row) => sum + row.purchases, 0);
-  const totalValue = metaAds.reduce((sum, row) => sum + row.purchaseValue, 0);
-  const currency = metaAds[0]?.currency || spend[0]?.currency || "USD";
+  const totalsByCurrency = new Map<string, { spend: number; purchases: number; value: number }>();
+  for (const row of metaAds) {
+    const total = totalsByCurrency.get(row.currency) || { spend: 0, purchases: 0, value: 0 };
+    total.spend += row.spend; total.purchases += row.purchases; total.value += row.purchaseValue;
+    totalsByCurrency.set(row.currency, total);
+  }
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
   const byAd = new Map<string, any>();
@@ -65,10 +67,11 @@ export default function AdsConnections() {
     ] as const;
     for (const [map, key, name] of groups) {
       if (!key) continue;
-      const item = map.get(String(key)) || { id: String(key), name, spend: 0, impressions: 0, clicks: 0, linkClicks: 0, purchases: 0, purchaseValue: 0, currency: row.currency };
+      const groupedKey = `${row.externalAccountId}::${row.currency}::${String(key)}`;
+      const item = map.get(groupedKey) || { id: groupedKey, name: `${name} · ${row.currency}`, spend: 0, impressions: 0, clicks: 0, linkClicks: 0, purchases: 0, purchaseValue: 0, currency: row.currency };
       item.spend += row.spend; item.impressions += row.impressions; item.clicks += row.clicks;
       item.linkClicks += row.linkClicks; item.purchases += row.purchases; item.purchaseValue += row.purchaseValue;
-      map.set(String(key), item);
+      map.set(groupedKey, item);
     }
   }
   const renderRows = (map: Map<string, any>) => [...map.values()].sort((a, b) => b.spend - a.spend).slice(0, 100).map((row) =>
@@ -104,13 +107,15 @@ export default function AdsConnections() {
       {metaConnections.length > 1 && <Form method="post"><input type="hidden" name="intent" value="sync"/><s-button variant="primary" submit>Sync all Meta accounts</s-button></Form>}
     </s-section>
     <s-section heading="Meta performance overview">
-      <s-grid gridTemplateColumns="repeat(4,minmax(0,1fr))" gap="base">
-        <s-grid-item><s-section heading="Ad spend"><s-heading>{money(totalSpend, currency)}</s-heading></s-section></s-grid-item>
-        <s-grid-item><s-section heading="Purchases"><s-heading>{totalPurchases.toFixed(0)}</s-heading></s-section></s-grid-item>
-        <s-grid-item><s-section heading="Purchase value"><s-heading>{money(totalValue, currency)}</s-heading></s-section></s-grid-item>
-        <s-grid-item><s-section heading="Reported ROAS"><s-heading>{totalSpend > 0 ? (totalValue / totalSpend).toFixed(2) + "x" : "—"}</s-heading></s-section></s-grid-item>
+      <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+        {[...totalsByCurrency.entries()].map(([code, total]) => <s-grid-item key={code}>
+          <s-section heading={`Meta totals · ${code}`}>
+            <s-heading>{money(total.spend, code)} ad spend</s-heading>
+            <s-text>{total.purchases.toFixed(0)} reported purchases · {money(total.value, code)} purchase value · {total.spend > 0 ? (total.value / total.spend).toFixed(2) + "x ROAS" : "ROAS —"}</s-text>
+          </s-section>
+        </s-grid-item>)}
       </s-grid>
-      <s-text>Last {days} days · totals above use the first available currency. Review account-level tables separately if accounts use different currencies.</s-text>
+      <s-text>Last {days} days · currencies are kept separate; no currency conversion is applied.</s-text>
       {metaAds.length === 0 ? <s-banner tone="info">No Meta insights have been synced for this period yet.</s-banner> : <></>}
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
