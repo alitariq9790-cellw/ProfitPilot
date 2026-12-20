@@ -165,6 +165,14 @@ export default function Integrations() {
     { name: "Recharge", category: "Subscriptions", source: "recharge", detail: "Planned: subscription revenue, churn and recurring customer value.", route: "/app/integrations", mode: "planned" },
     { name: "Attentive", category: "Email & SMS", source: "attentive", detail: "Planned: SMS campaign costs and attributed revenue.", route: "/app/integrations", mode: "planned" },
     { name: "ShipStation", category: "Shipping", source: "shipstation", detail: "Planned: fulfilment status and shipping-cost data.", route: "/app/integrations", mode: "planned" },
+    { name: "TikTok Ads", category: "Advertising", source: "tiktok", detail: "Planned expansion: paid social campaign and creative reporting; this is advertising only, not a commerce channel.", route: "/app/ads", mode: "ads" },
+    { name: "Pinterest Ads", category: "Advertising", source: "pinterest", detail: "Planned: campaign spend and conversion reporting.", route: "/app/ads", mode: "planned" },
+    { name: "Snapchat Ads", category: "Advertising", source: "snapchat", detail: "Planned: campaign spend and conversion reporting.", route: "/app/ads", mode: "planned" },
+    { name: "Microsoft Advertising", category: "Advertising", source: "microsoft-ads", detail: "Planned: search campaign spend and conversion reporting.", route: "/app/ads", mode: "planned" },
+    { name: "AfterShip", category: "Shipping", source: "aftership", detail: "Planned: shipment tracking events and delivery performance.", route: "/app/integrations", mode: "planned" },
+    { name: "Loop Returns", category: "Returns", source: "loop-returns", detail: "Planned: returns, exchanges and refund-cost signals.", route: "/app/integrations", mode: "planned" },
+    { name: "QuickBooks Online", category: "Accounting", source: "quickbooks", detail: "Planned: accounting exports and financial reconciliation.", route: "/app/reports", mode: "planned" },
+    { name: "Xero", category: "Accounting", source: "xero", detail: "Planned: accounting exports and financial reconciliation.", route: "/app/reports", mode: "planned" },
   ];
   const integrationStatus = (item: typeof directory[number]) => {
     if (item.mode === "core") return "Core platform";
