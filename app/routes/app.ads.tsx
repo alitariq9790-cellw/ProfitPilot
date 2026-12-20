@@ -1,6 +1,120 @@
-import type {ActionFunctionArgs,LoaderFunctionArgs} from "react-router";
-import {Form,useActionData,useLoaderData} from "react-router";
-import {authenticate} from "../shopify.server.js";import prisma from "../db.server.js";import {syncProvider} from "../lib/ad-platforms.server.js";
-export const loader=async({request}:LoaderFunctionArgs)=>{const {session}=await authenticate.admin(request);const since=new Date(Date.now()-30*86400000);const [connections,spend,metaAds]=await Promise.all([prisma.adPlatformConnection.findMany({where:{shop:session.shop},orderBy:{provider:"asc"}}),prisma.adSpendDaily.findMany({where:{shop:session.shop,spendDate:{gte:since}},orderBy:{spendDate:"desc"}}),prisma.metaAdInsightDaily.findMany({where:{shop:session.shop,spendDate:{gte:since}},orderBy:{spendDate:"desc"}})]);return {connections,spend,metaAds};};
-export const action=async({request}:ActionFunctionArgs)=>{const {session}=await authenticate.admin(request);const f=await request.formData();const id=String(f.get("id")||"");const account=String(f.get("accountId")||"").trim();const intent=String(f.get("intent")||"");if(intent==="account"){await prisma.adPlatformConnection.updateMany({where:{id,shop:session.shop},data:{externalAccountId:account}});return {ok:true,message:"Ad account ID saved. Run a sync to import spend."};}if(intent==="sync"){const connections=await prisma.adPlatformConnection.findMany({where:{shop:session.shop,status:"connected"}});let done=0;const errors:string[]=[];for(const c of connections){try{done+=await syncProvider(c);}catch(e){const msg=e instanceof Error?e.message:"Sync failed";errors.push(`${c.provider}: ${msg}`);await prisma.adPlatformConnection.update({where:{id:c.id},data:{lastError:msg,status:"error"}});}}return {ok:errors.length===0,message:`Imported/updated ${done} daily campaign rows.${errors.length?" "+errors.join(" | "):""}`};}return {ok:false,message:"Unknown action."};};
-export default function AdsConnections(){const {connections,spend,metaAds}=useLoaderData<typeof loader>();const result=useActionData<typeof action>();const totals=new Map<string,number>();for(const row of spend)totals.set(row.currency,(totals.get(row.currency)||0)+row.spend);const totalLabel=[...totals.entries()].map(([currency,amount])=>new Intl.NumberFormat(undefined,{style:"currency",currency}).format(amount)).join(" · ");return <s-page heading="Advertising connections"><s-section><s-paragraph>Connect each ad platform once per Shopify store. Daily campaign spend is imported and upserted, so repeat syncs update existing dates instead of duplicating them. Set the account ID after authorizing. Provider developer-app approval and credentials are required.</s-paragraph>{result&&<s-banner tone={result.ok?"success":"critical"}>{result.message}</s-banner>}<s-grid gridTemplateColumns="repeat(3,minmax(0,1fr))" gap="base">{["meta","google"].map(p=>{const c=connections.find(x=>x.provider===p);return <s-grid-item key={p}><s-section heading={`${p[0].toUpperCase()+p.slice(1)} Ads`}><s-badge tone={c?.status==="connected"?"success":"warning"}>{c?.status||"Not connected"}</s-badge>{c?<><s-text>{c.accountName||c.externalAccountId||"Authorization complete"}</s-text><Form method="post"><input type="hidden" name="intent" value="account"/><input type="hidden" name="id" value={c.id}/><s-text-field label="Ad account ID" name="accountId" defaultValue={c.externalAccountId||""}/><s-button submit>Save account ID</s-button></Form><s-text>Last sync: {c.lastSyncedAt?new Date(c.lastSyncedAt).toLocaleString():"Never"}</s-text>{c.lastError&&<s-banner tone="critical">{c.lastError}</s-banner>}</>:<s-button href={`/auth/ads/${p}/start`}>Connect {p} Ads</s-button>}</s-section></s-grid-item>})}</s-grid><Form method="post"><input type="hidden" name="intent" value="sync"/><s-button variant="primary" submit>Sync advertising spend now</s-button></Form></s-section><s-section heading="Meta Ads performance — individual ads"><s-paragraph>Last 30 days · Ranked by Meta-reported purchase ROAS. Purchase attribution and value come from Meta; this is not reconciled net profit or independently verified Shopify/WooCommerce revenue.</s-paragraph>{metaAds.length===0?<s-banner tone="info">No ad-level Meta results yet. Connect Meta Ads, enter your ad account ID (for example act_123...), then sync advertising spend.</s-banner>:<><s-grid gridTemplateColumns="repeat(3,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Meta ad spend"><s-heading>{metaAds.reduce((a,x)=>a+x.spend,0).toLocaleString(undefined,{style:"currency",currency:metaAds[0].currency,maximumFractionDigits:2})}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Reported purchases"><s-heading>{metaAds.reduce((a,x)=>a+x.purchases,0).toFixed(0)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Reported purchase value"><s-heading>{metaAds.reduce((a,x)=>a+x.purchaseValue,0).toLocaleString(undefined,{style:"currency",currency:metaAds[0].currency,maximumFractionDigits:2})}</s-heading></s-section></s-grid-item></s-grid><s-table><s-table-header-row><s-table-header>Ad</s-table-header><s-table-header>Campaign</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Purchases</s-table-header><s-table-header>Purchase value</s-table-header><s-table-header>ROAS</s-table-header><s-table-header>CTR</s-table-header><s-table-header>CPC</s-table-header><s-table-header>CPM</s-table-header></s-table-header-row>{Object.values(metaAds.reduce((acc:any,x:any)=>{const k=x.adId;const r=acc[k]||(acc[k]={...x,spend:0,impressions:0,clicks:0,linkClicks:0,purchases:0,purchaseValue:0});r.spend+=x.spend;r.impressions+=x.impressions;r.clicks+=x.clicks;r.linkClicks+=x.linkClicks;r.purchases+=x.purchases;r.purchaseValue+=x.purchaseValue;return acc;},{} as Record<string,any>)).sort((a:any,b:any)=>((b.spend>0?b.purchaseValue/b.spend:0)-(a.spend>0?a.purchaseValue/a.spend:0))).slice(0,100).map((x:any)=><s-table-row key={x.adId}><s-table-cell>{x.adName}</s-table-cell><s-table-cell>{x.campaignName||"—"}</s-table-cell><s-table-cell>{x.spend.toFixed(2)} {x.currency}</s-table-cell><s-table-cell>{x.purchases.toFixed(0)}</s-table-cell><s-table-cell>{x.purchaseValue.toFixed(2)} {x.currency}</s-table-cell><s-table-cell>{x.spend>0?(x.purchaseValue/x.spend).toFixed(2)+"x":"—"}</s-table-cell><s-table-cell>{x.impressions>0?(x.clicks/x.impressions*100).toFixed(2)+"%":"—"}</s-table-cell><s-table-cell>{x.clicks>0?(x.spend/x.clicks).toFixed(2):"—"}</s-table-cell><s-table-cell>{x.impressions>0?(x.spend/x.impressions*1000).toFixed(2):"—"}</s-table-cell></s-table-row>)}</s-table></>}</s-section><s-section heading="Imported advertising spend"><s-heading>{totalLabel||"—"}</s-heading><s-text>Last 30 days · {spend.length} daily campaign records. Totals are grouped by currency; no conversion is applied.</s-text><s-table><s-table-header-row><s-table-header>Platform</s-table-header><s-table-header>Campaign</s-table-header><s-table-header>Date</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Currency</s-table-header></s-table-header-row>{spend.slice(0,100).map(x=><s-table-row key={x.id}><s-table-cell>{x.provider}</s-table-cell><s-table-cell>{x.campaignName}</s-table-cell><s-table-cell>{new Date(x.spendDate).toLocaleDateString()}</s-table-cell><s-table-cell>{x.spend.toFixed(2)}</s-table-cell><s-table-cell>{x.currency}</s-table-cell></s-table-row>)}</s-table></s-section></s-page>;}
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { Form, useActionData, useLoaderData } from "react-router";
+import { authenticate } from "../shopify.server.js";
+import prisma from "../db.server.js";
+import { syncProvider } from "../lib/ad-platforms.server.js";
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const rawRange = url.searchParams.get("range") || "30";
+  const days = ["7", "30", "90"].includes(rawRange) ? Number(rawRange) : 30;
+  const since = new Date(Date.now() - days * 86400000);
+  const [connections, spend, metaAds] = await Promise.all([
+    prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, orderBy: [{ provider: "asc" }, { accountName: "asc" }] }),
+    prisma.adSpendDaily.findMany({ where: { shop: session.shop, provider: "meta", spendDate: { gte: since } }, orderBy: { spendDate: "desc" } }),
+    prisma.metaAdInsightDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since } }, orderBy: { spendDate: "desc" } })
+  ]);
+  return { connections, spend, metaAds, days, metaConnected: url.searchParams.get("metaConnected") === "1" };
+};
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const form = await request.formData();
+  const intent = String(form.get("intent") || "");
+  if (intent === "sync") {
+    const id = String(form.get("id") || "");
+    const connections = await prisma.adPlatformConnection.findMany({
+      where: { shop: session.shop, provider: "meta", status: "connected", ...(id ? { id } : {}) }
+    });
+    let rows = 0;
+    const errors: string[] = [];
+    for (const connection of connections) {
+      try { rows += await syncProvider(connection); }
+      catch (error) {
+        const message = error instanceof Error ? error.message : "Meta sync failed";
+        errors.push(`${connection.accountName || connection.externalAccountId}: ${message}`);
+        await prisma.adPlatformConnection.updateMany({ where: { id: connection.id, shop: session.shop }, data: { lastError: message } });
+      }
+    }
+    return { ok: errors.length === 0, message: `Updated ${rows} campaign/ad daily records.${errors.length ? " " + errors.join(" · ") : ""}` };
+  }
+  return { ok: false, message: "Unknown action." };
+};
+
+function money(value: number, currency: string) {
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
+  catch { return value.toFixed(2) + " " + currency; }
+}
+export default function AdsConnections() {
+  const { connections, spend, metaAds, days, metaConnected } = useLoaderData<typeof loader>();
+  const result = useActionData<typeof action>();
+  const metaConnections = connections.filter((item) => item.provider === "meta");
+  const totalSpend = metaAds.reduce((sum, row) => sum + row.spend, 0);
+  const totalPurchases = metaAds.reduce((sum, row) => sum + row.purchases, 0);
+  const totalValue = metaAds.reduce((sum, row) => sum + row.purchaseValue, 0);
+  const currency = metaAds[0]?.currency || spend[0]?.currency || "USD";
+  const byCampaign = new Map<string, any>();
+  const byAdSet = new Map<string, any>();
+  const byAd = new Map<string, any>();
+  for (const row of metaAds) {
+    const groups = [
+      [byCampaign, row.campaignId || row.campaignName, row.campaignName || "Unnamed campaign"],
+      [byAdSet, row.adSetId || row.adSetName, row.adSetName || "Unnamed ad set"],
+      [byAd, row.adId, row.adName || row.adId]
+    ] as const;
+    for (const [map, key, name] of groups) {
+      if (!key) continue;
+      const item = map.get(String(key)) || { id: String(key), name, spend: 0, impressions: 0, clicks: 0, linkClicks: 0, purchases: 0, purchaseValue: 0, currency: row.currency };
+      item.spend += row.spend; item.impressions += row.impressions; item.clicks += row.clicks;
+      item.linkClicks += row.linkClicks; item.purchases += row.purchases; item.purchaseValue += row.purchaseValue;
+      map.set(String(key), item);
+    }
+  }
+  const renderRows = (map: Map<string, any>) => [...map.values()].sort((a, b) => b.spend - a.spend).slice(0, 100).map((row) =>
+    <s-table-row key={row.id}><s-table-cell>{row.name}</s-table-cell><s-table-cell>{money(row.spend, row.currency)}</s-table-cell>
+      <s-table-cell>{row.impressions.toLocaleString()}</s-table-cell><s-table-cell>{row.clicks.toLocaleString()}</s-table-cell>
+      <s-table-cell>{row.purchases.toFixed(0)}</s-table-cell><s-table-cell>{money(row.purchaseValue, row.currency)}</s-table-cell>
+      <s-table-cell>{row.spend > 0 ? (row.purchaseValue / row.spend).toFixed(2) + "x" : "—"}</s-table-cell>
+      <s-table-cell>{row.impressions > 0 ? (row.clicks / row.impressions * 100).toFixed(2) + "%" : "—"}</s-table-cell>
+      <s-table-cell>{row.clicks > 0 ? money(row.spend / row.clicks, row.currency) : "—"}</s-table-cell>
+    </s-table-row>);
+  const table = (map: Map<string, any>) => <s-table><s-table-header-row><s-table-header>Name</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Impressions</s-table-header><s-table-header>Clicks</s-table-header><s-table-header>Purchases</s-table-header><s-table-header>Purchase value</s-table-header><s-table-header>ROAS</s-table-header><s-table-header>CTR</s-table-header><s-table-header>CPC</s-table-header></s-table-header-row>{renderRows(map)}</s-table>;
+  return <s-page heading="Meta Ads analytics">
+    <s-section>
+      <s-paragraph>Connect Meta once to discover every ad account you can access. ProfitPilot imports daily campaign and ad insights, then groups ad results into campaign, ad-set and ad views. Meta-attributed purchase value and ROAS are reported separately from Shopify-reconciled profit.</s-paragraph>
+      {metaConnected && <s-banner tone="success">Meta connected. Ad accounts were discovered and saved.</s-banner>}
+      {result && <s-banner tone={result.ok ? "success" : "critical"}>{result.message}</s-banner>}
+      <s-stack direction="inline" gap="small">
+        <s-button href="/app/ads?range=7" variant={days === 7 ? "primary" : "secondary"}>7 days</s-button>
+        <s-button href="/app/ads?range=30" variant={days === 30 ? "primary" : "secondary"}>30 days</s-button>
+        <s-button href="/app/ads?range=90" variant={days === 90 ? "primary" : "secondary"}>90 days</s-button>
+        <s-button href="/auth/ads/meta/start" variant="primary">Connect / refresh Meta</s-button>
+      </s-stack>
+    </s-section>
+    <s-section heading="Connected Meta ad accounts">
+      {metaConnections.length === 0 ? <s-banner tone="warning">No Meta ad accounts connected yet. Connect Meta to discover the accounts available to your Facebook user.</s-banner> :
+        metaConnections.map((connection) => <s-box key={connection.id} padding="base" border="base" borderRadius="base">
+          <s-stack direction="inline" align="center" justify="space-between">
+            <s-stack direction="block" gap="none"><s-text emphasis="bold">{connection.accountName || connection.externalAccountId}</s-text><s-text>{connection.externalAccountId}</s-text><s-text>Last sync: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Never"}</s-text></s-stack>
+            <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button submit>Sync this account</s-button></Form>
+          </s-stack>
+          {connection.lastError && <s-banner tone="critical">{connection.lastError}</s-banner>}
+        </s-box>)}
+      {metaConnections.length > 1 && <Form method="post"><input type="hidden" name="intent" value="sync"/><s-button variant="primary" submit>Sync all Meta accounts</s-button></Form>}
+    </s-section>
+    <s-section heading="Meta performance overview">
+      <s-grid gridTemplateColumns="repeat(4,minmax(0,1fr))" gap="base">
+        <s-grid-item><s-section heading="Ad spend"><s-heading>{money(totalSpend, currency)}</s-heading></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Purchases"><s-heading>{totalPurchases.toFixed(0)}</s-heading></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Purchase value"><s-heading>{money(totalValue, currency)}</s-heading></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Reported ROAS"><s-heading>{totalSpend > 0 ? (totalValue / totalSpend).toFixed(2) + "x" : "—"}</s-heading></s-section></s-grid-item>
+      </s-grid>
+      <s-text>Last {days} days · totals above use the first available currency. Review account-level tables separately if accounts use different currencies.</s-text>
+      {metaAds.length === 0 ? <s-banner tone="info">No Meta insights have been synced for this period yet.</s-banner> : <></>}
+    </s-section>
+    <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
+    <s-section heading="Ad set performance">{table(byAdSet)}</s-section>
+    <s-section heading="Individual ad performance">{table(byAd)}</s-section>
+  </s-page>;
+}
