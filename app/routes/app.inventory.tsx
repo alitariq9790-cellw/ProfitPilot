@@ -2,6 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import prisma from "../db.server";
 
 const VARIANTS_QUERY = `#graphql
   query InventoryVariants($after: String) {
@@ -58,6 +59,13 @@ async function readGraphQL(admin: any, query: string, variables: Record<string, 
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+  const openPurchaseOrders = await prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received"] } }, select: { lines: { select: { variantId: true, quantity: true, receivedQuantity: true } } } });
+  const incomingByVariant = new Map<string, number>();
+  for (const po of openPurchaseOrders) for (const line of po.lines) {
+    if (!line.variantId) continue;
+    incomingByVariant.set(line.variantId, (incomingByVariant.get(line.variantId) ?? 0) + Math.max(0, line.quantity - line.receivedQuantity));
+  }
   const since = new Date();
   since.setDate(since.getDate() - 365);
   const dateQuery = `created_at:>=${since.toISOString()}`;
@@ -173,9 +181,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const forecastUncertainty = residualStd * Math.sqrt(30) * 1.28;
       const forecastLower = Math.max(0, forecast30d - forecastUncertainty);
       const forecastUpper = forecast30d + forecastUncertainty;
-      const daysRemaining = forecastDailyDemand > 0 ? available / forecastDailyDemand : null;
+      const incoming = incomingByVariant.get(variant.id) ?? 0;
+      const inventoryPosition = available + incoming;
+      const daysRemaining = forecastDailyDemand > 0 ? inventoryPosition / forecastDailyDemand : null;
       const demandTrend = baseline > 0 ? (recent / baseline - 1) * 100 : null;
-      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * 37 - available)) : null;
+      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * 37 - inventoryPosition)) : null;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
@@ -188,6 +198,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         variant: variant.title === "Default Title" ? "" : variant.title,
         sku: variant.sku ?? "",
         available,
+        incoming,
+        inventoryPosition,
         unitsSold,
         unitsSold7d,
         unitsSold30d,
@@ -250,8 +262,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         row.forecast7d = forecast7d;
         row.forecast30d = forecast30d;
         row.forecastDailyDemand = forecast30d / 30;
-        row.daysRemaining = row.forecastDailyDemand > 0 ? row.available / row.forecastDailyDemand : null;
-        row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * 37 - row.available)) : null;
+        row.daysRemaining = row.forecastDailyDemand > 0 ? row.inventoryPosition / row.forecastDailyDemand : null;
+        row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * 37 - row.inventoryPosition)) : null;
         row.forecastLower = Math.max(0, forecast30d - (row.forecast30d - row.forecastLower) * ratio);
         row.forecastUpper = forecast30d + (row.forecastUpper - row.forecast30d) * ratio;
       }
@@ -303,6 +315,8 @@ export default function InventoryIntelligence() {
               <s-table-header listSlot="primary">Product / variant</s-table-header>
               <s-table-header>SKU</s-table-header>
               <s-table-header>Available</s-table-header>
+              <s-table-header>Incoming</s-table-header>
+              <s-table-header>Inventory position</s-table-header>
               <s-table-header>Sold · 7 days</s-table-header>
               <s-table-header>Sold · 30 days</s-table-header>
               <s-table-header>Forecast · 30 days</s-table-header>
@@ -319,6 +333,8 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.product}{row.variant ? ` · ${row.variant}` : ""}</s-table-cell>
                   <s-table-cell>{row.sku || "—"}</s-table-cell>
                   <s-table-cell>{row.available.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.incoming.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.inventoryPosition.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitsSold7d.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitsSold30d.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.forecast30d.toFixed(1)}</s-table-cell>
@@ -338,7 +354,7 @@ export default function InventoryIntelligence() {
         <s-paragraph><strong>{urgent.length}</strong> variants are out of stock or have five or fewer units / an estimated seven days or less of stock.</s-paragraph>
         <s-paragraph><strong>{watch.length}</strong> variants have an estimated 8–14 days of stock based on recent sales.</s-paragraph>
         <s-paragraph><strong>{noDemand.length}</strong> variants had no recorded sales in the 30-day demand window. Review these for slow-moving inventory; zero recent sales does not prove an item is obsolete.</s-paragraph>
-        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an 80% approximate interval based on recent residual volatility, not a statistical guarantee. Suggested reorder targets 37 days of forecast demand (30-day target plus 7-day buffer), rounded up. Check supplier lead times and open purchase orders before ordering.</s-paragraph>
+        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an 80% approximate interval based on recent residual volatility, not a statistical guarantee. Suggested reorder targets 37 days of forecast demand (30-day target plus 7-day buffer), less current stock and outstanding purchase-order quantities, rounded up. Supplier-specific lead-time optimisation is not yet included.</s-paragraph>
         {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
         {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
         <s-paragraph>Scanned {data.scannedVariants.toLocaleString()} variants and {data.scannedOrders.toLocaleString()} orders. No inventory or purchase-order changes are made by this page.</s-paragraph>
