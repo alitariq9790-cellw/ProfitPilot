@@ -11,7 +11,7 @@ const features = [
   {
     title: "Multi-touch marketing attribution",
     status: "Established · pixel setup required",
-    detail: "Compare first-touch, last-touch, linear and weighted attribution using consented Shopify storefront journeys. Review campaign revenue and matched spend.",
+    detail: "Compare first-touch, last-touch, linear and configurable weighted attribution using consented Shopify storefront journeys. Review campaign revenue and matched spend; orders without linked journeys remain outside pixel-based models.",
     href: "/app/attribution",
     action: "Open attribution",
   },
@@ -25,14 +25,14 @@ const features = [
   {
     title: "Creative and ad performance",
     status: "Established · Meta ad account required",
-    detail: "Review Meta ad-level spend, purchases, purchase value, ROAS, CTR, CPC and CPM, alongside creative previews and period comparisons. Google and TikTok reporting depends on the connected account and supported provider metrics.",
+    detail: "Compare Meta creatives using previews, spend, purchases, purchase value, ROAS, CTR, CPC and fatigue signals. Campaign, ad-set and ad trends are available; metrics remain platform-reported.",
     href: "/app/ads",
     action: "Open ad analytics",
   },
   {
     title: "Custom dashboards and SQL reports",
     status: "Foundation available · expansion needed",
-    detail: "Create saved dashboard workspaces and run governed, read-only report templates. Flexible widget editing and a broader Shopify-native report library are still being developed. Arbitrary SQL is intentionally disabled.",
+    detail: "Create dashboards with selectable revenue, estimated profit, orders, margin, ad spend and missing-cost widgets. Run tenant-scoped, read-only SQL report templates including Meta campaign attribution. Arbitrary SQL execution remains disabled for safety.",
     href: "/app/workbench",
     action: "Open analytics workbench",
   },
