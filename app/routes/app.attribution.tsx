@@ -113,7 +113,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let journeyOrderCount = 0, totalJourneyDays = 0, totalJourneyTouches = 0;
   const weights = { first: pixelConfig?.firstTouchWeight ?? 40, middle: pixelConfig?.middleTouchWeight ?? 20, last: pixelConfig?.lastTouchWeight ?? 40 };
   for (const order of orderRefs) {
-    const journey = touchpointsByOrder.get(order.id) ?? [];
+    // Only credit consented touchpoints that happened before the order and inside the 90-day lookback.
+    const lookbackStart = new Date(order.createdAt.getTime() - 90 * 86400000);
+    const journey = (touchpointsByOrder.get(order.id) ?? []).filter((touch) => touch.occurredAt >= lookbackStart && touch.occurredAt <= order.createdAt);
     const distinct = new Map<string, { channel: string; campaign: string }>();
     for (const touch of journey) {
       if (["checkout_completed"].includes(touch.eventName)) continue;
@@ -125,7 +127,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const touches = [...distinct.entries()];
     if (!touches.length) continue;
     const path = touches.map(([, item]) => item.channel + " · " + item.campaign).join(" → ");
-    const conversionDays = Math.max(0, (order.createdAt.getTime() - journey[0].occurredAt.getTime()) / 86400000);
+    const firstEligibleTouch = journey[0];
+    const conversionDays = firstEligibleTouch ? Math.max(0, (order.createdAt.getTime() - firstEligibleTouch.occurredAt.getTime()) / 86400000) : 0;
     const pathRow = journeyPathMap.get(path) || { path, orders: 0, revenue: 0, conversionDays: 0, touchCount: 0 };
     pathRow.orders += 1; pathRow.revenue += order.revenue; pathRow.conversionDays += conversionDays; pathRow.touchCount += journey.length;
     journeyPathMap.set(path, pathRow);
