@@ -59,14 +59,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = String(form.get("intent") || "");
   if (intent === "analyze") {
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return { ok: false, message: "AI recommendations need GEMINI_API_KEY configured in the Preview environment. Rule-based alerts remain available below." };
+    if (!apiKey) return { ok: false, message: "AI recommendations need GEMINI_API_KEY configured in the Preview environment. Rule-based alerts remain available below.", intent: "analyze" as const };
     const rows = await prisma.metaAdInsightDaily.findMany({ where: { shop: session.shop, spendDate: { gte: new Date(Date.now() - 14 * 86400000) } }, orderBy: { spendDate: "desc" }, take: 500 });
     const context = rows.map((r) => ({ ad: r.adName, campaign: r.campaignName, date: r.spendDate.toISOString().slice(0, 10), spend: r.spend, impressions: r.impressions, clicks: r.clicks, ctr: r.ctr, frequency: r.frequency, purchases: r.purchases, purchaseValue: r.purchaseValue, roas: r.purchaseRoas, currency: r.currency }));
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: "You are ProfitPilot's cautious Meta Ads analyst. Identify creative fatigue and budget opportunities only from the supplied daily ad metrics. Distinguish Meta-attributed results from Shopify orders. Do not invent missing data, promise outcomes, or execute changes. Give up to five ranked recommendations with evidence and a low-risk next step. Never recommend increasing spend when evidence is insufficient." }] }, contents: [{ role: "user", parts: [{ text: JSON.stringify(context) }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 900 } }) });
-    if (!response.ok) return { ok: false, message: "Gemini could not analyze Meta data. Check the API key and usage limits." };
+    if (!response.ok) return { ok: false, message: "Gemini could not analyze Meta data. Check the API key and usage limits.", intent: "analyze" as const };
     const result = await response.json() as any;
     const answer = (result.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("\n").trim();
-    return { ok: Boolean(answer), message: answer || "Gemini returned no recommendations." };
+    return { ok: Boolean(answer), message: answer || "Gemini returned no recommendations.", intent: "analyze" as const };
   }
   if (intent === "sync") {
     const id = String(form.get("id") || "");
@@ -83,7 +83,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         await prisma.adPlatformConnection.updateMany({ where: { id: connection.id, shop: session.shop }, data: { lastError: message } });
       }
     }
-    return { ok: errors.length === 0, message: `Updated ${rows} campaign/ad daily records.${errors.length ? " " + errors.join(" · ") : ""}` };
+    return { ok: errors.length === 0, message: `Updated ${rows} campaign/ad daily records.${errors.length ? " " + errors.join(" · ") : ""}`, intent: "sync" as const };
   }
   return { ok: false, message: "Unknown action." };
 };
@@ -239,7 +239,7 @@ export default function AdsConnections() {
       {fatigue.map((item) => <s-banner key={item.id} tone="warning">{item.title}: {item.note}</s-banner>)}
       {budgetIdeas.map((item) => <s-banner key={item.id} tone="info">{item.name}: {item.note}</s-banner>)}
       <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button submit>Generate AI recommendations</s-button></Form>
-      {result?.message && intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
+      {result?.message && result.intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
       <s-text>Recommendations are advisory only. ProfitPilot does not change campaign budgets or pause ads.</s-text>
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
