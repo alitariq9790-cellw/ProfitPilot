@@ -150,6 +150,24 @@ export default function AdsConnections() {
       map.set(groupedKey, item);
     }
   }
+  const entityTrend = (entity: any, kind: "campaign" | "adset") => {
+    const sourceRows = metaAds.filter((row) => {
+      const key = kind === "campaign" ? (row.campaignId || row.campaignName) : (row.adSetId || row.adSetName);
+      return `${row.externalAccountId}::${row.currency}::${String(key)}` === entity.id;
+    });
+    const byDate = new Map<string, { spend: number; value: number }>();
+    for (const row of sourceRows) {
+      const date = row.spendDate.toISOString().slice(0, 10);
+      const point = byDate.get(date) || { spend: 0, value: 0 };
+      point.spend += row.spend; point.value += row.purchaseValue; byDate.set(date, point);
+    }
+    const values = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const max = Math.max(1, ...values.flatMap(([, point]) => [point.spend, point.value]));
+    const points = (field: "spend" | "value") => values.map(([, point], index) => `${values.length < 2 ? 0 : index / (values.length - 1) * 260},${75 - point[field] / max * 65}`).join(" ");
+    return { values, spend: points("spend"), revenue: points("value") };
+  };
+  const topCampaignTrends = [...byCampaign.values()].sort((a, b) => b.spend - a.spend).slice(0, 3);
+  const topAdSetTrends = [...byAdSet.values()].sort((a, b) => b.spend - a.spend).slice(0, 3);
   const renderRows = (map: Map<string, any>) => [...map.values()].sort((a, b) => b.spend - a.spend).slice(0, 100).map((row) =>
     <s-table-row key={row.id}><s-table-cell>{row.name}</s-table-cell><s-table-cell>{money(row.spend, row.currency)}</s-table-cell>
       <s-table-cell>{row.impressions.toLocaleString()}</s-table-cell><s-table-cell>{row.clicks.toLocaleString()}</s-table-cell>
@@ -221,6 +239,26 @@ export default function AdsConnections() {
         <polyline points={chartPoints("value")} fill="none" stroke="#16a34a" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
       </svg>}
       <s-text>Blue: ad spend · Green: Meta-attributed purchase value · last 14 available days. These are daily totals and should be read within the same currency.</s-text>
+    </s-section>
+    <s-section heading="Campaign and ad-set trends">
+      <s-paragraph>Daily spend and Meta-attributed purchase value for the highest-spend campaigns and ad sets in the selected period.</s-paragraph>
+      <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+        <s-grid-item><s-section heading="Top campaign trends">
+          {topCampaignTrends.length === 0 ? <s-text>No campaign trend data yet.</s-text> : topCampaignTrends.map((entity) => { const series = entityTrend(entity, "campaign"); return <s-box key={entity.id} border="base" borderRadius="base" padding="base">
+            <s-text emphasis="bold">{entity.name}</s-text>
+            {series.values.length > 1 ? <svg viewBox="0 0 280 85" width="100%" role="img" aria-label={entity.name + " daily spend and purchase value trend"}><polyline points={series.spend} fill="none" stroke="#2563eb" strokeWidth="2.5"/><polyline points={series.revenue} fill="none" stroke="#16a34a" strokeWidth="2.5"/></svg> : <s-text>Need at least two daily records for a trend.</s-text>}
+            <s-text>{money(entity.spend, entity.currency)} spend · {money(entity.purchaseValue, entity.currency)} Meta value</s-text>
+          </s-box>; })}
+        </s-section></s-grid-item>
+        <s-grid-item><s-section heading="Top ad-set trends">
+          {topAdSetTrends.length === 0 ? <s-text>No ad-set trend data yet.</s-text> : topAdSetTrends.map((entity) => { const series = entityTrend(entity, "adset"); return <s-box key={entity.id} border="base" borderRadius="base" padding="base">
+            <s-text emphasis="bold">{entity.name}</s-text>
+            {series.values.length > 1 ? <svg viewBox="0 0 280 85" width="100%" role="img" aria-label={entity.name + " daily spend and purchase value trend"}><polyline points={series.spend} fill="none" stroke="#2563eb" strokeWidth="2.5"/><polyline points={series.revenue} fill="none" stroke="#16a34a" strokeWidth="2.5"/></svg> : <s-text>Need at least two daily records for a trend.</s-text>}
+            <s-text>{money(entity.spend, entity.currency)} spend · {money(entity.purchaseValue, entity.currency)} Meta value</s-text>
+          </s-box>; })}
+        </s-section></s-grid-item>
+      </s-grid>
+      <s-text>Blue: spend · Green: Meta-attributed purchase value. Trends are kept within each account currency.</s-text>
     </s-section>
     <s-section heading="Creative previews and comparisons">
       {creativeCards.length === 0 ? <s-banner tone="info">Creative previews appear after the next Meta sync retrieves ad creative details. Meta may restrict some previews by permission or creative type.</s-banner> :
