@@ -85,7 +85,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
     return { ok: errors.length === 0, message: `Updated ${rows} campaign/ad daily records.${errors.length ? " " + errors.join(" · ") : ""}`, intent: "sync" as const };
   }
-  return { ok: false, message: "Unknown action." };
+  return { ok: false, message: "Unknown action.", intent: "unknown" as const };
 };
 
 function money(value: number, currency: string) {
