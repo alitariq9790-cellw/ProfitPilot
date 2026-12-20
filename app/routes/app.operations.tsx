@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { createHash } from "node:crypto";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -23,12 +24,12 @@ const dateOrNull = (value: string) => value ? new Date(value + "T12:00:00") : nu
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
-  const [supplierCount, suppliers, purchaseOrders, settlements, shopResponse] = await Promise.all([
+  const [supplierCount, suppliers, purchaseOrders, settlements, shopResponse, catalogResponse] = await Promise.all([
     prisma.supplier.count({ where: { shop: session.shop } }),
     prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, take: 200 }),
-    prisma.purchaseOrder.findMany({ where: { shop: session.shop }, include: { supplier: { select: { name: true } } }, orderBy: { orderedAt: "desc" }, take: 100 }),
+    prisma.purchaseOrder.findMany({ where: { shop: session.shop }, include: { supplier: { select: { name: true, email: true } }, lines: { orderBy: { createdAt: "asc" } } }, orderBy: { orderedAt: "desc" }, take: 100 }),
     prisma.settlementRecord.findMany({ where: { shop: session.shop }, orderBy: { settlementDate: "desc" }, take: 100 }),
-    admin.graphql("#graphql query OperationsShopCurrency { shop { currencyCode } }").then((r: Response) => r.json()).catch(() => null),
+    admin.graphql("#graphql query OperationsShopCurrency { shop { currencyCode } productVariants(first: 250) { edges { node { id sku title inventoryItem { id } product { title } } } } locations(first: 50) { edges { node { id name } } } }").then((r: Response) => r.json()).catch(() => null),
   ]);
   const currency = shopResponse?.data?.shop?.currencyCode ?? "USD";
   const openPOs = purchaseOrders.filter((po) => !["received", "cancelled"].includes(po.status));
@@ -41,11 +42,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const next30 = new Date(Date.now() + 30 * 86400000);
   const upcomingPOs = openPOs.filter((po) => po.expectedAt && po.expectedAt >= new Date() && po.expectedAt <= next30 && po.currency === currency);
   const upcomingCommitments = upcomingPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
-  return { suppliers, supplierCount, purchaseOrders, settlements, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, payoutExpected, payoutReceived, upcomingPOs: upcomingPOs.length, upcomingCommitments, currency };
+  const variants = catalogResponse?.data?.productVariants?.edges?.map((e: any) => ({ id: e.node.id, inventoryItemId: e.node.inventoryItem?.id, sku: e.node.sku || "", title: e.node.product?.title ? e.node.product.title + (e.node.title && e.node.title !== "Default Title" ? " · " + e.node.title : "") : e.node.title })) ?? [];
+  const locations = catalogResponse?.data?.locations?.edges?.map((e: any) => e.node) ?? [];
+  return { suppliers, supplierCount, purchaseOrders, settlements, variants, locations, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, payoutExpected, payoutReceived, upcomingPOs: upcomingPOs.length, upcomingCommitments, currency };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
   const form = await request.formData();
   const intent = clean(form.get("intent"), 40);
@@ -67,17 +70,108 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const supplierId = clean(form.get("supplierId"), 80);
       const reference = clean(form.get("reference"), 80);
       const currency = clean(form.get("currency"), 3).toUpperCase() || "USD";
-      const subtotal = Number(form.get("subtotal"));
       const freight = Number(form.get("freight") || 0);
       const duties = Number(form.get("duties") || 0);
       const otherCosts = Number(form.get("otherCosts") || 0);
       const expectedAt = dateOrNull(clean(form.get("expectedAt"), 20));
       const notes = clean(form.get("notes"), 1000);
-      if (!supplierId || !reference || !Number.isFinite(subtotal) || subtotal < 0 || [freight, duties, otherCosts].some((n) => !Number.isFinite(n) || n < 0)) throw new Error("Enter a supplier, reference and valid non-negative purchase costs.");
+      if (!supplierId || !reference || [freight, duties, otherCosts].some((n) => !Number.isFinite(n) || n < 0)) throw new Error("Enter a supplier, reference and valid non-negative landed costs.");
       const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, shop } });
       if (!supplier) throw new Error("Supplier not found for this Shopify store.");
-      await prisma.purchaseOrder.create({ data: { shop, supplierId, reference, currency, subtotal, freight, duties, otherCosts, expectedAt, notes: notes || null, status: "draft" } });
+      await prisma.purchaseOrder.create({ data: { shop, supplierId, reference, currency, subtotal: 0, freight, duties, otherCosts, expectedAt, notes: notes || null, status: "draft" } });
       return { ok: true, message: "Purchase order draft created. It has not been sent to the supplier." };
+    }
+
+    if (intent === "po-line") {
+      const purchaseOrderId = clean(form.get("purchaseOrderId"), 80);
+      const variantId = clean(form.get("variantId"), 180);
+      const quantity = Number(form.get("quantity"));
+      const unitCost = Number(form.get("unitCost"));
+      const po = await prisma.purchaseOrder.findFirst({ where: { id: purchaseOrderId, shop } });
+      if (!po || po.status !== "draft") throw new Error("Only an existing draft purchase order can be edited.");
+      if (!Number.isInteger(quantity) || quantity < 1 || !Number.isFinite(unitCost) || unitCost < 0) throw new Error("Enter a positive quantity and valid unit cost.");
+      const variantResponse = await admin.graphql("#graphql query PurchaseOrderVariant($id: ID!) { node(id: $id) { ... on ProductVariant { id sku title inventoryItem { id } product { title } } } }", { variables: { id: variantId } });
+      const variantBody = await variantResponse.json();
+      const variant = variantBody.data?.node;
+      if (variantBody.errors?.length || !variant?.inventoryItem?.id) throw new Error("Choose a valid Shopify product variant with inventory tracking.");
+      const title = variant.product?.title ? variant.product.title + (variant.title && variant.title !== "Default Title" ? " · " + variant.title : "") : variant.title;
+      await prisma.$transaction(async (tx) => {
+        await tx.purchaseOrderLine.create({ data: { shop, purchaseOrderId, variantId, inventoryItemId: variant.inventoryItem.id, sku: variant.sku || null, title, quantity, unitCost } });
+        const lines = await tx.purchaseOrderLine.findMany({ where: { shop, purchaseOrderId } });
+        await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { subtotal: lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0) } });
+      });
+      return { ok: true, message: "Purchase-order line added." };
+    }
+    if (intent === "po-send") {
+      const id = clean(form.get("id"), 80);
+      const po = await prisma.purchaseOrder.findFirst({ where: { id, shop }, include: { supplier: true, lines: true } });
+      if (!po) throw new Error("Purchase order not found.");
+      if (!po.supplier.email) throw new Error("Add the supplier's email address before sending.");
+      if (!po.lines.length) throw new Error("Add at least one line item before sending.");
+      if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) throw new Error("Configure RESEND_API_KEY and RESEND_FROM_EMAIL in Vercel Preview environment variables first.");
+      const total = po.subtotal + po.freight + po.duties + po.otherCosts;
+      const textBody = [
+        "Purchase order " + po.reference,
+        "Supplier: " + po.supplier.name,
+        "Currency: " + po.currency,
+        "",
+        ...po.lines.map((line) => line.title + " | SKU: " + (line.sku || "—") + " | Qty: " + line.quantity + " | Unit cost: " + line.unitCost.toFixed(2) + " | Line total: " + (line.quantity * line.unitCost).toFixed(2)),
+        "",
+        "Items subtotal: " + po.subtotal.toFixed(2),
+        "Freight: " + po.freight.toFixed(2),
+        "Duties: " + po.duties.toFixed(2),
+        "Other costs: " + po.otherCosts.toFixed(2),
+        "Total: " + total.toFixed(2) + " " + po.currency,
+        po.expectedAt ? "Expected delivery: " + po.expectedAt.toISOString().slice(0, 10) : "",
+        po.notes || "",
+      ].filter(Boolean).join("\n");
+      const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + process.env.RESEND_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.RESEND_FROM_EMAIL, to: [po.supplier.email], subject: "Purchase Order " + po.reference, text: textBody }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.message || "Supplier email delivery failed.");
+      await prisma.purchaseOrder.update({ where: { id, shop }, data: { status: "ordered", sentAt: new Date() } });
+      return { ok: true, message: "Purchase order emailed to " + po.supplier.email + ". Resend message ID: " + (body.id || "accepted") + "." };
+    }
+    if (intent === "po-receive") {
+      const purchaseOrderId = clean(form.get("purchaseOrderId"), 80);
+      const lineId = clean(form.get("lineId"), 80);
+      const locationId = clean(form.get("locationId"), 180);
+      const quantity = Number(form.get("quantity"));
+      const po = await prisma.purchaseOrder.findFirst({ where: { id: purchaseOrderId, shop }, include: { lines: true } });
+      const line = po?.lines.find((item) => item.id === lineId);
+      if (!po || !line) throw new Error("Purchase-order line not found for this store.");
+      if (!["ordered", "partially_received"].includes(po.status)) throw new Error("Only ordered purchase orders can be received.");
+      const remaining = line.quantity - line.receivedQuantity;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > remaining) throw new Error("Enter a receipt quantity between 1 and " + remaining + ".");
+      if (!locationId || !line.inventoryItemId) throw new Error("A Shopify inventory location and linked variant are required.");
+      const stable = createHash("sha256").update(shop + ":" + line.id + ":" + line.receivedQuantity + ":" + quantity + ":" + locationId).digest("hex");
+      const idempotencyKey = stable.slice(0, 8) + "-" + stable.slice(8, 12) + "-4" + stable.slice(13, 16) + "-a" + stable.slice(17, 20) + "-" + stable.slice(20, 32);
+      const prior = await prisma.purchaseOrderReceipt.findUnique({ where: { idempotencyKey } });
+      if (prior) throw new Error("This receipt was already submitted; refresh before recording another receipt.");
+      const receipt = await prisma.purchaseOrderReceipt.create({ data: { shop, purchaseOrderId, lineId, quantity, locationId, idempotencyKey } });
+      try {
+        const response = await admin.graphql(`#graphql
+          mutation ReceivePurchaseOrder($input: InventoryAdjustQuantitiesInput!, $idempotencyKey: String!) {
+            inventoryAdjustQuantities(input: $input) @idempotent(key: $idempotencyKey) {
+              userErrors { field message }
+              inventoryAdjustmentGroup { id createdAt }
+            }
+          }`, { variables: { idempotencyKey, input: { reason: "received", name: "available", referenceDocumentUri: "profitpilot://purchase-orders/" + po.reference, changes: [{ delta: quantity, inventoryItemId: line.inventoryItemId, locationId }] } } });
+        const body = await response.json();
+        const errors = body.data?.inventoryAdjustQuantities?.userErrors || body.errors || [];
+        if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
+        const groupId = body.data?.inventoryAdjustQuantities?.inventoryAdjustmentGroup?.id || null;
+        await prisma.$transaction(async (tx) => {
+          await tx.purchaseOrderReceipt.update({ where: { id: receipt.id }, data: { inventoryAdjustmentId: groupId } });
+          const updatedLine = await tx.purchaseOrderLine.update({ where: { id: line.id }, data: { receivedQuantity: { increment: quantity } } });
+          const allLines = await tx.purchaseOrderLine.findMany({ where: { shop, purchaseOrderId } });
+          const fullyReceived = allLines.every((item) => item.id === updatedLine.id ? updatedLine.receivedQuantity >= item.quantity : item.receivedQuantity >= item.quantity);
+          await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { status: fullyReceived ? "received" : "partially_received", ...(fullyReceived ? { receivedAt: new Date() } : {}) } });
+        });
+        return { ok: true, message: "Received " + quantity + " unit(s) of " + line.title + " into Shopify inventory." };
+      } catch (error) {
+        await prisma.purchaseOrderReceipt.deleteMany({ where: { id: receipt.id, inventoryAdjustmentId: null } });
+        throw error;
+      }
     }
     if (intent === "po-status") {
       const id = clean(form.get("id"), 80);
@@ -179,12 +273,19 @@ export default function Operations() {
       {d.suppliers.length === 0 ? <s-paragraph>Add a supplier before creating a purchase order.</s-paragraph> : <Form method="post"><input type="hidden" name="intent" value="purchase-order"/><s-stack direction="block" gap="base">
         <s-select label="Supplier" name="supplierId" required>{d.suppliers.map((s) => <s-option key={s.id} value={s.id}>{s.name}</s-option>)}</s-select>
         <s-text-field label="PO reference" name="reference" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
-        <s-number-field label="Items subtotal" name="subtotal" min="0" step="0.01" required/><s-number-field label="Freight" name="freight" min="0" step="0.01"/><s-number-field label="Duties" name="duties" min="0" step="0.01"/><s-number-field label="Other landed costs" name="otherCosts" min="0" step="0.01"/>
+        <s-paragraph>Add line items after creating the draft. The items subtotal is calculated from saved lines.</s-paragraph><s-number-field label="Freight" name="freight" min="0" step="0.01"/><s-number-field label="Duties" name="duties" min="0" step="0.01"/><s-number-field label="Other landed costs" name="otherCosts" min="0" step="0.01"/>
         <s-date-field label="Expected delivery" name="expectedAt"/><s-text-field label="Notes" name="notes"/><s-button submit variant="primary">Create draft PO</s-button>
       </s-stack></Form>}
     </s-section>
     <s-section heading="Purchase orders">
-      {d.purchaseOrders.length === 0 ? <s-paragraph>No purchase orders yet.</s-paragraph> : <s-table><s-table-header-row><s-table-header>Reference / supplier</s-table-header><s-table-header>Status</s-table-header><s-table-header>Total landed cost</s-table-header><s-table-header>Expected</s-table-header><s-table-header>Update status</s-table-header></s-table-header-row><s-table-body>{d.purchaseOrders.map((po) => <s-table-row key={po.id}><s-table-cell>{po.reference} · {po.supplier.name}</s-table-cell><s-table-cell>{po.status}</s-table-cell><s-table-cell>{money(po.subtotal+po.freight+po.duties+po.otherCosts,po.currency)}</s-table-cell><s-table-cell>{po.expectedAt ? new Date(po.expectedAt).toLocaleDateString() : "—"}</s-table-cell><s-table-cell><Form method="post"><input type="hidden" name="intent" value="po-status"/><input type="hidden" name="id" value={po.id}/><s-select label="Status" name="status" value={po.status}><s-option value="draft">Draft</s-option><s-option value="ordered">Ordered</s-option><s-option value="partially_received">Partially received</s-option><s-option value="received">Received</s-option><s-option value="cancelled">Cancelled</s-option></s-select><s-button submit>Update</s-button></Form></s-table-cell></s-table-row>)}</s-table-body></s-table>}
+      {d.purchaseOrders.length === 0 ? <s-paragraph>No purchase orders yet.</s-paragraph> : d.purchaseOrders.map((po) => <s-section key={po.id} heading={po.reference + " · " + po.supplier.name}>
+        <s-badge tone={po.status === "received" ? "success" : "info"}>{po.status}</s-badge>
+        <s-paragraph>Total landed cost: {money(po.subtotal+po.freight+po.duties+po.otherCosts,po.currency)} · Expected: {po.expectedAt ? new Date(po.expectedAt).toLocaleDateString() : "Not set"}{po.sentAt ? " · Emailed: " + new Date(po.sentAt).toLocaleDateString() : ""}</s-paragraph>
+        {po.lines.length > 0 && <s-table><s-table-header-row><s-table-header>Item / SKU</s-table-header><s-table-header>Ordered</s-table-header><s-table-header>Received</s-table-header><s-table-header>Unit cost</s-table-header><s-table-header>Receive into Shopify</s-table-header></s-table-header-row><s-table-body>{po.lines.map((line) => <s-table-row key={line.id}><s-table-cell>{line.title}{line.sku ? " · " + line.sku : ""}</s-table-cell><s-table-cell>{line.quantity}</s-table-cell><s-table-cell>{line.receivedQuantity}</s-table-cell><s-table-cell>{money(line.unitCost,po.currency)}</s-table-cell><s-table-cell>{line.receivedQuantity < line.quantity && po.status !== "draft" && d.locations.length > 0 ? <Form method="post"><input type="hidden" name="intent" value="po-receive"/><input type="hidden" name="purchaseOrderId" value={po.id}/><input type="hidden" name="lineId" value={line.id}/><s-stack direction="block" gap="small"><s-number-field label="Qty received" name="quantity" min="1" max={line.quantity-line.receivedQuantity} step="1" required/><s-select label="Shopify location" name="locationId" required>{d.locations.map((loc) => <s-option key={loc.id} value={loc.id}>{loc.name}</s-option>)}</s-select><s-button submit variant="primary">Receive &amp; update stock</s-button></s-stack></Form> : line.receivedQuantity >= line.quantity ? "Complete" : po.status === "draft" ? "Send PO first" : "No Shopify locations found"}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+        {po.status === "draft" && <Form method="post"><input type="hidden" name="intent" value="po-line"/><input type="hidden" name="purchaseOrderId" value={po.id}/><s-stack direction="inline" gap="base"><s-select label="Shopify product variant" name="variantId" required>{d.variants.map((v) => <s-option key={v.id} value={v.id}>{v.title}{v.sku ? " · " + v.sku : ""}</s-option>)}</s-select><s-number-field label="Quantity" name="quantity" min="1" step="1" required/><s-number-field label={"Unit cost (" + po.currency + ")"} name="unitCost" min="0" step="0.01" required/><s-button submit>Add line</s-button></s-stack></Form>}
+        {po.status === "draft" && <Form method="post"><input type="hidden" name="intent" value="po-send"/><input type="hidden" name="id" value={po.id}/><s-button submit variant="primary" disabled={!po.supplier.email || po.lines.length === 0}>Email purchase order to supplier</s-button></Form>}
+        <Form method="post"><input type="hidden" name="intent" value="po-status"/><input type="hidden" name="id" value={po.id}/><s-stack direction="inline" gap="base"><s-select label="Status" name="status" value={po.status}><s-option value="draft">Draft</s-option><s-option value="ordered">Ordered</s-option><s-option value="partially_received">Partially received</s-option><s-option value="received">Received</s-option><s-option value="cancelled">Cancelled</s-option></s-select><s-button submit>Update status</s-button></s-stack></Form>
+      </s-section>)}
     </s-section>
     <s-section heading="Import payout CSV"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="settlement-import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit>Import payout CSV</s-button></s-stack></Form><s-paragraph>Required columns: payout reference and received amount. Optional: expected amount, channel/provider, currency and settlement date. Imports are capped at 500 rows per file. Missing expected amounts are set equal to received and marked matched, so use a provider export with expected amounts for meaningful variance checks.</s-paragraph></s-section>
     <s-section heading="Record Shopify / payment-provider payout">
