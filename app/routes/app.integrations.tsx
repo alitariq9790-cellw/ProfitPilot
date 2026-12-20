@@ -1,0 +1,187 @@
+import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { Form, useActionData, useLoaderData, useSubmit } from "react-router";
+import { useEffect } from "react";
+import { authenticate } from "../shopify.server";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import prisma from "../db.server";
+import { decryptIntegrationSecret, encryptIntegrationSecret, plaidBaseUrl } from "../lib/external-integrations.server";
+
+const PROVIDERS = ["shippo", "easypost", "stripe"] as const;
+type Provider = typeof PROVIDERS[number];
+const clean = (v: FormDataEntryValue | null, max = 240) => String(v ?? "").trim().slice(0, max);
+const plaidHeaders = () => {
+  if (!process.env.PLAID_CLIENT_ID || !process.env.PLAID_SECRET) throw new Error("Set PLAID_CLIENT_ID and PLAID_SECRET in Vercel Preview environment variables first.");
+  return { "content-type": "application/json", "PLAID-CLIENT-ID": process.env.PLAID_CLIENT_ID, "PLAID-SECRET": process.env.PLAID_SECRET };
+};
+async function plaidPost(path: string, body: Record<string, unknown>) {
+  const response = await fetch(plaidBaseUrl() + path, { method: "POST", headers: plaidHeaders(), body: JSON.stringify(body) });
+  const json: any = await response.json();
+  if (!response.ok || json.error_code) throw new Error(json.error_message || json.display_message || `Plaid request failed (${response.status}).`);
+  return json;
+}
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const [integrations, tracking, settlements] = await Promise.all([
+    prisma.externalIntegration.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, lastSyncedAt: true, lastError: true, updatedAt: true } }),
+    prisma.carrierTracking.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 30 }),
+    prisma.settlementRecord.findMany({ where: { shop: session.shop, channel: { in: ["Stripe", "Plaid bank feed"] } }, orderBy: { settlementDate: "desc" }, take: 30 }),
+  ]);
+  return { integrations, tracking, settlements, plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
+};
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
+  try {
+    if (intent === "save") {
+      const provider = clean(form.get("provider"), 20) as Provider; const secret = clean(form.get("secret"), 4000);
+      if (!PROVIDERS.includes(provider)) throw new Error("Unsupported provider.");
+      if (!secret) throw new Error("Enter the API key.");
+      await prisma.externalIntegration.upsert({ where: { shop_provider: { shop, provider } }, create: { shop, provider, encryptedSecret: encryptIntegrationSecret(secret), status: "configured" }, update: { encryptedSecret: encryptIntegrationSecret(secret), status: "configured", lastError: null } });
+      return { ok: true, message: `${provider} credential saved encrypted. Run the connection test before using it.` };
+    }
+    if (intent === "disconnect") {
+      const provider = clean(form.get("provider"), 30);
+      await prisma.externalIntegration.deleteMany({ where: { shop, provider } });
+      return { ok: true, message: `${provider} connection removed.` };
+    }
+    if (intent === "test") {
+      const provider = clean(form.get("provider"), 20);
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider } });
+      if (!integration) throw new Error("Save this provider's API key first.");
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      let response: Response;
+      if (provider === "shippo") response = await fetch("https://api.goshippo.com/addresses/?results=1", { headers: { Authorization: `ShippoToken ${secret}` } });
+      else if (provider === "easypost") response = await fetch("https://api.easypost.com/v2/api_keys", { headers: { Authorization: "Basic " + btoa(secret + ":") } });
+      else if (provider === "stripe") response = await fetch("https://api.stripe.com/v1/account", { headers: { Authorization: `Bearer ${secret}` } });
+      else throw new Error("Unknown provider.");
+      const body: any = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message || body?.message || `${provider} connection failed (${response.status}).`);
+      await prisma.externalIntegration.update({ where: { id: integration.id }, data: { status: "connected", lastError: null } });
+      return { ok: true, message: `${provider} API authentication succeeded.` };
+    }
+    if (intent === "track") {
+      const provider = clean(form.get("provider"), 20); const carrier = clean(form.get("carrier"), 60).toLowerCase(); const trackingCode = clean(form.get("trackingCode"), 120);
+      if (!["shippo", "easypost"].includes(provider) || !trackingCode || (provider === "shippo" && !carrier)) throw new Error("Choose a carrier provider, enter a tracking number and select a carrier for Shippo.");
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider } });
+      if (!integration) throw new Error(`Connect ${provider} first.`);
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      let response: Response; let body: any;
+      if (provider === "shippo") {
+        response = await fetch(`https://api.goshippo.com/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingCode)}`, { headers: { Authorization: `ShippoToken ${secret}` } });
+        body = await response.json();
+      } else {
+        response = await fetch("https://api.easypost.com/v2/trackers", { method: "POST", headers: { Authorization: "Basic " + btoa(secret + ":"), "content-type": "application/json" }, body: JSON.stringify({ tracker: { tracking_code: trackingCode, ...(carrier ? { carrier } : {}) } }) });
+        body = await response.json();
+      }
+      if (!response.ok) throw new Error(body?.detail || body?.error?.message || `${provider} tracking lookup failed (${response.status}).`);
+      const tracker = body.tracker || body;
+      const status = String(tracker.status || tracker.tracking_status?.status || "unknown");
+      await prisma.carrierTracking.upsert({
+        where: { shop_provider_trackingCode: { shop, provider, trackingCode } },
+        create: { shop, provider, carrier: carrier || String(tracker.carrier || "unknown"), trackingCode, externalId: tracker.object_id || tracker.object_id, status, statusDetail: tracker.status_details || tracker.tracking_status?.status_detail || null, estimatedDelivery: tracker.eta ? new Date(tracker.eta) : null, rawStatus: body },
+        update: { carrier: carrier || String(tracker.carrier || "unknown"), externalId: tracker.object_id || tracker.object_id, status, statusDetail: tracker.status_details || tracker.tracking_status?.status_detail || null, estimatedDelivery: tracker.eta ? new Date(tracker.eta) : null, rawStatus: body },
+      });
+      return { ok: true, message: `Tracking record updated: ${status}.` };
+    }
+    if (intent === "stripe-sync") {
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: "stripe" } });
+      if (!integration) throw new Error("Connect Stripe first.");
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      const response = await fetch("https://api.stripe.com/v1/payouts?limit=100", { headers: { Authorization: `Bearer ${secret}` } });
+      const body: any = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message || "Stripe payout sync failed.");
+      let count = 0;
+      for (const payout of body.data || []) {
+        const amount = Number(payout.amount) / 100; const currency = String(payout.currency || "usd").toUpperCase(); const externalRef = String(payout.id);
+        const settlementDate = new Date(Number(payout.arrival_date || payout.created) * 1000);
+        await prisma.settlementRecord.upsert({
+          where: { shop_channel_externalRef: { shop, channel: "Stripe", externalRef } },
+          create: { shop, channel: "Stripe", externalRef, currency, expectedAmount: amount, receivedAmount: 0, settlementDate, status: payout.status === "paid" ? "needs_review" : "pending", notes: `Stripe payout status: ${payout.status}. Bank receipt not yet matched.` },
+          update: { currency, expectedAmount: amount, settlementDate, notes: `Stripe payout status: ${payout.status}. Bank receipt not yet matched.` },
+        });
+        count++;
+      }
+      await prisma.externalIntegration.update({ where: { id: integration.id }, data: { status: "connected", lastSyncedAt: new Date(), lastError: null } });
+      return { ok: true, message: `Synced ${count} Stripe payout records. They remain unmatched until a corresponding bank credit is found.` };
+    }
+    if (intent === "plaid-link-token") {
+      const token = await plaidPost("/link/token/create", { user: { client_user_id: shop }, client_name: "ProfitPilot", products: ["transactions"], country_codes: ["US", "CA", "GB"], language: "en", webhook: process.env.PLAID_WEBHOOK_URL || undefined });
+      return { ok: true, linkToken: token.link_token, message: "Opening your secure bank connection." };
+    }
+    if (intent === "plaid-exchange") {
+      const publicToken = clean(form.get("publicToken"), 4000); if (!publicToken) throw new Error("Plaid public token missing.");
+      const exchanged = await plaidPost("/item/public_token/exchange", { public_token: publicToken });
+      await prisma.externalIntegration.upsert({ where: { shop_provider: { shop, provider: "plaid" } }, create: { shop, provider: "plaid", encryptedSecret: encryptIntegrationSecret(exchanged.access_token), status: "connected", config: { itemId: exchanged.item_id } }, update: { encryptedSecret: encryptIntegrationSecret(exchanged.access_token), status: "connected", config: { itemId: exchanged.item_id }, cursor: null, lastError: null } });
+      return { ok: true, message: "Bank account connected. Run a bank transaction sync to import recent transactions." };
+    }
+    if (intent === "plaid-sync") {
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: "plaid" } });
+      if (!integration) throw new Error("Connect a bank account through Plaid first.");
+      const accessToken = decryptIntegrationSecret(integration.encryptedSecret); let cursor = integration.cursor || undefined; let pages = 0; let imported = 0; let hasMore = true;
+      while (hasMore && pages < 5) {
+        const result = await plaidPost("/transactions/sync", { access_token: accessToken, ...(cursor ? { cursor } : {}), count: 250 });
+        for (const tx of [...(result.added || []), ...(result.modified || [])]) {
+          await prisma.bankTransaction.upsert({ where: { shop_provider_externalId: { shop, provider: "plaid", externalId: String(tx.transaction_id) } }, create: { shop, provider: "plaid", externalId: String(tx.transaction_id), amount: Number(tx.amount), currency: String(tx.iso_currency_code || tx.unofficial_currency_code || "USD"), description: String(tx.merchant_name || tx.name || "").slice(0,240), postedAt: new Date(tx.date + "T12:00:00.000Z"), rawData: tx }, update: { amount: Number(tx.amount), currency: String(tx.iso_currency_code || tx.unofficial_currency_code || "USD"), description: String(tx.merchant_name || tx.name || "").slice(0,240), postedAt: new Date(tx.date + "T12:00:00.000Z"), rawData: tx } });
+          imported++;
+        }
+        cursor = result.next_cursor; hasMore = Boolean(result.has_more); pages++;
+      }
+      await prisma.externalIntegration.update({ where: { id: integration.id }, data: { cursor: cursor || null, lastSyncedAt: new Date(), lastError: null, status: "connected" } });
+      // Only auto-match clear inbound Stripe credits with exact amount and a close posting date.
+      const pending = await prisma.settlementRecord.findMany({ where: { shop, channel: "Stripe", status: "needs_review" }, take: 100 });
+      let matched = 0;
+      for (const payout of pending) {
+        const txs = await prisma.bankTransaction.findMany({ where: { shop, provider: "plaid", currency: payout.currency, matchedPayoutRef: null, postedAt: { gte: new Date(payout.settlementDate.getTime()-5*86400000), lte: new Date(payout.settlementDate.getTime()+5*86400000) }, amount: { lt: 0 } }, take: 100 });
+        const tx = txs.find((t) => Math.abs(Math.abs(t.amount) - payout.expectedAmount) < 0.01 && /stripe/i.test(t.description || ""));
+        if (!tx) continue;
+        await prisma.$transaction([
+          prisma.bankTransaction.update({ where: { id: tx.id }, data: { matchedPayoutRef: payout.externalRef } }),
+          prisma.settlementRecord.update({ where: { id: payout.id }, data: { receivedAmount: payout.expectedAmount, status: "matched", notes: "Automatically matched to an inbound Stripe credit from the connected bank feed." } }),
+        ]);
+        matched++;
+      }
+      return { ok: true, message: `Imported/updated ${imported} bank transactions across ${pages} page(s); matched ${matched} Stripe payout(s). More transactions may remain if Plaid reported additional pages.` };
+    }
+    throw new Error("Unknown integration action.");
+  } catch (error) { return { ok: false, message: error instanceof Error ? error.message : "Integration request failed." }; }
+};
+
+declare global { interface Window { Plaid?: { create: (config: { token: string; onSuccess: (publicToken: string) => void; onExit?: () => void }) => { open: () => void } } } }
+export default function Integrations() {
+  const d = useLoaderData<typeof loader>(); const result = useActionData<typeof action>(); const submit = useSubmit();
+  useEffect(() => {
+    const token = (result as any)?.linkToken; if (!token) return;
+    const script = document.createElement("script"); script.src = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"; script.async = true;
+    script.onload = () => {
+      if (!window.Plaid) return;
+      window.Plaid.create({ token, onSuccess: (publicToken) => { const data = new FormData(); data.set("intent", "plaid-exchange"); data.set("publicToken", publicToken); submit(data, { method: "post" }); } }).open();
+    };
+    document.body.appendChild(script); return () => { script.remove(); };
+  }, [(result as any)?.linkToken, submit]);
+  const connected = (provider: string) => d.integrations.find((i) => i.provider === provider);
+  return <s-page heading="Carrier & financial integrations">
+    {result && <s-section><s-banner tone={result.ok ? "success" : "critical"}>{result.message}</s-banner></s-section>}
+    <s-section><s-banner tone="info" heading="Credentials stay server-side">API keys are encrypted before being stored. They are never returned to the browser. Save a key, test it, then use the relevant sync or tracking action. Live credentials can incur charges or create real shipments; use provider test keys until you are ready.</s-banner></s-section>
+    <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+      {(["shippo","easypost","stripe"] as const).map((provider) => <s-grid-item key={provider}><s-section heading={provider === "shippo" ? "Shippo" : provider === "easypost" ? "EasyPost" : "Stripe payouts"}>
+        <s-badge tone={connected(provider)?.status === "connected" ? "success" : "warning"}>{connected(provider)?.status || "Not connected"}</s-badge>
+        {connected(provider)?.lastSyncedAt && <s-text>Last synced: {new Date(connected(provider)!.lastSyncedAt!).toLocaleString()}</s-text>}
+        <Form method="post"><input type="hidden" name="intent" value="save"/><input type="hidden" name="provider" value={provider}/><s-stack direction="block" gap="base"><s-text-field label={provider === "shippo" ? "Shippo API token" : provider === "easypost" ? "EasyPost API key" : "Stripe secret key"} name="secret" type="password" required/><s-button submit>Save encrypted key</s-button></s-stack></Form>
+        <Form method="post"><input type="hidden" name="intent" value="test"/><input type="hidden" name="provider" value={provider}/><s-button submit>Test connection</s-button></Form>
+        {provider === "stripe" && <Form method="post"><input type="hidden" name="intent" value="stripe-sync"/><s-button submit variant="primary">Sync Stripe payouts</s-button></Form>}
+        <Form method="post"><input type="hidden" name="intent" value="disconnect"/><input type="hidden" name="provider" value={provider}/><s-button submit variant="tertiary">Disconnect</s-button></Form>
+      </s-section></s-grid-item>)}
+    </s-grid>
+    <s-section heading="Track a shipment">
+      <Form method="post"><input type="hidden" name="intent" value="track"/><s-stack direction="block" gap="base"><s-select label="Tracking provider" name="provider"><s-option value="shippo">Shippo</s-option><s-option value="easypost">EasyPost</s-option></s-select><s-text-field label="Carrier (required for Shippo; optional for EasyPost)" name="carrier" placeholder="usps, ups, fedex"/><s-text-field label="Tracking number" name="trackingCode" required/><s-button submit variant="primary">Look up tracking</s-button></s-stack></Form>
+      {d.tracking.length > 0 && <s-table><s-table-header-row><s-table-header>Tracking number</s-table-header><s-table-header>Provider</s-table-header><s-table-header>Carrier</s-table-header><s-table-header>Status</s-table-header><s-table-header>Updated</s-table-header></s-table-header-row><s-table-body>{d.tracking.map((t) => <s-table-row key={t.id}><s-table-cell>{t.trackingCode}</s-table-cell><s-table-cell>{t.provider}</s-table-cell><s-table-cell>{t.carrier}</s-table-cell><s-table-cell>{t.status}{t.statusDetail ? ` · ${t.statusDetail}` : ""}</s-table-cell><s-table-cell>{new Date(t.updatedAt).toLocaleString()}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+    </s-section>
+    <s-section heading="Connect a bank feed with Plaid">
+      {d.plaidConfigured ? <><Form method="post"><input type="hidden" name="intent" value="plaid-link-token"/><s-button submit variant="primary">Connect bank account securely</s-button></Form><Form method="post"><input type="hidden" name="intent" value="plaid-sync"/><s-button submit>Sync bank transactions & match payouts</s-button></Form></> : <s-banner tone="warning">Plaid is not configured. Add PLAID_CLIENT_ID, PLAID_SECRET and PLAID_ENV in Vercel Preview environment variables to enable secure bank linking.</s-banner>}
+      <s-paragraph>Plaid Link handles bank authentication. ProfitPilot imports transactions and only auto-matches clear inbound Stripe credits when currency, amount and settlement date align. Ambiguous matches remain for manual review. Plaid country and institution coverage depends on your account and region.</s-paragraph>
+    </s-section>
+    <s-section heading="Recent payout reconciliation">
+      {d.settlements.length ? <s-table><s-table-header-row><s-table-header>Provider reference</s-table-header><s-table-header>Expected</s-table-header><s-table-header>Received</s-table-header><s-table-header>Status</s-table-header></s-table-header-row><s-table-body>{d.settlements.map((p) => <s-table-row key={p.id}><s-table-cell>{p.channel} · {p.externalRef}</s-table-cell><s-table-cell>{p.expectedAmount.toFixed(2)} {p.currency}</s-table-cell><s-table-cell>{p.receivedAmount.toFixed(2)} {p.currency}</s-table-cell><s-table-cell>{p.status}</s-table-cell></s-table-row>)}</s-table-body></s-table> : <s-paragraph>No connected-provider payout records yet.</s-paragraph>}
+    </s-section>
+  </s-page>;
+}
+export const headers: HeadersFunction = (args) => boundary.headers(args);
