@@ -16,6 +16,13 @@ const features = [
     action: "Open attribution",
   },
   {
+    title: "Inventory and restocking intelligence",
+    status: "Initial Shopify inventory analysis available",
+    detail: "Review tracked stock, recent 30-day sales velocity, estimated days of inventory remaining, low-stock alerts and known inventory cost value. Automated demand forecasting and purchase-order creation remain planned.",
+    href: "/app/inventory",
+    action: "Open inventory intelligence",
+  },
+  {
     title: "Creative and ad performance",
     status: "Established · Meta ad account required",
     detail: "Review Meta ad-level spend, purchases, purchase value, ROAS, CTR, CPC and CPM, alongside creative previews and period comparisons. Google and TikTok reporting depends on the connected account and supported provider metrics.",
