@@ -57,6 +57,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") || "");
+  if (intent === "analyze") {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return { ok: false, message: "AI recommendations need GEMINI_API_KEY configured in the Preview environment. Rule-based alerts remain available below." };
+    const rows = await prisma.metaAdInsightDaily.findMany({ where: { shop: session.shop, spendDate: { gte: new Date(Date.now() - 14 * 86400000) } }, orderBy: { spendDate: "desc" }, take: 500 });
+    const context = rows.map((r) => ({ ad: r.adName, campaign: r.campaignName, date: r.spendDate.toISOString().slice(0, 10), spend: r.spend, impressions: r.impressions, clicks: r.clicks, ctr: r.ctr, frequency: r.frequency, purchases: r.purchases, purchaseValue: r.purchaseValue, roas: r.purchaseRoas, currency: r.currency }));
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: "You are ProfitPilot's cautious Meta Ads analyst. Identify creative fatigue and budget opportunities only from the supplied daily ad metrics. Distinguish Meta-attributed results from Shopify orders. Do not invent missing data, promise outcomes, or execute changes. Give up to five ranked recommendations with evidence and a low-risk next step. Never recommend increasing spend when evidence is insufficient." }] }, contents: [{ role: "user", parts: [{ text: JSON.stringify(context) }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 900 } }) });
+    if (!response.ok) return { ok: false, message: "Gemini could not analyze Meta data. Check the API key and usage limits." };
+    const result = await response.json() as any;
+    const answer = (result.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || "").join("\n").trim();
+    return { ok: Boolean(answer), message: answer || "Gemini returned no recommendations." };
+  }
   if (intent === "sync") {
     const id = String(form.get("id") || "");
     const connections = await prisma.adPlatformConnection.findMany({
@@ -82,7 +93,7 @@ function money(value: number, currency: string) {
   catch { return value.toFixed(2) + " " + currency; }
 }
 export default function AdsConnections() {
-  const { connections, spend, metaAds, days, metaConnected } = useLoaderData<typeof loader>();
+  const { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const metaConnections = connections.filter((item) => item.provider === "meta");
   const totalsByCurrency = new Map<string, { spend: number; purchases: number; value: number }>();
@@ -91,6 +102,36 @@ export default function AdsConnections() {
     total.spend += row.spend; total.purchases += row.purchases; total.value += row.purchaseValue;
     totalsByCurrency.set(row.currency, total);
   }
+  const windowPurchases = metaAttribution.reduce((sum, row) => sum + row.purchases, 0);
+  const windowRevenue = metaAttribution.reduce((sum, row) => sum + row.purchaseValue, 0);
+  const daily = new Map<string, { spend: number; value: number; impressions: number; clicks: number }>();
+  for (const row of metaAds) {
+    const key = row.spendDate.toISOString().slice(0, 10);
+    const point = daily.get(key) || { spend: 0, value: 0, impressions: 0, clicks: 0 };
+    point.spend += row.spend; point.value += row.purchaseValue; point.impressions += row.impressions; point.clicks += row.clicks;
+    daily.set(key, point);
+  }
+  const trend = [...daily.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
+  const maxTrend = Math.max(1, ...trend.flatMap(([, v]) => [v.spend, v.value]));
+  const chartPoints = (key: "spend" | "value") => trend.map(([, v], i) => (trend.length < 2 ? 0 : i / (trend.length - 1) * 560) + "," + (110 - v[key] / maxTrend * 100)).join(" ");
+  const creativeByAd = new Map<string, any>();
+  for (const row of metaAds) {
+    const prior = creativeByAd.get(row.adId);
+    if (!prior || row.spendDate > prior.spendDate) creativeByAd.set(row.adId, row);
+  }
+  const creativeCards = [...creativeByAd.values()].filter((row) => row.creativeThumbnailUrl || row.creativeImageUrl || row.creativeVideoId || row.creativeTitle || row.creativeBody).sort((a, b) => b.spend - a.spend).slice(0, 8);
+  const fatigue = [...creativeByAd.values()].flatMap((row) => {
+    const adRows = metaAds.filter((item) => item.adId === row.adId).sort((a, b) => a.spendDate.getTime() - b.spendDate.getTime());
+    if (adRows.length < 8) return [];
+    const recent = adRows.slice(-7), previous = adRows.slice(-14, -7);
+    const recentImpressions = recent.reduce((s, x) => s + x.impressions, 0), previousImpressions = previous.reduce((s, x) => s + x.impressions, 0);
+    const recentCtr = recentImpressions ? recent.reduce((s, x) => s + x.clicks, 0) / recentImpressions : 0;
+    const previousCtr = previousImpressions ? previous.reduce((s, x) => s + x.clicks, 0) / previousImpressions : 0;
+    if ((row.frequency || 0) >= 3 && previousCtr > 0 && recentCtr < previousCtr * 0.8) return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue: frequency is " + row.frequency?.toFixed(1) + " and CTR fell " + ((1 - recentCtr / previousCtr) * 100).toFixed(0) + "% versus the previous 7 days." }];
+    if (row.purchaseRoas != null && row.purchaseRoas < 1 && row.spend > 0) return [{ id: row.adId, title: row.adName, note: "Low reported ROAS (" + row.purchaseRoas.toFixed(2) + "x). Review the offer, landing page and audience before adding budget." }];
+    return [];
+  }).slice(0, 8);
+  const budgetIdeas = [...byCampaign.values()].flatMap((row: any) => row.spend > 0 && row.purchaseValue > 0 && row.purchaseValue / row.spend >= 2.5 ? [{ id: row.id, name: row.name, note: "Strong reported ROAS of " + (row.purchaseValue / row.spend).toFixed(2) + "x. Consider a controlled 10% budget test only after checking Shopify-confirmed orders and margin." }] : row.spend > 0 && row.purchaseValue / row.spend < 1 ? [{ id: row.id, name: row.name, note: "Reported ROAS is below 1.0x. Review conversion tracking, contribution margin and creative before continuing to scale." }] : []).slice(0, 5);
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
   const byAd = new Map<string, any>();
@@ -161,7 +202,45 @@ export default function AdsConnections() {
         </s-grid-item>)}
       </s-grid>
       <s-text>Last {days} days · currencies are kept separate; no currency conversion is applied.</s-text>
+      <s-stack direction="inline" gap="small">
+        {["1d_click", "7d_click", "1d_view", "7d_view"].map((window) => <s-button key={window} href={"/app/ads?range=" + days + "&window=" + window} variant={attributionWindow === window ? "primary" : "secondary"}>{window.replace("_", " ")}</s-button>)}
+      </s-stack>
+      <s-paragraph>Selected Meta attribution window: {attributionWindow}. These results are separate from Shopify's own order attribution.</s-paragraph>
+      <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+        <s-grid-item><s-section heading="Meta-attributed purchases"><s-heading>{windowPurchases.toFixed(0)}</s-heading><s-text>{money(windowRevenue, metaAttribution[0]?.currency || "USD")} attributed value</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Shopify orders with Meta source signals"><s-heading>{shopifyMetaOrders.toLocaleString()}</s-heading><s-text>{money(shopifyMetaRevenue, shopCurrency)} Shopify order revenue</s-text></s-section></s-grid-item>
+      </s-grid>
+      <s-paragraph>Comparison only: Meta uses its selected click/view attribution window; Shopify source signals use order landing-page UTM, referrer and source fields. They are different attribution methods, not a one-to-one order match. Shopify orders scanned: {shopifyTotalOrders.toLocaleString()} · total Shopify revenue: {money(shopifyTotalRevenue, shopCurrency)}.</s-paragraph>
+      {reconciliationCapped && <s-banner tone="warning">Shopify comparison reached the 500-order safety limit; the Shopify totals shown are partial.</s-banner>}
       {metaAds.length === 0 ? <s-banner tone="info">No Meta insights have been synced for this period yet.</s-banner> : <></>}
+    </s-section>
+    <s-section heading="Daily performance trends">
+      {trend.length < 2 ? <s-banner tone="info">Sync at least two days of Meta data to see a trend chart.</s-banner> : <svg viewBox="0 0 580 130" width="100%" role="img" aria-label="Daily ad spend and attributed purchase value trend">
+        <line x1="10" y1="110" x2="570" y2="110" stroke="currentColor" opacity=".25" />
+        <polyline points={chartPoints("spend")} fill="none" stroke="#2563eb" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        <polyline points={chartPoints("value")} fill="none" stroke="#16a34a" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+      </svg>}
+      <s-text>Blue: ad spend · Green: Meta-attributed purchase value · last 14 available days. These are daily totals and should be read within the same currency.</s-text>
+    </s-section>
+    <s-section heading="Creative previews and comparisons">
+      {creativeCards.length === 0 ? <s-banner tone="info">Creative previews appear after the next Meta sync retrieves ad creative details. Meta may restrict some previews by permission or creative type.</s-banner> :
+        <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+          {creativeCards.map((row) => <s-grid-item key={row.adId}><s-box border="base" borderRadius="base" padding="base">
+            {(row.creativeThumbnailUrl || row.creativeImageUrl) && <img src={row.creativeThumbnailUrl || row.creativeImageUrl || ""} alt={row.creativeTitle || row.adName} style={{ width: "100%", maxHeight: 180, objectFit: "contain" }} />}
+            <s-text emphasis="bold">{row.creativeTitle || row.adName}</s-text>
+            {row.creativeBody && <s-paragraph>{row.creativeBody.slice(0, 180)}</s-paragraph>}
+            <s-text>Spend {money(row.spend, row.currency)} · CTR {row.ctr == null ? "—" : row.ctr.toFixed(2) + "%"} · ROAS {row.purchaseRoas == null ? "—" : row.purchaseRoas.toFixed(2) + "x"}</s-text>
+            {row.creativeVideoId && <s-text>Video creative ID: {row.creativeVideoId}</s-text>}
+          </s-box></s-grid-item>)}
+        </s-grid>}
+    </s-section>
+    <s-section heading="Creative fatigue and budget recommendations">
+      {fatigue.length === 0 && budgetIdeas.length === 0 ? <s-paragraph>Recommendations will appear after enough daily data is collected. Fatigue signals need at least eight daily records per ad.</s-paragraph> : <></>}
+      {fatigue.map((item) => <s-banner key={item.id} tone="warning">{item.title}: {item.note}</s-banner>)}
+      {budgetIdeas.map((item) => <s-banner key={item.id} tone="info">{item.name}: {item.note}</s-banner>)}
+      <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button submit>Generate AI recommendations</s-button></Form>
+      {result?.message && intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
+      <s-text>Recommendations are advisory only. ProfitPilot does not change campaign budgets or pause ads.</s-text>
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
     <s-section heading="Ad set performance">{table(byAdSet)}</s-section>
