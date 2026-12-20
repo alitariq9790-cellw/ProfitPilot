@@ -6,7 +6,7 @@
     },
     {
       "path": "/internal/sync-worker",
-      "schedule": "0 * * * *"
+      "schedule": "0 7 * * *"
     }
   ]
 }
