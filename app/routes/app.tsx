@@ -19,6 +19,7 @@ export default function App() {
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
         <s-link href="/app">Profit dashboard</s-link>
+        <s-link href="/app/growth">Growth Intelligence</s-link>
         <s-link href="/app/products">Product profitability</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
         <s-link href="/app/insights">AI profit manager</s-link>
