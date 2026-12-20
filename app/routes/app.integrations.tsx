@@ -21,12 +21,13 @@ async function plaidPost(path: string, body: Record<string, unknown>) {
 }
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const [integrations, tracking, settlements] = await Promise.all([
+  const [integrations, tracking, settlements, adConnections] = await Promise.all([
     prisma.externalIntegration.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, lastSyncedAt: true, lastError: true, updatedAt: true } }),
     prisma.carrierTracking.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 30 }),
     prisma.settlementRecord.findMany({ where: { shop: session.shop, channel: { in: ["Stripe", "Plaid bank feed"] } }, orderBy: { settlementDate: "desc" }, take: 30 }),
+    prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, accountName: true, lastSyncedAt: true } }),
   ]);
-  return { integrations, tracking, settlements, plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
+  return { integrations, tracking, settlements, adConnections, plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
@@ -148,6 +149,34 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 declare global { interface Window { Plaid?: { create: (config: { token: string; onSuccess: (publicToken: string) => void; onExit?: () => void }) => { open: () => void } } } }
 export default function Integrations() {
   const d = useLoaderData<typeof loader>(); const result = useActionData<typeof action>(); const submit = useSubmit();
+  const directory = [
+    { name: "Shopify", category: "Commerce", source: "shopify", detail: "Orders, products, inventory, customers and store revenue.", route: "/app", mode: "core" },
+    { name: "Meta Ads", category: "Advertising", source: "meta", detail: "Campaign, ad set, ad, spend, creative and attributed conversion reporting.", route: "/app/ads", mode: "ads" },
+    { name: "Google Ads", category: "Advertising", source: "google", detail: "Google campaign performance and advertising spend reporting.", route: "/app/ads", mode: "ads" },
+    { name: "Shippo", category: "Shipping", source: "shippo", detail: "Carrier tracking lookups. Rates, label purchase and fulfilment automation are not included yet.", route: "/app/integrations", mode: "external" },
+    { name: "EasyPost", category: "Shipping", source: "easypost", detail: "Carrier tracking lookups. Rates, label purchase and fulfilment automation are not included yet.", route: "/app/integrations", mode: "external" },
+    { name: "Stripe", category: "Payments", source: "stripe", detail: "Payout reporting; bank-side matching requires a supported bank feed.", route: "/app/integrations", mode: "external" },
+    { name: "Plaid", category: "Banking", source: "plaid", detail: "Bank transaction import and cautious exact-amount payout matching; country and institution eligibility apply.", route: "/app/integrations", mode: "plaid" },
+    { name: "Klaviyo", category: "Email & SMS", source: "klaviyo", detail: "Planned: campaign costs, flows, attributed revenue and customer engagement.", route: "/app/integrations", mode: "planned" },
+    { name: "Google Analytics 4", category: "Analytics", source: "ga4", detail: "Planned: sessions, acquisition and conversion context.", route: "/app/integrations", mode: "planned" },
+    { name: "Google Merchant Center", category: "Marketing", source: "merchant-center", detail: "Planned: product feed diagnostics and shopping performance context.", route: "/app/integrations", mode: "planned" },
+    { name: "Mailchimp", category: "Email & SMS", source: "mailchimp", detail: "Planned: campaign and audience performance context.", route: "/app/integrations", mode: "planned" },
+    { name: "Gorgias", category: "Customer Support", source: "gorgias", detail: "Planned: support volume, refunds and customer experience signals.", route: "/app/integrations", mode: "planned" },
+    { name: "Recharge", category: "Subscriptions", source: "recharge", detail: "Planned: subscription revenue, churn and recurring customer value.", route: "/app/integrations", mode: "planned" },
+    { name: "Attentive", category: "Email & SMS", source: "attentive", detail: "Planned: SMS campaign costs and attributed revenue.", route: "/app/integrations", mode: "planned" },
+    { name: "ShipStation", category: "Shipping", source: "shipstation", detail: "Planned: fulfilment status and shipping-cost data.", route: "/app/integrations", mode: "planned" },
+  ];
+  const integrationStatus = (item: typeof directory[number]) => {
+    if (item.mode === "core") return "Core platform";
+    if (item.mode === "ads") {
+      const matches = d.adConnections.filter((x) => x.provider === item.source);
+      return matches.some((x) => x.status === "connected") ? "Connected" : matches.length ? "Needs attention" : "Not connected";
+    }
+    if (item.mode === "planned") return "Planned";
+    if (item.mode === "plaid") return d.integrations.some((x) => x.provider === "plaid" && x.status === "connected") ? "Connected" : d.plaidConfigured ? "Ready to connect" : "Needs credentials";
+    const match = d.integrations.find((x) => x.provider === item.source);
+    return match?.status === "connected" ? "Connected" : match?.status === "configured" ? "Saved · test connection" : "Not connected";
+  };
   useEffect(() => {
     const token = (result as any)?.linkToken; if (!token) return;
     const script = document.createElement("script"); script.src = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"; script.async = true;
@@ -181,6 +210,22 @@ export default function Integrations() {
     </s-section>
     <s-section heading="Recent payout reconciliation">
       {d.settlements.length ? <s-table><s-table-header-row><s-table-header>Provider reference</s-table-header><s-table-header>Expected</s-table-header><s-table-header>Received</s-table-header><s-table-header>Status</s-table-header></s-table-header-row><s-table-body>{d.settlements.map((p) => <s-table-row key={p.id}><s-table-cell>{p.channel} · {p.externalRef}</s-table-cell><s-table-cell>{p.expectedAmount.toFixed(2)} {p.currency}</s-table-cell><s-table-cell>{p.receivedAmount.toFixed(2)} {p.currency}</s-table-cell><s-table-cell>{p.status}</s-table-cell></s-table-row>)}</s-table-body></s-table> : <s-paragraph>No connected-provider payout records yet.</s-paragraph>}
+    </s-section>
+    <s-section heading="Integration directory">
+      <s-banner tone="info" heading="Connect your Shopify business stack">The directory separates working connectors from planned integrations. A listing does not mean an account is connected; credentials, OAuth approval and provider permissions may be required.</s-banner>
+      <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+        {directory.map((item) => {
+          const status = integrationStatus(item);
+          const tone = status === "Connected" || status === "Core platform" ? "success" : status === "Planned" ? "info" : "warning";
+          return <s-grid-item key={item.source}><s-section heading={item.name}>
+            <s-badge tone={tone}>{status}</s-badge>
+            <s-text>{item.category}</s-text>
+            <s-paragraph>{item.detail}</s-paragraph>
+            <s-button href={item.route} variant="secondary">{item.mode === "planned" ? "View integration status" : "Manage connection"}</s-button>
+          </s-section></s-grid-item>;
+        })}
+      </s-grid>
+      <s-paragraph>More providers will be added only after their authentication, data mapping, sync reliability and disconnect controls are implemented and tested. ProfitPilot will not advertise a planned connector as live.</s-paragraph>
     </s-section>
   </s-page>;
 }
