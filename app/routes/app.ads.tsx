@@ -135,7 +135,6 @@ export default function AdsConnections() {
     if (row.purchaseRoas != null && row.purchaseRoas < 1 && row.spend > 0) return [{ id: row.adId, title: row.adName, note: "Low reported ROAS (" + row.purchaseRoas.toFixed(2) + "x). Review the offer, landing page and audience before adding budget." }];
     return [];
   }).slice(0, 8);
-  const budgetIdeas = [...byCampaign.values()].flatMap((row: any) => row.spend > 0 && row.purchaseValue > 0 && row.purchaseValue / row.spend >= 2.5 ? [{ id: row.id, name: row.name, note: "Strong reported ROAS of " + (row.purchaseValue / row.spend).toFixed(2) + "x. Consider a controlled 10% budget test only after checking Shopify-confirmed orders and margin." }] : row.spend > 0 && row.purchaseValue / row.spend < 1 ? [{ id: row.id, name: row.name, note: "Reported ROAS is below 1.0x. Review conversion tracking, contribution margin and creative before continuing to scale." }] : []).slice(0, 5);
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
   const byAd = new Map<string, any>();
@@ -170,6 +169,7 @@ export default function AdsConnections() {
     const points = (field: "spend" | "value") => values.map(([, point], index) => `${values.length < 2 ? 0 : index / (values.length - 1) * 260},${75 - point[field] / max * 65}`).join(" ");
     return { values, spend: points("spend"), revenue: points("value") };
   };
+  const budgetIdeas = [...byCampaign.values()].flatMap((row: any) => row.spend > 0 && row.purchaseValue > 0 && row.purchaseValue / row.spend >= 2.5 ? [{ id: row.id, name: row.name, note: "Strong reported ROAS of " + (row.purchaseValue / row.spend).toFixed(2) + "x. Consider a controlled 10% budget test only after checking Shopify-confirmed orders and margin." }] : row.spend > 0 && row.purchaseValue / row.spend < 1 ? [{ id: row.id, name: row.name, note: "Reported ROAS is below 1.0x. Review conversion tracking, contribution margin and creative before continuing to scale." }] : []).slice(0, 5);
   const topCampaignTrends = [...byCampaign.values()].sort((a, b) => b.spend - a.spend).slice(0, 3);
   const topAdSetTrends = [...byAdSet.values()].sort((a, b) => b.spend - a.spend).slice(0, 3);
   const renderRows = (map: Map<string, any>) => [...map.values()].sort((a, b) => b.spend - a.spend).slice(0, 100).map((row) =>
