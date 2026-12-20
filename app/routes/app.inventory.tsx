@@ -106,6 +106,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const unitsSold = unitsByVariant.get(variant.id) ?? 0;
       const dailyVelocity = unitsSold / 30;
       const daysRemaining = dailyVelocity > 0 ? available / dailyVelocity : null;
+      // Transparent planning target: 30 days of demand plus a 7-day buffer.
+      const suggestedReorder = dailyVelocity > 0 ? Math.max(0, Math.ceil(dailyVelocity * 37 - available)) : null;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
@@ -121,6 +123,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         unitsSold,
         dailyVelocity,
         daysRemaining,
+        suggestedReorder,
         unitCost: cost != null && Number.isFinite(cost) ? cost : null,
         status,
       };
@@ -154,7 +157,7 @@ export default function InventoryIntelligence() {
     <s-page heading="Inventory intelligence">
       <s-section>
         <s-banner tone="info" heading="Stock health from your Shopify data">
-          Inventory quantities and product costs come from Shopify. Demand is estimated from the last 30 days of non-cancelled order line items. Reorder timing is a planning signal, not a purchase order or guaranteed stockout date.
+          Inventory quantities and product costs come from Shopify. Demand is estimated from the last 30 days of non-cancelled order line items. Suggested reorder quantity targets 30 days of demand plus a 7-day buffer. It does not yet account for supplier lead times, incoming purchase orders, seasonality or safety-stock settings; treat it as a planning estimate, not an automatic purchase order.
         </s-banner>
       </s-section>
       <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
@@ -172,6 +175,7 @@ export default function InventoryIntelligence() {
               <s-table-header>Available</s-table-header>
               <s-table-header>Sold · 30 days</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
+              <s-table-header>Suggested reorder</s-table-header>
               <s-table-header>Unit cost</s-table-header>
               <s-table-header>Status</s-table-header>
             </s-table-header-row>
@@ -183,6 +187,7 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.available.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitsSold.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
+                  <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitCost == null ? "Missing" : money(row.unitCost, data.currency)}</s-table-cell>
                   <s-table-cell>{row.status}</s-table-cell>
                 </s-table-row>
@@ -195,7 +200,7 @@ export default function InventoryIntelligence() {
         <s-paragraph><strong>{urgent.length}</strong> variants are out of stock or have five or fewer units / an estimated seven days or less of stock.</s-paragraph>
         <s-paragraph><strong>{watch.length}</strong> variants have an estimated 8–14 days of stock based on recent sales.</s-paragraph>
         <s-paragraph><strong>{noDemand.length}</strong> variants had no recorded sales in the 30-day demand window. Review these for slow-moving inventory; zero recent sales does not prove an item is obsolete.</s-paragraph>
-        <s-paragraph>Estimated days remaining = current available inventory ÷ average daily units sold over 30 days. No demand means no days-left estimate. Stock cost value excludes variants without a recorded unit cost.</s-paragraph>
+        <s-paragraph>Estimated days remaining = current available inventory ÷ average daily units sold over 30 days. Suggested reorder = units needed to reach 37 days of demand (30-day target plus 7-day buffer), rounded up. No recent demand means no reorder quantity is suggested. Stock cost value excludes variants without a recorded unit cost.</s-paragraph>
         {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
         {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
         <s-paragraph>Scanned {data.scannedVariants.toLocaleString()} variants and {data.scannedOrders.toLocaleString()} orders. No inventory or purchase-order changes are made by this page.</s-paragraph>
