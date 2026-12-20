@@ -123,7 +123,23 @@ export default function AdsConnections() {
       if (row.spendDate > prior.spendDate) Object.assign(prior, { ...row, totalSpend: prior.totalSpend, totalImpressions: prior.totalImpressions, totalClicks: prior.totalClicks, totalPurchases: prior.totalPurchases, totalPurchaseValue: prior.totalPurchaseValue });
     }
   }
-  const creativeCards = [...creativeByAd.values()].filter((row) => row.creativeThumbnailUrl || row.creativeImageUrl || row.creativeVideoId || row.creativeTitle || row.creativeBody).sort((a, b) => b.totalSpend - a.totalSpend).slice(0, 8);
+  const benchmarkRows = [...creativeByAd.values()].filter((row) => row.totalImpressions >= 1000 && row.totalSpend > 0);
+  const median = (values: number[]) => { const sorted = [...values].sort((a, b) => a - b); if (!sorted.length) return 0; const mid = Math.floor(sorted.length / 2); return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
+  const accountMedianCtr = median(benchmarkRows.map((row) => row.totalImpressions > 0 ? row.totalClicks / row.totalImpressions * 100 : 0));
+  const accountMedianRoas = median(benchmarkRows.map((row) => row.totalSpend > 0 ? row.totalPurchaseValue / row.totalSpend : 0));
+  const creativeCards = [...creativeByAd.values()].filter((row) => row.creativeThumbnailUrl || row.creativeImageUrl || row.creativeVideoId || row.creativeTitle || row.creativeBody).sort((a, b) => b.totalSpend - a.totalSpend).slice(0, 8).map((row) => {
+    const ctr = row.totalImpressions > 0 ? row.totalClicks / row.totalImpressions * 100 : 0;
+    const roas = row.totalSpend > 0 ? row.totalPurchaseValue / row.totalSpend : 0;
+    let benchmarkLabel = "Insufficient data";
+    let benchmarkNote = "Collect at least 1,000 impressions and some spend before comparing this creative with your account median.";
+    if (row.totalImpressions >= 1000 && row.totalSpend > 0 && benchmarkRows.length >= 2) {
+      if (ctr >= accountMedianCtr * 1.15 && roas >= accountMedianRoas * 1.1) { benchmarkLabel = "Above account median"; benchmarkNote = "CTR and reported ROAS are both stronger than your connected-account creative median. Validate Shopify contribution margin before scaling."; }
+      else if (ctr >= accountMedianCtr * 1.15 && roas < accountMedianRoas) { benchmarkLabel = "Clicks without conversion strength"; benchmarkNote = "CTR is above your account median but reported ROAS is below it. Review landing-page relevance, offer and conversion quality."; }
+      else if (ctr < accountMedianCtr * 0.8 && roas < accountMedianRoas * 0.8) { benchmarkLabel = "Below account median"; benchmarkNote = "CTR and reported ROAS are both below your account median. Consider a new hook or creative angle."; }
+      else { benchmarkLabel = "Mixed account signals"; benchmarkNote = "This creative is near or mixed against your account median. Compare by audience, placement and campaign objective."; }
+    }
+    return { ...row, accountMedianCtr, accountMedianRoas, benchmarkLabel, benchmarkNote };
+  });
   const fatigue = [...creativeByAd.values()].flatMap((row) => {
     const adRows = metaAds.filter((item) => item.adId === row.adId).sort((a, b) => a.spendDate.getTime() - b.spendDate.getTime());
     if (adRows.length < 14) return [];
@@ -272,6 +288,9 @@ export default function AdsConnections() {
             <s-text emphasis="bold">{row.creativeTitle || row.adName}</s-text>
             {row.creativeBody && <s-paragraph>{row.creativeBody.slice(0, 180)}</s-paragraph>}
             <s-text>Period spend {money(row.totalSpend, row.currency)} · CTR {row.totalImpressions > 0 ? (row.totalClicks / row.totalImpressions * 100).toFixed(2) + "%" : "—"} · ROAS {row.totalSpend > 0 ? (row.totalPurchaseValue / row.totalSpend).toFixed(2) + "x" : "—"} · {row.totalPurchases.toFixed(0)} Meta purchases</s-text>
+            <s-badge tone={row.benchmarkLabel === "Above account median" ? "success" : row.benchmarkLabel === "Below account median" ? "critical" : "info"}>{row.benchmarkLabel}</s-badge>
+            <s-text>{row.benchmarkNote} Account median CTR: {row.accountMedianCtr.toFixed(2)}% · median reported ROAS: {row.accountMedianRoas.toFixed(2)}x.</s-text>
+            {row.frequency != null && <s-text>Frequency: {row.frequency.toFixed(2)} · Quality: {row.qualityRanking || "Not provided"} · Engagement: {row.engagementRateRanking || "Not provided"} · Conversion: {row.conversionRateRanking || "Not provided"}</s-text>}
             {row.creativeVideoId && <s-text>Video creative ID: {row.creativeVideoId}</s-text>}
           </s-box></s-grid-item>)}
         </s-grid>}
