@@ -448,8 +448,37 @@ model MetaAdInsightDaily {
   purchaseValue Float @default(0)
   purchaseRoas Float?
   currency String
+  frequency Float?
+  qualityRanking String?
+  engagementRateRanking String?
+  conversionRateRanking String?
+  creativeThumbnailUrl String?
+  creativeImageUrl String?
+  creativeVideoId String?
+  creativeTitle String?
+  creativeBody String?
   syncedAt DateTime @default(now())
   @@unique([shop, externalAccountId, adId, spendDate])
   @@index([shop, spendDate])
+  @@index([shop, campaignId, spendDate])
+}
+
+
+// Meta conversion metrics are stored separately for each attribution window.
+model MetaAdAttributionDaily {
+  id String @id @default(cuid())
+  shop String
+  externalAccountId String
+  adId String
+  campaignId String?
+  adSetId String?
+  spendDate DateTime
+  attributionWindow String
+  purchases Float @default(0)
+  purchaseValue Float @default(0)
+  currency String
+  syncedAt DateTime @default(now())
+  @@unique([shop, externalAccountId, adId, spendDate, attributionWindow])
+  @@index([shop, spendDate, attributionWindow])
   @@index([shop, campaignId, spendDate])
 }
