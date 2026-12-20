@@ -132,7 +132,7 @@ export default function AdsConnections() {
     const recentCtr = recentImpressions ? recent.reduce((s, x) => s + x.clicks, 0) / recentImpressions : 0;
     const previousCtr = previousImpressions ? previous.reduce((s, x) => s + x.clicks, 0) / previousImpressions : 0;
     if ((row.frequency || 0) >= 3 && previousCtr > 0 && recentCtr < previousCtr * 0.8) return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue: frequency is " + row.frequency?.toFixed(1) + " and CTR fell " + ((1 - recentCtr / previousCtr) * 100).toFixed(0) + "% versus the previous 7 days." }];
-    if (row.purchaseRoas != null && row.purchaseRoas < 1 && row.spend > 0) return [{ id: row.adId, title: row.adName, note: "Low reported ROAS (" + row.purchaseRoas.toFixed(2) + "x). Review the offer, landing page and audience before adding budget." }];
+    if (row.totalSpend > 0 && row.totalPurchaseValue / row.totalSpend < 1) return [{ id: row.adId, title: row.adName, note: "Low period-level reported ROAS (" + (row.totalPurchaseValue / row.totalSpend).toFixed(2) + "x). Review the offer, landing page and audience before adding budget." }];
     return [];
   }).slice(0, 8);
   const byCampaign = new Map<string, any>();
@@ -277,12 +277,12 @@ export default function AdsConnections() {
         </s-grid>}
     </s-section>
     <s-section heading="Creative fatigue and budget recommendations">
-      {fatigue.length === 0 && budgetIdeas.length === 0 ? <s-paragraph>Recommendations will appear after enough daily data is collected. Fatigue signals need at least eight daily records per ad.</s-paragraph> : <></>}
+      {fatigue.length === 0 && budgetIdeas.length === 0 ? <s-paragraph>Recommendations will appear after enough daily data is collected. Fatigue signals need at least 14 daily records per ad.</s-paragraph> : <></>}
       {fatigue.map((item) => <s-banner key={item.id} tone="warning">{item.title}: {item.note}</s-banner>)}
       {budgetIdeas.map((item) => <s-banner key={item.id} tone="info">{item.name}: {item.note}</s-banner>)}
       <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button submit>Generate AI recommendations</s-button></Form>
       {result?.message && result.intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
-      <s-text>Recommendations are advisory only. ProfitPilot does not change campaign budgets or pause ads.</s-text>
+      <s-text>Recommendations are advisory only on this reporting page. Approved campaign pauses are managed separately in the AI Operator; ProfitPilot does not automatically change budgets.</s-text>
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
     <s-section heading="Ad set performance">{table(byAdSet)}</s-section>
