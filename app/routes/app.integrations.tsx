@@ -55,6 +55,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const refreshed = await fetch("https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer", { method: "POST", headers: { Authorization: `Basic ${credentials}`, "content-type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }) });
         const tokenBody: any = await refreshed.json(); if (!refreshed.ok) throw new Error(tokenBody.error_description || tokenBody.error || "QuickBooks token refresh failed. Reconnect the company.");
         accessToken = tokenBody.access_token; refreshToken = tokenBody.refresh_token; tokenData.access_token = accessToken; tokenData.refresh_token = refreshToken; tokenData.expires_at = Date.now() + Number(tokenBody.expires_in || 3600) * 1000;
+        // Persist the rotated refresh token immediately: Intuit can invalidate the previous token after refresh.
+        await prisma.externalIntegration.update({ where: { id: integration.id }, data: { encryptedSecret: encryptIntegrationSecret(JSON.stringify(tokenData)), status: "connected", lastError: null } });
       }
       const environment = (process.env.QUICKBOOKS_ENV || "sandbox").toLowerCase(); if (!["sandbox", "production"].includes(environment)) throw new Error("QUICKBOOKS_ENV must be sandbox or production.");
       const base = environment === "production" ? "https://quickbooks.api.intuit.com" : "https://sandbox-quickbooks.api.intuit.com";
@@ -62,9 +64,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const companyResponse = await fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/companyinfo/${encodeURIComponent(tokenData.realmId)}?minorversion=75`, { headers: apiHeaders }); const companyBody: any = await companyResponse.json(); if (!companyResponse.ok) throw new Error(companyBody.Fault?.Error?.[0]?.Message || "QuickBooks company details could not be loaded.");
       const end = new Date(); const start = new Date(end); start.setDate(start.getDate() - 30); const fmt = (d: Date) => d.toISOString().slice(0,10);
       const reportResponse = await fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/reports/ProfitAndLoss?start_date=${fmt(start)}&end_date=${fmt(end)}&accounting_method=Accrual&minorversion=75`, { headers: apiHeaders }); const reportBody: any = await reportResponse.json(); if (!reportResponse.ok) throw new Error(reportBody.Fault?.Error?.[0]?.Message || "QuickBooks Profit and Loss report could not be loaded.");
-      const company = companyBody.CompanyInfo || {}; const nextConfig = { realmId: tokenData.realmId, companyName: company.CompanyName || "QuickBooks company", country: company.Country || null, currency: company.CurrencyRef?.value || null, lastReportStart: fmt(start), lastReportEnd: fmt(end), lastReportName: reportBody.Header?.ReportName || "ProfitAndLoss", lastReportGeneratedAt: new Date().toISOString(), lastReportRows: Array.isArray(reportBody.Rows?.Row) ? reportBody.Rows.Row.length : 0 };
+      const company = companyBody.CompanyInfo || {};
+      const reportLines: Array<{ section: string; label: string; amount: string }> = [];
+      const walkRows = (rows: any[], section = "Other") => {
+        for (const row of rows || []) {
+          const nextSection = row.Header?.ColData?.[0]?.value || row.Header?.ColData?.[0]?.id || section;
+          const cells = row.Summary?.ColData || row.ColData || [];
+          if (cells.length >= 2) {
+            const label = String(cells[0]?.value || row.Header?.ColData?.[0]?.value || "").trim();
+            const amount = String(cells[cells.length - 1]?.value || "").trim();
+            if (label && amount) reportLines.push({ section: String(nextSection).slice(0, 100), label: label.slice(0, 120), amount: amount.slice(0, 60) });
+          }
+          if (Array.isArray(row.Rows?.Row)) walkRows(row.Rows.Row, String(nextSection));
+        }
+      };
+      walkRows(reportBody.Rows?.Row || []);
+      const nextConfig = { realmId: tokenData.realmId, companyName: company.CompanyName || "QuickBooks company", country: company.Country || null, currency: company.CurrencyRef?.value || null, lastReportStart: fmt(start), lastReportEnd: fmt(end), lastReportName: reportBody.Header?.ReportName || "ProfitAndLoss", lastReportGeneratedAt: new Date().toISOString(), lastReportRows: reportLines.length, profitAndLossLines: reportLines.slice(0, 100) };
       tokenData.expires_at = Number(tokenData.expires_at || Date.now()); await prisma.externalIntegration.update({ where: { id: integration.id }, data: { encryptedSecret: encryptIntegrationSecret(JSON.stringify(tokenData)), status: "connected", config: nextConfig, lastSyncedAt: new Date(), lastError: null } });
-      return { ok: true, message: `QuickBooks connected: ${nextConfig.companyName}. Refreshed the last 30 days of Profit & Loss report metadata (${nextConfig.lastReportRows} report rows). Detailed financial mapping is a separate next step.` };
+      return { ok: true, message: `QuickBooks connected: ${nextConfig.companyName}. Synced ${nextConfig.lastReportRows} Profit & Loss report lines for ${fmt(start)} to ${fmt(end)}.` };
     }
     if (intent === "save") {
       const provider = clean(form.get("provider"), 20) as Provider; const secret = clean(form.get("secret"), 4000);
