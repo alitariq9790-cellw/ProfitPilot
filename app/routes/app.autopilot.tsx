@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { createHash } from "node:crypto";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -11,17 +12,20 @@ const clean = (v: FormDataEntryValue | null) => String(v ?? "").trim();
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
-  const [snapshot, ads, competitorPrices, actions, inventoryResponse] = await Promise.all([
+  const [snapshot, ads, competitorPrices, actions, inventoryResponse, permissions] = await Promise.all([
     getProfitSnapshot(admin, shop, "30"),
     prisma.metaAdInsightDaily.findMany({ where: { shop, spendDate: { gte: new Date(Date.now() - 30 * 86400000) } }, orderBy: { spend: "desc" }, take: 100 }),
     prisma.competitorPriceObservation.findMany({ where: { shop }, orderBy: { observedAt: "desc" }, take: 20 }),
     prisma.aiOperatorAction.findMany({ where: { shop }, orderBy: { createdAt: "desc" }, take: 30 }),
-    admin.graphql(`#graphql query AutopilotInventory { productVariants(first: 100) { edges { node { id sku title inventoryQuantity product { title } } } } }`).then((r: Response) => r.json()).catch(() => null),
+    admin.graphql(`#graphql query AutopilotInventory { productVariants(first: 100) { edges { node { id sku title inventoryQuantity inventoryItem { id } product { title } } } } locations(first: 50) { edges { node { id name } } } }`).then((r: Response) => r.json()).catch(() => null),
+    prisma.aiOperatorPermission.findMany({ where: { shop }, orderBy: { actionType: "asc" } }),
   ]);
   const adMap = new Map<string, any>();
   for (const row of ads) { const a = adMap.get(row.adId) ?? { id: row.adId, name: row.adName, spend: 0, value: 0, purchases: 0, currency: row.currency }; a.spend += row.spend; a.value += row.purchaseValue; a.purchases += row.purchases; adMap.set(row.adId, a); }
   const adSummary = [...adMap.values()].map(a => ({ ...a, roas: a.spend > 0 ? a.value / a.spend : 0 })).sort((a,b) => a.roas - b.roas);
   const inventoryRows = inventoryResponse?.data?.productVariants?.edges?.map((e: any) => e.node) ?? [];
+  const inventoryVariants = inventoryRows.map((v: any) => ({ id: v.id, sku: v.sku || "", inventoryItemId: v.inventoryItem?.id, title: (v.product?.title || v.title) + (v.sku ? " · " + v.sku : "") }));
+  const locations = inventoryResponse?.data?.locations?.edges?.map((e: any) => e.node) ?? [];
   const soldByTitle = new Map<string, number>(snapshot.products.map((p: any) => [p.title, p.units]));
   const inventoryRisks = inventoryRows.map((p: any) => { const sold = soldByTitle.get(p.product?.title) ?? 0; const daily = sold / 30; const stock = Number(p.inventoryQuantity ?? 0); return { ...p, sold30d: sold, daysCover: daily > 0 ? stock / daily : null }; }).filter((p: any) => p.inventoryQuantity != null && (p.inventoryQuantity <= 5 || (p.daysCover != null && p.daysCover < 14)));
   const recommendations = [
@@ -32,12 +36,38 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ...(snapshot.estimatedProfit < 0 ? [{ title: "Investigate negative estimated profit", detail: "Recorded costs exceed estimated revenue. Review pricing, fulfillment and expense records.", type: "profit_recovery" }] : []),
   ];
   const businessHealth = Math.max(0, Math.min(100, Math.round(70 + snapshot.storeMargin * 0.7 - snapshot.missingCostLines * 0.5 - recommendations.length * 4)));
-  return { shop, snapshot, adSummary, competitorPrices, actions, recommendations, inventoryRisks, inventoryChecked: inventoryRows.length, businessHealth };
+  return { shop, snapshot, adSummary, competitorPrices, actions, recommendations, inventoryRisks, inventoryChecked: inventoryRows.length, businessHealth, inventoryVariants, locations, permissions };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"));
   try {
+    if (intent === "inventory-permission") {
+      const enabled = clean(form.get("enabled")) === "true";
+      const maxQuantity = Number(form.get("maxQuantity"));
+      if (!Number.isInteger(maxQuantity) || maxQuantity < 1 || maxQuantity > 1000) throw new Error("Maximum approved inventory adjustment must be between 1 and 1,000 units.");
+      await prisma.aiOperatorPermission.upsert({
+        where: { shop_actionType: { shop, actionType: "inventory_adjustment" } },
+        create: { shop, actionType: "inventory_adjustment", enabled, requiresApproval: true, maxQuantity },
+        update: { enabled, requiresApproval: true, maxQuantity },
+      });
+      return { ok: true, message: enabled ? "Inventory execution permission enabled. Every adjustment still requires an explicit approval click." : "Inventory execution permission disabled. Approved actions will not change Shopify stock." };
+    }
+    if (intent === "queue-inventory-adjustment") {
+      const variantId = clean(form.get("variantId"));
+      const locationId = clean(form.get("locationId"));
+      const quantity = Number(form.get("quantity"));
+      const reason = clean(form.get("reason)).slice(0, 300);
+      if (!variantId || !locationId || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) throw new Error("Choose a variant and location and enter a positive quantity up to 1,000.");
+      const response = await admin.graphql("#graphql query OperatorVariant($id: ID!) { node(id: $id) { ... on ProductVariant { id sku title inventoryItem { id } product { title } } } }", { variables: { id: variantId } });
+      const body: any = await response.json(); const variant = body.data?.node;
+      if (body.errors?.length || !variant?.inventoryItem?.id) throw new Error("Shopify variant could not be verified for inventory adjustment.");
+      const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "inventory_adjustment" } } });
+      if (permission?.maxQuantity && quantity > permission.maxQuantity) throw new Error("Quantity exceeds the current inventory execution limit.");
+      const title = "Restock " + (variant.product?.title || variant.title) + " by " + quantity + " units";
+      await prisma.aiOperatorAction.create({ data: { shop, actionType: "inventory_adjustment", title, explanation: reason || "Merchant-created inventory restock proposal. Review the variant, location and quantity before approving.", proposedPayload: { inventoryItemId: variant.inventoryItem.id, variantId, sku: variant.sku || "", locationId, quantity, requiresHumanApproval: true }, status: "pending_approval" } });
+      return { ok: true, message: "Inventory adjustment queued. Shopify stock has not changed; approval is required." };
+    }
     if (intent === "queue-recommendation") {
       const title = clean(form.get("title")).slice(0,120); const explanation = clean(form.get("explanation")).slice(0,1500); const type = clean(form.get("type")).slice(0,60);
       if (!title || !explanation) throw new Error("Recommendation details are required.");
@@ -71,8 +101,30 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
     if (intent === "review-action") {
       const id = clean(form.get("id")); const status = clean(form.get("status")); if (!["approved", "rejected"].includes(status)) throw new Error("Invalid review decision.");
-      await prisma.aiOperatorAction.updateMany({ where: { id, shop, status: "pending_approval" }, data: { status, approvedBy: "shop_admin" } });
-      return { ok: true, message: status === "approved" ? "Approval recorded only; no external action was executed." : "Recommendation rejected." };
+      const record = await prisma.aiOperatorAction.findFirst({ where: { id, shop, status: "pending_approval" } });
+      if (!record) throw new Error("Pending action not found.");
+      await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status, approvedBy: "shop_admin" } });
+      if (status === "approved" && record.actionType === "inventory_adjustment") {
+        const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "inventory_adjustment" } } });
+        if (!permission?.enabled) return { ok: true, message: "Approved, but not executed: enable inventory execution permission first." };
+        const payload: any = record.proposedPayload;
+        const quantity = Number(payload.quantity);
+        if (!payload.inventoryItemId || !payload.locationId || !Number.isInteger(quantity) || quantity < 1 || (permission.maxQuantity && quantity > permission.maxQuantity)) throw new Error("Approved inventory action failed permission validation.");
+        const hash = createHash("sha256").update(shop + ":" + record.id).digest("hex");
+        const idempotencyKey = hash.slice(0,8) + "-" + hash.slice(8,12) + "-4" + hash.slice(13,16) + "-a" + hash.slice(17,20) + "-" + hash.slice(20,32);
+        const response = await admin.graphql(`#graphql mutation ExecuteApprovedInventory($input: InventoryAdjustQuantitiesInput!, $idempotencyKey: String!) {
+          inventoryAdjustQuantities(input: $input) @idempotent(key: $idempotencyKey) { userErrors { field message } inventoryAdjustmentGroup { id createdAt } }
+        }`, { variables: { idempotencyKey, input: { reason: "received", name: "available", referenceDocumentUri: "profitpilot://ai-operator/" + record.id, changes: [{ delta: quantity, inventoryItemId: payload.inventoryItemId, locationId: payload.locationId }] } } });
+        const body: any = await response.json(); const errors = body.data?.inventoryAdjustQuantities?.userErrors || body.errors || [];
+        if (errors.length) throw new Error(errors.map((e: any) => e.message).join("; "));
+        const groupId = body.data?.inventoryAdjustQuantities?.inventoryAdjustmentGroup?.id || null;
+        await prisma.$transaction([
+          prisma.inventoryAdjustment.create({ data: { shop, channel: "Shopify", sku: payload.sku || "", quantity, reason: "Approved ProfitPilot AI Operator inventory adjustment", reference: record.id } }),
+          prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "completed", executedAt: new Date(), result: { executed: true, inventoryAdjustmentGroupId: groupId, quantity, locationId: payload.locationId, approvedBy: "shop_admin" } } }),
+        ]);
+        return { ok: true, message: "Approved inventory action executed in Shopify. Stock increased by " + quantity + " units." };
+      }
+      return { ok: true, message: status === "approved" ? "Approval recorded. No external action was executed for this recommendation." : "Recommendation rejected." };
     }
     if (intent === "record-outcome") {
       const id = clean(form.get("id")); const outcome = clean(form.get("outcome")).slice(0,1000); const impact = Number(form.get("profitImpact"));
@@ -88,8 +140,13 @@ export default function Autopilot() {
   const d = useLoaderData<typeof loader>(); const result = useActionData<typeof action>(); const s = d.snapshot;
   const goal = d.actions.find((a: any) => a.actionType === "monthly_profit_goal" && a.status === "active_goal"); const goalTarget = Number((goal?.proposedPayload as any)?.target || 0);
   return <s-page heading="Autopilot — AI Business Operator">
-    <s-section><s-banner tone="info" heading="Decision support with merchant control">Autopilot currently uses transparent rules and connected store data. It generates recommendations and what-if estimates. External changes to prices, inventory, Meta budgets or customer communications are not executed; a tested, permissioned action connector is still required.</s-banner>{result && <s-banner tone={result.ok ? "success" : "critical"}>{result.message}{(result as any).simulation && <s-paragraph>Estimated profit: {money((result as any).simulation.base,(result as any).simulation.currency)} → {money((result as any).simulation.estimated,(result as any).simulation.currency)} ({money((result as any).simulation.delta,(result as any).simulation.currency)}). {(result as any).simulation.assumptions}</s-paragraph>}</s-banner>}</s-section>
+    <s-section><s-banner tone="info" heading="Decision support with merchant control">Autopilot uses transparent recommendations and an approval-gated Shopify inventory connector. Inventory adjustments can execute only after the merchant enables the permission, approves a specific proposal, and the Shopify app has write_inventory access. Ad budgets, prices, discounts and customer messages are not automatically changed.</s-banner>{result && <s-banner tone={result.ok ? "success" : "critical"}>{result.message}{(result as any).simulation && <s-paragraph>Estimated profit: {money((result as any).simulation.base,(result as any).simulation.currency)} → {money((result as any).simulation.estimated,(result as any).simulation.currency)} ({money((result as any).simulation.delta,(result as any).simulation.currency)}). {(result as any).simulation.assumptions}</s-paragraph>}</s-banner>}</s-section>
     <s-section heading="Business health"><s-grid gridTemplateColumns="repeat(3,minmax(0,1fr))" gap="base"><s-grid-item><s-heading>{d.businessHealth}/100</s-heading><s-text>Indicative health score</s-text></s-grid-item><s-grid-item><s-heading>{money(s.estimatedProfit,s.currency)}</s-heading><s-text>30-day estimated profit</s-text></s-grid-item><s-grid-item><s-heading>{s.storeMargin.toFixed(1)}%</s-heading><s-text>Estimated margin</s-text></s-grid-item></s-grid><s-paragraph>Rule-based indicator, not an audited score. It reflects margin, missing cost coverage and detected alerts.</s-paragraph></s-section>
+    <s-section heading="Permissioned inventory execution">
+      <s-banner tone="warning">Enabling this permission allows an explicit approval click to increase available stock in the selected Shopify location. Every action is limited by the quantity cap below. This does not buy stock or send supplier payments.</s-banner>
+      <Form method="post"><input type="hidden" name="intent" value="inventory-permission"/><s-stack direction="block" gap="base"><s-checkbox name="enabled" value="true" checked={Boolean(d.permissions.find((p: any) => p.actionType === "inventory_adjustment")?.enabled)} label="Allow approved inventory adjustments to execute in Shopify"/><s-number-field name="maxQuantity" label="Maximum units per approved action" min="1" max="1000" step="1" defaultValue={d.permissions.find((p: any) => p.actionType === "inventory_adjustment")?.maxQuantity || 50}/><s-button submit>Save execution permission</s-button></s-stack></Form>
+      <Form method="post"><input type="hidden" name="intent" value="queue-inventory-adjustment"/><s-stack direction="block" gap="base"><s-select label="Shopify product variant" name="variantId" required>{d.inventoryVariants.filter((v: any) => v.inventoryItemId).map((v: any) => <s-option key={v.id} value={v.id}>{v.title}</s-option>)}</s-select><s-select label="Shopify location" name="locationId" required>{d.locations.map((loc: any) => <s-option key={loc.id} value={loc.id}>{loc.name}</s-option>)}</s-select><s-number-field name="quantity" label="Units to add" min="1" max="1000" step="1" required/><s-text-field name="reason" label="Reason / approval context"/><s-button submit variant="primary">Create inventory action for approval</s-button></s-stack></Form>
+    </s-section>
     <s-section heading="ProfitPilot recommendation workflow"><s-paragraph>Refresh current 30-day profit alerts and add any new items to the human approval queue. Existing pending items with the same title are not duplicated.</s-paragraph><Form method="post"><input type="hidden" name="intent" value="queue-current-alerts"/><s-button submit variant="primary">Generate approval queue</s-button></Form></s-section>
     <s-section heading="Profit risks and opportunities">{d.recommendations.length === 0 ? <s-banner tone="success">No rule-based issues detected from currently available data. This does not guarantee all costs are captured.</s-banner> : d.recommendations.map((r: any,i: number)=><s-section key={`${r.type}-${i}`} heading={r.title}><s-paragraph>{r.detail}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="queue-recommendation"/><input type="hidden" name="title" value={r.title}/><input type="hidden" name="explanation" value={r.detail}/><input type="hidden" name="type" value={r.type}/><s-button submit>Queue for approval</s-button></Form></s-section>)}</s-section>
     <s-section heading="Meta advertising autopilot"><s-paragraph>Ranking uses Meta-reported purchase value divided by spend. It is not verified incremental profit or reconciled Shopify attribution.</s-paragraph>{d.adSummary.length === 0 ? <s-banner tone="warning">No synced Meta ad insights found for the last 30 days. Connect and sync Meta Ads.</s-banner> : <s-table><s-table-header-row><s-table-header>Ad</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Purchase value</s-table-header><s-table-header>ROAS</s-table-header></s-table-header-row>{d.adSummary.slice(0,15).map((a: any)=><s-table-row key={a.id}><s-table-cell>{a.name}</s-table-cell><s-table-cell>{money(a.spend,a.currency)}</s-table-cell><s-table-cell>{money(a.value,a.currency)}</s-table-cell><s-table-cell>{a.roas.toFixed(2)}x</s-table-cell></s-table-row>)}</s-table>}</s-section>
@@ -97,7 +154,7 @@ export default function Autopilot() {
     <s-section heading="Profit scenario simulator"><s-paragraph>Simple sensitivity estimate, not a demand forecast. Assumes unit sales and conversion remain unchanged.</s-paragraph><Form method="post"><input type="hidden" name="intent" value="simulate"/><s-stack direction="block" gap="base"><s-number-field name="priceChange" label="Average selling price change (%)" defaultValue="5"/><s-number-field name="adChange" label="Advertising spend change (%)" defaultValue="0"/><s-button submit variant="primary">Calculate scenario</s-button></s-stack></Form></s-section>
     <s-section heading="Monthly profit goal"><s-paragraph>{goalTarget > 0 ? `Current goal: ${money(goalTarget,s.currency)} per month.` : "Set a monthly net profit target."}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="set-goal"/><s-stack direction="inline" gap="base"><s-number-field name="target" label="Monthly net profit target" min="1"/><input type="hidden" name="currency" value={s.currency}/><s-button submit>Save goal</s-button></s-stack></Form></s-section>
     <s-section heading="Customer intelligence and competitor pricing"><s-paragraph>Customer cohorts and retention analytics are available in the existing customer intelligence area. Competitor pricing uses merchant-recorded observations; automatic competitor crawling is not enabled.</s-paragraph><s-link href="/app/customers">Open customer intelligence</s-link><s-text>{d.competitorPrices.length} competitor price observations recorded.</s-text><s-link href="/app/operations">Review competitor prices and suppliers</s-link></s-section>
-    <s-section heading="Approval and outcome tracking"><s-paragraph>Approval records a decision only. Carry out approved changes yourself, then record the observed outcome. Profit impact is merchant-reported.</s-paragraph>{d.actions.filter((a: any)=>a.status === "pending_approval").map((a: any)=><s-section key={a.id} heading={a.title}><s-paragraph>{a.explanation}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="review-action"/><input type="hidden" name="id" value={a.id}/><s-stack direction="inline"><button type="submit" name="status" value="approved">Approve record</button><button type="submit" name="status" value="rejected">Reject</button></s-stack></Form></s-section>)}{d.actions.filter((a: any)=>a.status === "approved").map((a: any)=><s-section key={a.id} heading={`Record outcome: ${a.title}`}><Form method="post"><input type="hidden" name="intent" value="record-outcome"/><input type="hidden" name="id" value={a.id}/><s-stack direction="block"><s-text-field label="What happened after the change?" name="outcome" required/><s-number-field label={`Estimated profit impact (${s.currency})`} name="profitImpact"/><s-button submit>Record outcome</s-button></s-stack></Form></s-section>)}</s-section>
+    <s-section heading="Approval and outcome tracking"><s-paragraph>Inventory proposals execute in Shopify only when the inventory permission is enabled and you approve the exact proposal. Other recommendations remain decision records and do not change store data.</s-paragraph>{d.actions.filter((a: any)=>a.status === "pending_approval").map((a: any)=><s-section key={a.id} heading={a.title}><s-paragraph>{a.explanation}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="review-action"/><input type="hidden" name="id" value={a.id}/><s-stack direction="inline"><button type="submit" name="status" value="approved">Approve record</button><button type="submit" name="status" value="rejected">Reject</button></s-stack></Form></s-section>)}{d.actions.filter((a: any)=>a.status === "approved").map((a: any)=><s-section key={a.id} heading={`Record outcome: ${a.title}`}><Form method="post"><input type="hidden" name="intent" value="record-outcome"/><input type="hidden" name="id" value={a.id}/><s-stack direction="block"><s-text-field label="What happened after the change?" name="outcome" required/><s-number-field label={`Estimated profit impact (${s.currency})`} name="profitImpact"/><s-button submit>Record outcome</s-button></s-stack></Form></s-section>)}</s-section>
   </s-page>;
 }
 export const headers: HeadersFunction = (args) => boundary.headers(args);
