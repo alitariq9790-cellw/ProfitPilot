@@ -24,7 +24,7 @@ const dateOrNull = (value: string) => value ? new Date(value + "T12:00:00") : nu
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
-  const [supplierCount, suppliers, purchaseOrders, settlements, shopResponse, catalogResponse] = await Promise.all([
+  const [supplierCount, suppliers, purchaseOrders, settlements, bankTransactions, shopResponse, catalogResponse] = await Promise.all([
     prisma.supplier.count({ where: { shop: session.shop } }),
     prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, take: 200 }),
     prisma.purchaseOrder.findMany({ where: { shop: session.shop }, include: { supplier: { select: { name: true, email: true } }, lines: { orderBy: { createdAt: "asc" } } }, orderBy: { orderedAt: "desc" }, take: 100 }),
