@@ -29,12 +29,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, take: 200 }),
     prisma.purchaseOrder.findMany({ where: { shop: session.shop }, include: { supplier: { select: { name: true, email: true } }, lines: { orderBy: { createdAt: "asc" } } }, orderBy: { orderedAt: "desc" }, take: 100 }),
     prisma.settlementRecord.findMany({ where: { shop: session.shop }, orderBy: { settlementDate: "desc" }, take: 100 }),
+    prisma.bankTransaction.findMany({ where: { shop: session.shop }, orderBy: { postedAt: "desc" }, take: 200 }),
     admin.graphql("#graphql query OperationsShopCurrency { shop { currencyCode } productVariants(first: 250) { edges { node { id sku title inventoryItem { id } product { title } } } } locations(first: 50) { edges { node { id name } } } }").then((r: Response) => r.json()).catch(() => null),
   ]);
   const currency = shopResponse?.data?.shop?.currencyCode ?? "USD";
   const openPOs = purchaseOrders.filter((po) => !["received", "cancelled"].includes(po.status));
   const outstandingPOValue = openPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
   const unmatched = settlements.filter((s) => s.status !== "matched");
+  const unmatchedBankTransactions = bankTransactions.filter((t) => !t.matchedPayoutRef);
+  const bankMatchedCount = bankTransactions.length - unmatchedBankTransactions.length;
   const sameCurrencySettlements = settlements.filter((s) => s.currency === currency);
   const payoutExpected = sameCurrencySettlements.reduce((sum, s) => sum + s.expectedAmount, 0);
   const payoutReceived = sameCurrencySettlements.reduce((sum, s) => sum + s.receivedAmount, 0);
@@ -44,7 +47,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const upcomingCommitments = upcomingPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
   const variants = catalogResponse?.data?.productVariants?.edges?.map((e: any) => ({ id: e.node.id, inventoryItemId: e.node.inventoryItem?.id, sku: e.node.sku || "", title: e.node.product?.title ? e.node.product.title + (e.node.title && e.node.title !== "Default Title" ? " · " + e.node.title : "") : e.node.title })) ?? [];
   const locations = catalogResponse?.data?.locations?.edges?.map((e: any) => e.node) ?? [];
-  return { suppliers, supplierCount, purchaseOrders, settlements, variants, locations, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, payoutExpected, payoutReceived, upcomingPOs: upcomingPOs.length, upcomingCommitments, currency };
+  return { suppliers, supplierCount, purchaseOrders, settlements, bankTransactions, unmatchedBankTransactions, bankMatchedCount, variants, locations, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, payoutExpected, payoutReceived, upcomingPOs: upcomingPOs.length, upcomingCommitments, currency };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -236,6 +239,60 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (!imported) throw new Error("No valid payout rows found. Check your reference, amount and date columns.");
       return { ok: true, message: `Imported or updated ${imported} payout records. ${rows.length > 500 ? "Only the first 500 data rows were processed." : ""}` };
     }
+    if (intent === "bank-import") {
+      const file: any = form.get("file");
+      if (!file || typeof file.text !== "function" || !String(file.name ?? "").toLowerCase().endsWith(".csv")) throw new Error("Choose a bank statement CSV file.");
+      const parsed = parseCsv(await file.text());
+      if (parsed.length < 2) throw new Error("The bank CSV has no data rows.");
+      const headers = parsed[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
+      const index = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+      const idIndex = index("transactionid","externalid","reference","transactionreference","id");
+      const amountIndex = index("amount","netamount","credit","deposit");
+      const dateIndex = index("date","postedat","transactiondate","postingdate");
+      const currencyIndex = index("currency","currencycode");
+      const descriptionIndex = index("description","details","memo","narrative");
+      const providerIndex = index("provider","bank","account");
+      if (idIndex < 0 || amountIndex < 0 || dateIndex < 0) throw new Error("Bank CSV needs transaction ID/reference, amount and date columns.");
+      const rows = parsed.slice(1, 1001);
+      let imported = 0, skipped = 0;
+      for (const cells of rows) {
+        const externalId = String(cells[idIndex] ?? "").trim().slice(0,180);
+        const amount = Number(String(cells[amountIndex] ?? "").replace(/[$, ]/g,"").trim());
+        const date = new Date(String(cells[dateIndex] ?? "").trim());
+        const currency = String(currencyIndex >= 0 ? cells[currencyIndex] ?? "" : "USD").trim().toUpperCase();
+        if (!externalId || !Number.isFinite(amount) || !Number.isFinite(date.getTime())) { skipped++; continue; }
+        const provider = String(providerIndex >= 0 ? cells[providerIndex] ?? "Bank CSV" : "Bank CSV").trim().slice(0,80) || "Bank CSV";
+        const description = String(descriptionIndex >= 0 ? cells[descriptionIndex] ?? "" : "").slice(0,500) || null;
+        await prisma.bankTransaction.upsert({
+          where: { shop_provider_externalId: { shop, provider, externalId } },
+          create: { shop, provider, externalId, amount, currency: currency.length === 3 ? currency : "USD", description, postedAt: date },
+          update: { amount, currency: currency.length === 3 ? currency : "USD", description, postedAt: date },
+        });
+        imported++;
+      }
+      if (!imported) throw new Error("No valid bank transactions found.");
+      return { ok: true, message: "Imported or updated " + imported + " bank transactions; skipped " + skipped + " invalid rows." };
+    }
+    if (intent === "bank-match") {
+      const [bankRows, payoutRows, alreadyMatched] = await Promise.all([
+        prisma.bankTransaction.findMany({ where: { shop, matchedPayoutRef: null }, orderBy: { postedAt: "asc" }, take: 1000 }),
+        prisma.settlementRecord.findMany({ where: { shop }, orderBy: { settlementDate: "asc" }, take: 1000 }),
+        prisma.bankTransaction.findMany({ where: { shop, matchedPayoutRef: { not: null } }, select: { matchedPayoutRef: true } }),
+      ]);
+      const usedRefs = new Set(alreadyMatched.map(x => x.matchedPayoutRef));
+      let matched = 0, ambiguous = 0;
+      for (const bank of bankRows) {
+        const candidates = payoutRows.filter(p => !usedRefs.has(p.externalRef) && p.currency === bank.currency && Math.abs(p.receivedAmount - bank.amount) < 0.01 && Math.abs(p.settlementDate.getTime() - bank.postedAt.getTime()) <= 5 * 86400000);
+        if (candidates.length !== 1) { if (candidates.length > 1) ambiguous++; continue; }
+        const payout = candidates[0];
+        const claimed = await prisma.bankTransaction.updateMany({ where: { id: bank.id, shop, matchedPayoutRef: null }, data: { matchedPayoutRef: payout.externalRef } });
+        if (!claimed.count) continue;
+        usedRefs.add(payout.externalRef);
+        if (Math.abs(payout.receivedAmount - payout.expectedAmount) < 0.01) await prisma.settlementRecord.updateMany({ where: { id: payout.id, shop }, data: { status: "matched", notes: [payout.notes, "Matched to bank transaction " + bank.externalId].filter(Boolean).join(" | ").slice(0,1000) } });
+        matched++;
+      }
+      return { ok: true, message: "Matched " + matched + " bank transactions to unique payout records. " + ambiguous + " ambiguous matches were left for manual review." };
+    }
     if (intent === "settlement-status") {
       const id = clean(form.get("id"), 80);
       const status = clean(form.get("status"), 30);
@@ -288,6 +345,7 @@ export default function Operations() {
       </s-section>)}
     </s-section>
     <s-section heading="Import payout CSV"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="settlement-import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit>Import payout CSV</s-button></s-stack></Form><s-paragraph>Required columns: payout reference and received amount. Optional: expected amount, channel/provider, currency and settlement date. Imports are capped at 500 rows per file. Missing expected amounts are set equal to received and marked matched, so use a provider export with expected amounts for meaningful variance checks.</s-paragraph></s-section>
+    <s-section heading="Import bank statement"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="bank-import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit>Import bank CSV</s-button></s-stack></Form><s-paragraph>Required columns: transaction ID/reference, amount and date. Optional: currency, description, provider/bank. Imports are capped at 1,000 rows; repeated references update existing records.</s-paragraph><Form method="post"><input type="hidden" name="intent" value="bank-match"/><s-button submit variant="primary">Auto-match bank transactions</s-button></Form><s-paragraph>{d.bankMatchedCount} bank transactions matched · {d.unmatchedBankTransactions.length} unmatched.</s-paragraph></s-section>
     <s-section heading="Record Shopify / payment-provider payout">
       <Form method="post"><input type="hidden" name="intent" value="settlement"/><s-stack direction="block" gap="base">
         <s-text-field label="Channel (e.g. Shopify Payments, PayPal)" name="channel" required/><s-text-field label="Payout reference" name="externalRef" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
@@ -297,7 +355,7 @@ export default function Operations() {
     <s-section heading="Payout reconciliation history">
       {d.settlements.length === 0 ? <s-paragraph>No payout records yet. Add the expected payout and bank-received amount to begin reconciliation.</s-paragraph> : <s-table><s-table-header-row><s-table-header>Channel / reference</s-table-header><s-table-header>Date</s-table-header><s-table-header>Expected</s-table-header><s-table-header>Received</s-table-header><s-table-header>Variance</s-table-header><s-table-header>Status</s-table-header></s-table-header-row><s-table-body>{d.settlements.map((p) => <s-table-row key={p.id}><s-table-cell>{p.channel} · {p.externalRef}</s-table-cell><s-table-cell>{new Date(p.settlementDate).toLocaleDateString()}</s-table-cell><s-table-cell>{money(p.expectedAmount,p.currency)}</s-table-cell><s-table-cell>{money(p.receivedAmount,p.currency)}</s-table-cell><s-table-cell>{money(p.receivedAmount-p.expectedAmount,p.currency)}</s-table-cell><s-table-cell><Form method="post"><input type="hidden" name="intent" value="settlement-status"/><input type="hidden" name="id" value={p.id}/><s-select label="Review status" name="status" value={p.status}><s-option value="needs_review">Needs review</s-option><s-option value="matched">Matched</s-option></s-select><s-button submit>Save</s-button></Form>{p.status}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
     </s-section>
-    <s-section slot="aside" heading="Reconciliation limitations"><s-paragraph>These are operational records and amount comparisons, not bank-feed reconciliation. Currency totals are displayed per record; the headline variance is only meaningful when all records share the store currency. No carrier, bank or payment provider API credentials are configured here.</s-paragraph></s-section>
+    <s-section slot="aside" heading="Bank reconciliation"><s-paragraph>Import a bank CSV and run auto-match. Matching requires the exact received amount, same currency, a unique payout reference and a date within five days. Ambiguous or unmatched items are left for manual review. This is statement-file reconciliation, not a live bank feed; no bank login or credentials are collected.</s-paragraph></s-section>
   </s-page>;
 }
 export const headers: HeadersFunction = (args) => boundary.headers(args);
