@@ -10,15 +10,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 const features = [
   {
     title: "Multi-touch marketing attribution",
-    status: "Available · pixel setup required",
+    status: "Established · pixel setup required",
     detail: "Compare first-touch, last-touch, linear and weighted attribution using consented Shopify storefront journeys. Review campaign revenue and matched spend.",
     href: "/app/attribution",
     action: "Open attribution",
   },
   {
     title: "Creative and ad performance",
-    status: "Partially available · ad accounts required",
-    detail: "Review Meta ad-level spend, purchases, purchase value, ROAS, CTR, CPC and CPM. Google and TikTok reporting depends on the connected account and supported provider metrics.",
+    status: "Established · Meta ad account required",
+    detail: "Review Meta ad-level spend, purchases, purchase value, ROAS, CTR, CPC and CPM, alongside creative previews and period comparisons. Google and TikTok reporting depends on the connected account and supported provider metrics.",
     href: "/app/ads",
     action: "Open ad analytics",
   },
@@ -64,7 +64,7 @@ export default function GrowthIntelligence() {
         {features.map((feature) => (
           <s-grid-item key={feature.title}>
             <s-section heading={feature.title}>
-              <s-badge tone={feature.status.startsWith("Available") || feature.status.startsWith("Shopify connected") ? "success" : "warning"}>{feature.status}</s-badge>
+              <s-badge tone={feature.status.startsWith("Established") || feature.status.startsWith("Shopify connected") ? "success" : "warning"}>{feature.status}</s-badge>
               <s-paragraph>{feature.detail}</s-paragraph>
               <s-button href={feature.href}>{feature.action}</s-button>
             </s-section>
