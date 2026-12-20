@@ -28,7 +28,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, accountName: true, lastSyncedAt: true } }),
   ]);
   const quickbooksConfig = integrations.some((x) => x.provider === "quickbooks") ? await prisma.externalIntegration.findUnique({ where: { shop_provider: { shop: session.shop, provider: "quickbooks" } }, select: { config: true } }) : null;
-  return { integrations, tracking, settlements, adConnections, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
+  return { integrations, tracking, settlements, adConnections, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), quickbooksMessage: new URL(request.url).searchParams.get("quickbooksMessage"), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
@@ -232,7 +232,7 @@ export default function Integrations() {
   }, [(result as any)?.linkToken, submit]);
   return <s-page heading="Carrier & financial integrations">
     {result && <s-section><s-banner tone={result.ok ? "success" : "critical"}>{result.message}</s-banner></s-section>}
-    {typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quickbooksMessage") && <s-section><s-banner tone="info">{new URLSearchParams(window.location.search).get("quickbooksMessage")}</s-banner></s-section>}
+    {d.quickbooksMessage && <s-section><s-banner tone="info">{d.quickbooksMessage}</s-banner></s-section>}
     <s-section><s-banner tone="info" heading="Credentials stay server-side">API keys are encrypted before being stored. They are never returned to the browser. Save a key, test it, then use the relevant sync or tracking action. Live credentials can incur charges or create real shipments; use provider test keys until you are ready.</s-banner></s-section>
     <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
       {(["shippo","easypost","stripe"] as const).map((provider) => <s-grid-item key={provider}><s-section heading={provider === "shippo" ? "Shippo" : provider === "easypost" ? "EasyPost" : "Stripe payouts"}>
