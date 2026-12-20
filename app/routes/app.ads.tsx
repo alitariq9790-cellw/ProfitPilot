@@ -5,17 +5,52 @@ import prisma from "../db.server.js";
 import { syncProvider } from "../lib/ad-platforms.server.js";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const url = new URL(request.url);
   const rawRange = url.searchParams.get("range") || "30";
   const days = ["7", "30", "90"].includes(rawRange) ? Number(rawRange) : 30;
   const since = new Date(Date.now() - days * 86400000);
-  const [connections, spend, metaAds] = await Promise.all([
+  const attributionWindow = ["1d_click", "7d_click", "1d_view", "7d_view"].includes(url.searchParams.get("window") || "") ? url.searchParams.get("window")! : "7d_click";
+  const [connections, spend, metaAds, metaAttribution] = await Promise.all([
     prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, orderBy: [{ provider: "asc" }, { accountName: "asc" }] }),
     prisma.adSpendDaily.findMany({ where: { shop: session.shop, provider: "meta", spendDate: { gte: since } }, orderBy: { spendDate: "desc" } }),
-    prisma.metaAdInsightDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since } }, orderBy: { spendDate: "desc" } })
+    prisma.metaAdInsightDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since } }, orderBy: { spendDate: "desc" } }),
+    prisma.metaAdAttributionDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, attributionWindow }, orderBy: { spendDate: "desc" } })
   ]);
-  return { connections, spend, metaAds, days, metaConnected: url.searchParams.get("metaConnected") === "1" };
+  let shopifyTotalOrders = 0, shopifyTotalRevenue = 0, shopifyMetaOrders = 0, shopifyMetaRevenue = 0, shopCurrency = "USD";
+  let orderAfter: string | null = null, hasMoreOrders = true;
+  while (hasMoreOrders && shopifyTotalOrders < 500) {
+    const response = await admin.graphql(`#graphql
+      query MetaShopifyReconciliation($after: String, $query: String!) {
+        orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
+          edges { cursor node { createdAt sourceName landingPageUrl referringSite currentTotalPriceSet { shopMoney { amount currencyCode } } } }
+          pageInfo { hasNextPage endCursor }
+        }
+        shop { currencyCode }
+      }`, { variables: { after: orderAfter, query: `created_at:>=${since.toISOString()}` } });
+    const body = await response.json();
+    if (body.errors?.length) throw new Error(body.errors.map((e: any) => e.message).join("; "));
+    shopCurrency = body.data?.shop?.currencyCode || shopCurrency;
+    const connection = body.data?.orders;
+    for (const edge of connection?.edges || []) {
+      const order = edge.node;
+      const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount || 0);
+      const currency = order.currentTotalPriceSet?.shopMoney?.currencyCode || shopCurrency;
+      if (currency === shopCurrency && Number.isFinite(amount)) shopifyTotalRevenue += amount;
+      shopifyTotalOrders++;
+      let source = String(order.sourceName || "").toLowerCase();
+      let referrer = String(order.referringSite || "").toLowerCase();
+      try { referrer = referrer ? new URL(referrer).hostname.toLowerCase() : ""; } catch {}
+      let utm = "";
+      try { utm = new URL(order.landingPageUrl || "https://invalid.local").searchParams.get("utm_source")?.toLowerCase() || ""; } catch {}
+      const isMeta = ["facebook", "instagram", "meta", "fb", "ig"].some((v) => source.includes(v) || utm.includes(v) || referrer.includes(v));
+      if (isMeta) { shopifyMetaOrders++; if (currency === shopCurrency && Number.isFinite(amount)) shopifyMetaRevenue += amount; }
+    }
+    hasMoreOrders = Boolean(connection?.pageInfo?.hasNextPage);
+    orderAfter = connection?.pageInfo?.endCursor || null;
+    if (!orderAfter && hasMoreOrders) throw new Error("Shopify order pagination stopped unexpectedly.");
+  }
+  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopCurrency, reconciliationCapped: shopifyTotalOrders >= 500 && hasMoreOrders };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
