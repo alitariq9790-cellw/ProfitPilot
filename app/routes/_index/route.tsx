@@ -10,7 +10,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return null;
 };
 
-const channels = ["Shopify", "TikTok Shop", "WooCommerce", "eBay"];
+const channels = ["Shopify"];
 
 export default function App() {
   return (
@@ -37,12 +37,12 @@ export default function App() {
         <div className={styles.heroCopy}>
           <div className={styles.eyebrow}><span className={styles.pulse} /> COMMERCE PERFORMANCE PLATFORM</div>
           <h1>Turn ad spend into <span>profitable growth.</span></h1>
-          <p className={styles.heroText}>One clear view of your sales, marketing and margins. Understand what drives growth across every store and channel—and know what to do next.</p>
+          <p className={styles.heroText}>One clear view of your Shopify sales, marketing and margins. Understand what drives growth in your store—and know what to do next.</p>
           <div className={styles.heroActions}>
             <a className={styles.primaryCta} href="/auth/login">Explore your dashboard <span>→</span></a>
             <a className={styles.secondaryCta} href="#platform">See how it works <span>↓</span></a>
           </div>
-          <div className={styles.heroProof}><span className={styles.avatarStack}><i> S </i><i> T </i><i> W </i><i> e </i></span><span>One workspace. Multiple commerce channels.</span></div>
+          <div className={styles.heroProof}><span className={styles.avatarStack}><i> S </i></span><span>One workspace. Your Shopify store.</span></div>
         </div>
         <div className={styles.heroVisual} aria-label="Illustrative commerce analytics dashboard preview">
           <div className={styles.visualTop}><div><span className={styles.liveDot} /> BUSINESS OVERVIEW</div><span className={styles.period}>Last 30 days⌄</span></div>
@@ -81,7 +81,7 @@ export default function App() {
         <div className={styles.sectionIntro}>
           <div className={styles.eyebrow}>THE FULL PICTURE</div>
           <h2>Know what’s working.<br/><span>Know what to do next.</span></h2>
-          <p>Bring commerce, advertising and customer data together in one decision-making workspace.</p>
+          <p>Bring Shopify sales, advertising and customer data together in one decision-making workspace.</p>
         </div>
         <div className={styles.featureGrid} id="measurement">
           <article className={styles.featureCard}>
@@ -106,8 +106,8 @@ export default function App() {
       </section>
 
       <section className={styles.measureSection}>
-        <div className={styles.measureCopy}><div className={styles.eyebrow}>BUILT FOR MULTI-CHANNEL COMMERCE</div><h2>One source of truth.<br/><span>Across every storefront.</span></h2><p>Stop stitching together disconnected reports. Track sales, profitability, customer value and marketing performance across the platforms you use to grow.</p><ul><li><b>Unified commerce reporting</b><span>Shopify, TikTok Shop, WooCommerce and eBay.</span></li><li><b>Profit-aware marketing</b><span>Bring product costs, refunds and ad spend into the same view.</span></li><li><b>Customer intelligence</b><span>Understand acquisition, repeat purchases and lifetime value.</span></li></ul></div>
-        <div className={styles.stackVisual}><div className={styles.stackHeader}><span>CHANNEL PERFORMANCE</span><span>ALL STORES · 30 DAYS</span></div>{["Shopify","TikTok Shop","WooCommerce","eBay"].map((name,i)=><div className={styles.stackRow} key={name}><span className={styles.stackBadge}>{name.slice(0,1)}</span><b>{name}</b><div className={styles.stackTrack}><i style={{width:["88%","69%","54%","38%"][i]}}/></div><small>{["42%","27%","19%","12%"][i]}</small></div>)}<div className={styles.stackFooter}><span>Illustrative channel mix</span><b>Connected commerce view <span>↗</span></b></div></div>
+        <div className={styles.measureCopy}><div className={styles.eyebrow}>BUILT FOR SHOPIFY</div><h2>One source of truth.<br/><span>For your Shopify store.</span></h2><p>Track sales, profitability, customer value and marketing performance in one clear Shopify-focused workspace.</p><ul><li><b>Unified Shopify reporting</b><span>Sales, orders, refunds and product performance.</span></li><li><b>Profit-aware marketing</b><span>Bring product costs, refunds and ad spend into the same view.</span></li><li><b>Customer intelligence</b><span>Understand acquisition, repeat purchases and lifetime value.</span></li></ul></div>
+        <div className={styles.stackVisual}><div className={styles.stackHeader}><span>SHOPIFY STORE PERFORMANCE</span><span>LAST 30 DAYS</span></div><div className={styles.stackRow}><span className={styles.stackBadge}>S</span><b>Shopify</b><div className={styles.stackTrack}><i style={{width:"88%"}}/></div><small>100%</small></div><div className={styles.stackFooter}><span>Illustrative store performance</span><b>Shopify store view <span>↗</span></b></div></div>
       </section>
 
       <section className={styles.ctaSection} id="get-started">
