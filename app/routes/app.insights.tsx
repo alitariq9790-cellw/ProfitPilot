@@ -3,6 +3,7 @@ import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getProfitSnapshot } from "../lib/profit.server";
+import prisma from "../db.server";
 
 const money = (value: number, currency: string) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
@@ -25,8 +26,26 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   try {
     const data = await getProfitSnapshot(admin, session.shop, "30");
+    const comparisonSince = new Date(Date.now() - 60 * 86400000);
+    const [adRows, touchpointCount] = await Promise.all([
+      prisma.metaAdInsightDaily.findMany({ where: { shop: session.shop, spendDate: { gte: comparisonSince } }, orderBy: { spendDate: "desc" }, take: 1200 }),
+      prisma.attributionTouchpoint.count({ where: { shop: session.shop, occurredAt: { gte: new Date(Date.now() - 30 * 86400000) } } }),
+    ]);
+    const now = Date.now();
+    const campaignSummary = new Map<string, any>();
+    for (const row of adRows) {
+      const current = row.spendDate.getTime() >= now - 30 * 86400000;
+      const key = `${row.campaignName || "Unnamed campaign"} · ${row.currency}`;
+      const item = campaignSummary.get(key) || { campaign: key, currentSpend: 0, currentPurchaseValue: 0, currentPurchases: 0, previousSpend: 0, previousPurchaseValue: 0, currency: row.currency };
+      if (current) { item.currentSpend += row.spend; item.currentPurchaseValue += row.purchaseValue; item.currentPurchases += row.purchases; }
+      else { item.previousSpend += row.spend; item.previousPurchaseValue += row.purchaseValue; }
+      campaignSummary.set(key, item);
+    }
+    const marketingContext = [...campaignSummary.values()].sort((a,b) => b.currentSpend - a.currentSpend).slice(0, 15).map((item) => ({ ...item, currentRoas: item.currentSpend > 0 ? item.currentPurchaseValue / item.currentSpend : null, previousRoas: item.previousSpend > 0 ? item.previousPurchaseValue / item.previousSpend : null }));
     const context = {
-      reportingPeriod: "Last 30 days",
+      reportingPeriod: "Last 30 days, compared with the preceding 30 days where advertising data exists",
+      attributionCoverage: { consentedPixelTouchpointsLast30Days: touchpointCount },
+      metaCampaignPerformance: marketingContext,
       currency: data.currency,
       orders: data.orderCount,
       productRevenue: data.revenue,
@@ -67,7 +86,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       body: JSON.stringify({
         systemInstruction: {
           parts: [{
-            text: "You are ProfitPilot's careful Shopify financial analyst. Answer the merchant's question using only the supplied store data. Explain the figures and their limitations. Never invent missing costs, revenue, ad results, forecasts, or integrations. Clearly label estimates and assumptions. If the data is incomplete, say what is missing and how to improve it. Give practical, prioritized actions. Do not claim to execute changes, provide tax/accounting certification, or guarantee future results. Keep the answer concise and readable.",
+            text: "You are ProfitPilot's careful Shopify business analyst. Analyze store profitability, product economics, marketing efficiency, Meta campaign performance and attribution coverage using only supplied data. Compare current and prior periods only where both are present. Keep Meta-attributed purchase value distinct from Shopify revenue and profit. Never invent missing costs, revenue, campaign results, forecasts, or integrations. Clearly label estimates and assumptions. If data is incomplete, explain what is missing. Give practical, prioritized actions and identify which actions require merchant approval. Do not claim to execute changes, provide accounting certification, or guarantee results. Keep the answer concise and readable.",
           }],
         },
         contents: [{
@@ -99,14 +118,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 export default function ProfitManager() {
   const data = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  return <s-page heading="AI Profit Manager">
+  return <s-page heading="AI Business Analysis">
     <s-section>
       {data.aiConfigured
-        ? <s-banner tone="success" heading="Gemini connection configured">Ask questions about your Shopify store. Answers use the latest available 30-day ProfitPilot snapshot.</s-banner>
+        ? <s-banner tone="success" heading="Gemini connection configured">Ask about profit, products, advertising efficiency, attribution and business performance. Answers use the latest available ProfitPilot snapshot and synced marketing data.</s-banner>
         : <s-banner tone="warning" heading="Gemini setup required">The AI analyst interface is ready, but Gemini is not connected on this deployment. Add GEMINI_API_KEY to the Vercel Preview environment for this branch and redeploy to enable live answers.</s-banner>}
       <Form method="post">
         <s-stack direction="block" gap="base">
-          <label htmlFor="profitpilot-question">Ask your store analyst</label>
+          <label htmlFor="profitpilot-question">Ask your business analyst</label>
           <textarea id="profitpilot-question" name="question" rows={3} maxLength={500} required placeholder="Why did my profit decrease, and what should I check first?" style={{ width: "100%", padding: "12px", border: "1px solid #9ca3af", borderRadius: "8px", font: "inherit" }} />
           <s-button submit variant="primary" disabled={!data.aiConfigured}>Analyze my store</s-button>
         </s-stack>
