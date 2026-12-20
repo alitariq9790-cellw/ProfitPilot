@@ -28,7 +28,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, accountName: true, lastSyncedAt: true } }),
   ]);
   const quickbooksConfig = integrations.some((x) => x.provider === "quickbooks") ? await prisma.externalIntegration.findUnique({ where: { shop_provider: { shop: session.shop, provider: "quickbooks" } }, select: { config: true } }) : null;
-  return { integrations, tracking, settlements, adConnections, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), quickbooksCallbackUrl: `${new URL(request.url).origin}/auth/quickbooks/callback`, quickbooksMessage: new URL(request.url).searchParams.get("quickbooksMessage"), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
+  return { integrations, tracking, settlements, adConnections, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), quickbooksCallbackUrl: process.env.QUICKBOOKS_REDIRECT_URI || `${new URL(request.url).origin}/auth/quickbooks/callback`, quickbooksMessage: new URL(request.url).searchParams.get("quickbooksMessage"), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
@@ -36,7 +36,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (intent === "quickbooks-connect") {
       const clientId = process.env.QUICKBOOKS_CLIENT_ID;
       if (!clientId || !process.env.QUICKBOOKS_CLIENT_SECRET || !process.env.APP_ENCRYPTION_KEY) throw new Error("QuickBooks is not configured. Add QUICKBOOKS_CLIENT_ID, QUICKBOOKS_CLIENT_SECRET and APP_ENCRYPTION_KEY to Preview.");
-      const url = new URL(request.url); const redirectUri = `${url.origin}/auth/quickbooks/callback`;
+      const url = new URL(request.url); const redirectUri = process.env.QUICKBOOKS_REDIRECT_URI || `${url.origin}/auth/quickbooks/callback`;
       const { randomUUID, createHmac } = await import("node:crypto");
       const statePayload = Buffer.from(JSON.stringify({ shop, nonce: randomUUID(), createdAt: Date.now(), host: url.searchParams.get("host") || "" })).toString("base64url");
       const state = `${statePayload}.${createHmac("sha256", process.env.APP_ENCRYPTION_KEY).update(statePayload).digest("hex")}`;
