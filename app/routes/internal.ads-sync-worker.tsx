@@ -18,7 +18,7 @@ async function runWorker(request: Request) {
       await prisma.adPlatformConnection.updateMany({ where: { id: connection.id, syncLeaseToken: lease }, data: { lastSyncedAt: new Date(), lastError: null, syncLeaseUntil: null, syncLeaseToken: null } });
       processed++; void imported;
     } catch {
-      await prisma.adPlatformConnection.updateMany({ where: { id: connection.id, syncLeaseToken: lease }, data: { status: "error", lastError: "Ad platform sync failed; reconnect or inspect server logs.", syncLeaseUntil: null, syncLeaseToken: null } });
+      await prisma.adPlatformConnection.updateMany({ where: { id: connection.id, syncLeaseToken: lease }, data: { status: "connected", lastError: "Ad platform sync failed; the worker will retry on its next scheduled run.", syncLeaseUntil: null, syncLeaseToken: null } });
       processed++;
     }
   }
