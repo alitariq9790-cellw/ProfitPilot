@@ -18,6 +18,7 @@ const REPORTS = {
   shopify_cost_coverage: { name: "Shopify product cost coverage", description: "Captured Shopify order-line costs, units and known COGS by product." },
   marketing_spend_by_channel: { name: "Marketing spend by channel", description: "Merchant-entered marketing spend totals by channel and currency-neutral amount." },
   ad_campaign_performance: { name: "Advertising campaign performance", description: "Synced ad spend, impressions and clicks by campaign and provider." },
+  meta_campaign_attribution: { name: "Meta campaign attributed results", description: "Meta-reported spend, purchases, purchase value and ROAS by campaign and currency. Not reconciled profit." },
 } as const;
 type ReportKey = keyof typeof REPORTS;
 const DASHBOARD_WIDGETS = { revenue: "Shopify revenue", profit: "Estimated profit", orders: "Orders", margin: "Estimated margin", adSpend: "Advertising spend", missingCosts: "Missing cost lines" } as const;
@@ -48,6 +49,7 @@ export const action = async ({request}:ActionFunctionArgs)=>{
   if(key==="shopify_cost_coverage") rows=await prisma.$queryRaw(Prisma.sql`SELECT "productTitle" AS product, COUNT(*)::int AS order_lines, SUM("quantityAtCapture")::int AS units, SUM(CASE WHEN "unitCost" IS NOT NULL THEN "unitCost" * "quantityAtCapture" ELSE 0 END)::float AS known_cogs, COUNT(*) FILTER (WHERE "unitCost" IS NULL)::int AS missing_cost_lines FROM "OrderLineCostSnapshot" WHERE shop = ${shop} GROUP BY "productTitle" ORDER BY units DESC LIMIT 100`);
   else if(key==="marketing_spend_by_channel") rows=await prisma.$queryRaw(Prisma.sql`SELECT channel, COUNT(*)::int AS entries, SUM(amount)::float AS total_spend FROM "MarketingSpend" WHERE shop = ${shop} GROUP BY channel ORDER BY total_spend DESC LIMIT 100`);
   else if(key==="ad_campaign_performance") rows=await prisma.$queryRaw(Prisma.sql`SELECT provider, "campaignName" AS campaign, currency, SUM(spend)::float AS spend, SUM(COALESCE(impressions,0))::bigint AS impressions, SUM(COALESCE(clicks,0))::bigint AS clicks FROM "AdSpendDaily" WHERE shop = ${shop} GROUP BY provider, "campaignName", currency ORDER BY spend DESC LIMIT 100`);
+  else if(key==="meta_campaign_attribution") rows=await prisma.$queryRaw(Prisma.sql`SELECT currency, "campaignName" AS campaign, SUM(spend)::float AS spend, SUM(purchases)::float AS meta_attributed_purchases, SUM("purchaseValue")::float AS meta_attributed_purchase_value, CASE WHEN SUM(spend) > 0 THEN (SUM("purchaseValue") / SUM(spend))::float ELSE NULL END AS meta_reported_roas, SUM(impressions)::bigint AS impressions, SUM(clicks)::bigint AS clicks FROM "MetaAdInsightDaily" WHERE shop = ${shop} GROUP BY currency, "campaignName" ORDER BY spend DESC LIMIT 100`);
   else return {ok:false,message:"Unsupported report template."};
   return {ok:true,message:`Report executed safely: ${rows.length} rows returned.`,rows};
  }
