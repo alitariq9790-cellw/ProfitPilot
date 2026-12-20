@@ -41,9 +41,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       let source = String(order.sourceName || "").toLowerCase();
       let referrer = String(order.referringSite || "").toLowerCase();
       try { referrer = referrer ? new URL(referrer).hostname.toLowerCase() : ""; } catch {}
-      let utm = "";
-      try { utm = new URL(order.landingPageUrl || "https://invalid.local").searchParams.get("utm_source")?.toLowerCase() || ""; } catch {}
-      const isMeta = ["facebook", "instagram", "meta", "fb", "ig"].some((v) => source.includes(v) || utm.includes(v) || referrer.includes(v));
+      let utm = "", utmMedium = "", hasFbClickId = false;
+      try { const params = new URL(order.landingPageUrl || "https://invalid.local").searchParams; utm = (params.get("utm_source") || "").toLowerCase(); utmMedium = (params.get("utm_medium") || "").toLowerCase(); hasFbClickId = params.has("fbclid"); } catch {}
+      const isMeta = hasFbClickId || ["facebook", "instagram", "meta", "fb", "ig"].some((v) => source.includes(v) || utm.includes(v) || referrer.includes(v)) || (["paid_social", "paidsocial", "cpc"].some((v) => utmMedium.includes(v)) && (referrer.includes("facebook") || referrer.includes("instagram")));
       if (isMeta) { shopifyMetaOrders++; if (currency === shopCurrency && Number.isFinite(amount)) shopifyMetaRevenue += amount; }
     }
     hasMoreOrders = Boolean(connection?.pageInfo?.hasNextPage);
@@ -117,12 +117,16 @@ export default function AdsConnections() {
   const creativeByAd = new Map<string, any>();
   for (const row of metaAds) {
     const prior = creativeByAd.get(row.adId);
-    if (!prior || row.spendDate > prior.spendDate) creativeByAd.set(row.adId, row);
+    if (!prior) creativeByAd.set(row.adId, { ...row, totalSpend: row.spend, totalImpressions: row.impressions, totalClicks: row.clicks, totalPurchases: row.purchases, totalPurchaseValue: row.purchaseValue });
+    else {
+      prior.totalSpend += row.spend; prior.totalImpressions += row.impressions; prior.totalClicks += row.clicks; prior.totalPurchases += row.purchases; prior.totalPurchaseValue += row.purchaseValue;
+      if (row.spendDate > prior.spendDate) Object.assign(prior, { ...row, totalSpend: prior.totalSpend, totalImpressions: prior.totalImpressions, totalClicks: prior.totalClicks, totalPurchases: prior.totalPurchases, totalPurchaseValue: prior.totalPurchaseValue });
+    }
   }
-  const creativeCards = [...creativeByAd.values()].filter((row) => row.creativeThumbnailUrl || row.creativeImageUrl || row.creativeVideoId || row.creativeTitle || row.creativeBody).sort((a, b) => b.spend - a.spend).slice(0, 8);
+  const creativeCards = [...creativeByAd.values()].filter((row) => row.creativeThumbnailUrl || row.creativeImageUrl || row.creativeVideoId || row.creativeTitle || row.creativeBody).sort((a, b) => b.totalSpend - a.totalSpend).slice(0, 8);
   const fatigue = [...creativeByAd.values()].flatMap((row) => {
     const adRows = metaAds.filter((item) => item.adId === row.adId).sort((a, b) => a.spendDate.getTime() - b.spendDate.getTime());
-    if (adRows.length < 8) return [];
+    if (adRows.length < 14) return [];
     const recent = adRows.slice(-7), previous = adRows.slice(-14, -7);
     const recentImpressions = recent.reduce((s, x) => s + x.impressions, 0), previousImpressions = previous.reduce((s, x) => s + x.impressions, 0);
     const recentCtr = recentImpressions ? recent.reduce((s, x) => s + x.clicks, 0) / recentImpressions : 0;
@@ -267,7 +271,7 @@ export default function AdsConnections() {
             {(row.creativeThumbnailUrl || row.creativeImageUrl) && <img src={row.creativeThumbnailUrl || row.creativeImageUrl || ""} alt={row.creativeTitle || row.adName} style={{ width: "100%", maxHeight: 180, objectFit: "contain" }} />}
             <s-text emphasis="bold">{row.creativeTitle || row.adName}</s-text>
             {row.creativeBody && <s-paragraph>{row.creativeBody.slice(0, 180)}</s-paragraph>}
-            <s-text>Spend {money(row.spend, row.currency)} · CTR {row.ctr == null ? "—" : row.ctr.toFixed(2) + "%"} · ROAS {row.purchaseRoas == null ? "—" : row.purchaseRoas.toFixed(2) + "x"}</s-text>
+            <s-text>Period spend {money(row.totalSpend, row.currency)} · CTR {row.totalImpressions > 0 ? (row.totalClicks / row.totalImpressions * 100).toFixed(2) + "%" : "—"} · ROAS {row.totalSpend > 0 ? (row.totalPurchaseValue / row.totalSpend).toFixed(2) + "x" : "—"} · {row.totalPurchases.toFixed(0)} Meta purchases</s-text>
             {row.creativeVideoId && <s-text>Video creative ID: {row.creativeVideoId}</s-text>}
           </s-box></s-grid-item>)}
         </s-grid>}
