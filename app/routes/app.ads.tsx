@@ -25,7 +25,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (intent === "sync") {
     const id = String(form.get("id") || "");
     const connections = await prisma.adPlatformConnection.findMany({
-      where: { shop: session.shop, provider: "meta", status: "connected", ...(id ? { id } : {}) }
+      where: { shop: session.shop, status: "connected", ...(id ? { id } : { provider: "meta" }) }
     });
     let rows = 0;
     const errors: string[] = [];
@@ -105,6 +105,16 @@ export default function AdsConnections() {
           {connection.lastError && <s-banner tone="critical">{connection.lastError}</s-banner>}
         </s-box>)}
       {metaConnections.length > 1 && <Form method="post"><input type="hidden" name="intent" value="sync"/><s-button variant="primary" submit>Sync all Meta accounts</s-button></Form>}
+    </s-section>
+    <s-section heading="Other advertising platforms">
+      {connections.filter((connection) => connection.provider !== "meta").length === 0 ?
+        <s-paragraph>Google Ads and other supported advertising networks can be connected separately when their developer credentials are configured.</s-paragraph> :
+        connections.filter((connection) => connection.provider !== "meta").map((connection) => <s-section key={connection.id} heading={`${connection.provider.toUpperCase()} · ${connection.accountName || connection.externalAccountId || "Account"}`}>
+          <s-text>Last sync: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Never"}</s-text>
+          {connection.lastError && <s-banner tone="critical">{connection.lastError}</s-banner>}
+          <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button submit>Sync this account</s-button></Form>
+        </s-section>)}
+      <s-button href="/auth/ads/google/start">Connect Google Ads</s-button>
     </s-section>
     <s-section heading="Meta performance overview">
       <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
