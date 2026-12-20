@@ -17,8 +17,8 @@ const features = [
   },
   {
     title: "Inventory and restocking intelligence",
-    status: "Initial Shopify inventory analysis available",
-    detail: "Review tracked stock, recent 30-day sales velocity, estimated days of inventory remaining, low-stock alerts and known inventory cost value. Automated demand forecasting and purchase-order creation remain planned.",
+    status: "Forecast and reorder estimates available",
+    detail: "Review tracked stock, a weighted 7-day / 30-day demand forecast, estimated days remaining, reorder quantity and known inventory cost value. Forecast is statistical and does not yet model seasonality or open purchase orders.",
     href: "/app/inventory",
     action: "Open inventory intelligence",
   },
@@ -45,8 +45,8 @@ const features = [
   },
   {
     title: "ProfitPilot AI operator and automations",
-    status: "Decision support available · execution limited",
-    detail: "Review rule-based recommendations, simulate profit scenarios and manage an approval queue. AI financial analysis requires a Gemini API key. External actions are not automatically executed.",
+    status: "Approval workflows available · external execution limited",
+    detail: "Review rule-based recommendations, simulate profit scenarios, queue decisions for approval and record outcomes. Live Gemini analysis requires a configured API key. External actions are not automatically executed.",
     href: "/app/autopilot",
     action: "Open AI operator",
   },
@@ -83,7 +83,7 @@ export default function GrowthIntelligence() {
         <s-paragraph>Multi-store reporting, fully editable dashboard widgets and automatic execution of external AI actions require further development. No unavailable integration is represented as connected.</s-paragraph>
         <s-link href="/app/insights">Open AI Profit Manager</s-link>
         <s-link href="/app/reports">Open Profit &amp; Loss reports</s-link>
-        <s-link href="/app/marketing">Open Marketing Analytics</s-link>
+        <s-link href="/app/marketing">Open Marketing Analytics</s-link>\n        <s-link href="/app/operations">Open supplier and payout operations</s-link>\n        <s-link href="/app/shipping">Open shipping cost management</s-link>
       </s-section>
     </s-page>
   );
