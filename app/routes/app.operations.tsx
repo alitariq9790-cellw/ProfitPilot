@@ -310,12 +310,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const usedRefs = new Set(alreadyMatched.map(x => x.matchedPayoutRef));
       let matched = 0, ambiguous = 0;
       for (const bank of bankRows) {
-        const candidates = payoutRows.filter(p => !usedRefs.has(p.externalRef) && p.currency === bank.currency && Math.abs(p.receivedAmount - bank.amount) < 0.01 && Math.abs(p.settlementDate.getTime() - bank.postedAt.getTime()) <= 5 * 86400000);
+        const candidates = payoutRows.filter(p => !usedRefs.has(p.externalRef) && !usedRefs.has(p.channel + "::" + p.externalRef) && p.currency === bank.currency && Math.abs(p.receivedAmount - bank.amount) < 0.01 && Math.abs(p.settlementDate.getTime() - bank.postedAt.getTime()) <= 5 * 86400000);
         if (candidates.length !== 1) { if (candidates.length > 1) ambiguous++; continue; }
         const payout = candidates[0];
-        const claimed = await prisma.bankTransaction.updateMany({ where: { id: bank.id, shop, matchedPayoutRef: null }, data: { matchedPayoutRef: payout.externalRef } });
+        const claimed = await prisma.bankTransaction.updateMany({ where: { id: bank.id, shop, matchedPayoutRef: null }, data: { matchedPayoutRef: payout.channel + "::" + payout.externalRef } });
         if (!claimed.count) continue;
-        usedRefs.add(payout.externalRef);
+        usedRefs.add(payout.externalRef); usedRefs.add(payout.channel + "::" + payout.externalRef);
         if (Math.abs(payout.receivedAmount - payout.expectedAmount) < 0.01) await prisma.settlementRecord.updateMany({ where: { id: payout.id, shop }, data: { status: "matched", notes: [payout.notes, "Matched to bank transaction " + bank.externalId].filter(Boolean).join(" | ").slice(0,1000) } });
         matched++;
       }
