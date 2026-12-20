@@ -1,0 +1,9 @@
+{
+  "schedules": {
+    "meta-ad-sync": {
+      "path": "/internal/ads-sync-worker",
+      "schedule": "*/30 * * * *",
+      "requestMethod": "POST"
+    }
+  }
+}
