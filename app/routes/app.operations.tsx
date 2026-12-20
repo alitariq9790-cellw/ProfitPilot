@@ -273,6 +273,34 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (!imported) throw new Error("No valid bank transactions found.");
       return { ok: true, message: "Imported or updated " + imported + " bank transactions; skipped " + skipped + " invalid rows." };
     }
+    if (intent === "bank-match-manual") {
+      const bankTransactionId = clean(form.get("bankTransactionId"), 80);
+      const settlementId = clean(form.get("settlementId"), 80);
+      const [bank, payout] = await Promise.all([
+        prisma.bankTransaction.findFirst({ where: { id: bankTransactionId, shop, matchedPayoutRef: null } }),
+        prisma.settlementRecord.findFirst({ where: { id: settlementId, shop } }),
+      ]);
+      if (!bank || !payout) throw new Error("Choose an unmatched bank transaction and a payout from this store.");
+      if (bank.currency !== payout.currency) throw new Error("Currency mismatch. Convert and reconcile this transaction separately.");
+      const claimed = await prisma.bankTransaction.updateMany({
+        where: { id: bank.id, shop, matchedPayoutRef: null },
+        data: { matchedPayoutRef: payout.channel + "::" + payout.externalRef },
+      });
+      if (!claimed.count) throw new Error("This bank transaction was matched in another request. Refresh and try again.");
+      const exact = Math.abs(bank.amount - payout.receivedAmount) < 0.01;
+      if (exact && Math.abs(payout.receivedAmount - payout.expectedAmount) < 0.01) {
+        await prisma.settlementRecord.updateMany({
+          where: { id: payout.id, shop },
+          data: { status: "matched", notes: [payout.notes, "Manually matched to bank transaction " + bank.externalId].filter(Boolean).join(" | ").slice(0, 1000) },
+        });
+      } else {
+        await prisma.settlementRecord.updateMany({
+          where: { id: payout.id, shop },
+          data: { status: "needs_review", notes: [payout.notes, "Linked to bank transaction " + bank.externalId + "; amount or payout variance still needs review."].filter(Boolean).join(" | ").slice(0, 1000) },
+        });
+      }
+      return { ok: true, message: exact ? "Bank transaction linked to payout." : "Bank transaction linked, but the amount difference remains flagged for review." };
+    }
     if (intent === "bank-match") {
       const [bankRows, payoutRows, alreadyMatched] = await Promise.all([
         prisma.bankTransaction.findMany({ where: { shop, matchedPayoutRef: null }, orderBy: { postedAt: "asc" }, take: 1000 }),
@@ -346,6 +374,10 @@ export default function Operations() {
     </s-section>
     <s-section heading="Import payout CSV"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="settlement-import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit>Import payout CSV</s-button></s-stack></Form><s-paragraph>Required columns: payout reference and received amount. Optional: expected amount, channel/provider, currency and settlement date. Imports are capped at 500 rows per file. Missing expected amounts are set equal to received and marked matched, so use a provider export with expected amounts for meaningful variance checks.</s-paragraph></s-section>
     <s-section heading="Import bank statement"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="bank-import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit>Import bank CSV</s-button></s-stack></Form><s-paragraph>Required columns: transaction ID/reference, amount and date. Optional: currency, description, provider/bank. Imports are capped at 1,000 rows; repeated references update existing records.</s-paragraph><Form method="post"><input type="hidden" name="intent" value="bank-match"/><s-button submit variant="primary">Auto-match bank transactions</s-button></Form><s-paragraph>{d.bankMatchedCount} bank transactions matched · {d.unmatchedBankTransactions.length} unmatched.</s-paragraph></s-section>
+    <s-section heading="Unmatched bank transactions · manual review">
+      {d.unmatchedBankTransactions.length === 0 ? <s-paragraph>There are no unmatched bank transactions in the latest imported records.</s-paragraph> : <s-table><s-table-header-row><s-table-header>Bank transaction</s-table-header><s-table-header>Amount</s-table-header><s-table-header>Date</s-table-header><s-table-header>Link to payout</s-table-header></s-table-header-row><s-table-body>{d.unmatchedBankTransactions.slice(0, 50).map((bank) => <s-table-row key={bank.id}><s-table-cell>{bank.provider} · {bank.externalId}{bank.description ? " — " + bank.description : ""}</s-table-cell><s-table-cell>{money(bank.amount, bank.currency)}</s-table-cell><s-table-cell>{new Date(bank.postedAt).toLocaleDateString()}</s-table-cell><s-table-cell><Form method="post"><input type="hidden" name="intent" value="bank-match-manual"/><input type="hidden" name="bankTransactionId" value={bank.id}/><s-stack direction="block" gap="small"><s-select label="Payout record" name="settlementId" required><s-option value="">Select payout</s-option>{d.settlements.filter((p) => p.currency === bank.currency).map((p) => <s-option key={p.id} value={p.id}>{p.channel} · {p.externalRef} · {money(p.receivedAmount,p.currency)}</s-option>)}</s-select><s-button submit>Link transaction</s-button></s-stack></Form></s-table-cell></s-table-row>)}</s-table-body></s-table>}
+      <s-paragraph>Showing up to 50 unmatched transactions. Manual links with amount differences remain flagged for review.</s-paragraph>
+    </s-section>
     <s-section heading="Record Shopify / payment-provider payout">
       <Form method="post"><input type="hidden" name="intent" value="settlement"/><s-stack direction="block" gap="base">
         <s-text-field label="Channel (e.g. Shopify Payments, PayPal)" name="channel" required/><s-text-field label="Payout reference" name="externalRef" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
