@@ -376,8 +376,112 @@ model PurchaseOrder {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  lines       PurchaseOrderLine[]
+  receipts    PurchaseOrderReceipt[]
+  sentAt      DateTime?
+  receivedAt  DateTime?
   @@unique([shop, reference])
   @@index([shop, status, orderedAt])
+}
+
+
+model PurchaseOrderLine {
+  id              String   @id @default(cuid())
+  shop            String
+  purchaseOrderId String
+  variantId       String?
+  inventoryItemId String?
+  sku             String?
+  title           String
+  quantity        Int
+  unitCost        Float
+  receivedQuantity Int @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  receipts        PurchaseOrderReceipt[]
+  @@index([shop, purchaseOrderId])
+  @@index([shop, variantId])
+}
+
+model PurchaseOrderReceipt {
+  id              String   @id @default(cuid())
+  shop            String
+  purchaseOrderId String
+  lineId          String
+  quantity        Int
+  locationId      String
+  inventoryAdjustmentId String?
+  receivedAt      DateTime @default(now())
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  line            PurchaseOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  @@index([shop, purchaseOrderId, receivedAt])
+  @@index([shop, lineId])
+}
+
+model ExternalIntegration {
+  id              String   @id @default(cuid())
+  shop            String
+  provider        String
+  encryptedSecret String
+  status          String   @default("connected")
+  cursor          String?
+  config          Json?
+  lastSyncedAt    DateTime?
+  lastError       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([shop, provider])
+  @@index([shop, status])
+}
+
+model CarrierTracking {
+  id            String   @id @default(cuid())
+  shop          String
+  provider      String
+  carrier       String
+  trackingCode  String
+  externalId    String?
+  status        String   @default("unknown")
+  statusDetail  String?
+  estimatedDelivery DateTime?
+  lastEventAt   DateTime?
+  rawStatus     Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@unique([shop, provider, trackingCode])
+  @@index([shop, status, updatedAt])
+}
+
+model BankTransaction {
+  id             String   @id @default(cuid())
+  shop           String
+  provider       String
+  externalId     String
+  amount         Float
+  currency       String
+  description    String?
+  postedAt       DateTime
+  matchedPayoutRef String?
+  rawData        Json?
+  createdAt      DateTime @default(now())
+  @@unique([shop, provider, externalId])
+  @@index([shop, postedAt])
+  @@index([shop, matchedPayoutRef])
+}
+
+model AiOperatorPermission {
+  id              String   @id @default(cuid())
+  shop            String
+  actionType      String
+  enabled         Boolean  @default(false)
+  requiresApproval Boolean @default(true)
+  maxQuantity     Int?
+  maxValue        Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([shop, actionType])
+  @@index([shop, enabled])
 }
 
 model SettlementRecord {
