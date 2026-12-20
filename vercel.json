@@ -3,6 +3,10 @@
     {
       "path": "/internal/ads-sync-worker",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/internal/sync-worker",
+      "schedule": "0 * * * *"
     }
   ]
 }
