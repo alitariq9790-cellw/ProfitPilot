@@ -23,10 +23,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const tokenData: any = await tokenResponse.json();
   if (!tokenResponse.ok || !tokenData.access_token) throw new Response("Meta token exchange failed.", { status: 502 });
 
-  const encryptedToken = encryptToken(tokenData.access_token);
+  let accessToken = String(tokenData.access_token);
+  let expiresIn = Number(tokenData.expires_in || 0);
+  // Exchange the short-lived login token for Meta's longer-lived user token.
+  const extendedResponse = await fetch(`https://graph.facebook.com/${process.env.META_GRAPH_VERSION || "v27.0"}/oauth/access_token?${new URLSearchParams({
+    grant_type: "fb_exchange_token", client_id: config.clientId, client_secret: config.clientSecret, fb_exchange_token: accessToken
+  })}`);
+  const extendedData: any = await extendedResponse.json();
+  if (extendedResponse.ok && extendedData.access_token) {
+    accessToken = String(extendedData.access_token);
+    expiresIn = Number(extendedData.expires_in || expiresIn);
+  }
+  const encryptedToken = encryptToken(accessToken);
   const version = process.env.META_GRAPH_VERSION || "v27.0";
   let next: string | null = `https://graph.facebook.com/${version}/me/adaccounts?${new URLSearchParams({
-    fields: "id,name,currency,account_status", limit: "100", access_token: tokenData.access_token
+    fields: "id,name,currency,account_status", limit: "100", access_token: accessToken
   })}`;
   const accounts: any[] = [];
   while (next) {
@@ -46,12 +57,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       create: {
         shop: oauth.shop, provider: "meta", externalAccountId: accountId,
         accountName: String(account.name || accountId),
-        accessTokenEncrypted: encryptedToken, tokenExpiresAt: tokenData.expires_in ? new Date(Date.now() + Number(tokenData.expires_in) * 1000) : null,
+        accessTokenEncrypted: encryptedToken, tokenExpiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
         scopes: tokenData.scope || "ads_read", status: "connected"
       },
       update: {
         accountName: String(account.name || accountId), accessTokenEncrypted: encryptedToken,
-        tokenExpiresAt: tokenData.expires_in ? new Date(Date.now() + Number(tokenData.expires_in) * 1000) : null,
+        tokenExpiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
         scopes: tokenData.scope || "ads_read", status: "connected", lastError: null
       }
     });
