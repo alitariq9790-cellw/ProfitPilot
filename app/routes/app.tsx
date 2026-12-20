@@ -21,6 +21,7 @@ export default function App() {
         <s-link href="/app">Profit dashboard</s-link>
         <s-link href="/app/growth">Growth Intelligence</s-link>
         <s-link href="/app/products">Product profitability</s-link>
+        <s-link href="/app/inventory">Inventory intelligence</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
         <s-link href="/app/insights">AI profit manager</s-link>
         <s-link href="/app/reports">Profit & loss reports</s-link>
