@@ -1,0 +1,85 @@
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { authenticate } from "../shopify.server";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  await authenticate.admin(request);
+  return {};
+};
+
+const features = [
+  {
+    title: "Multi-touch marketing attribution",
+    status: "Available · pixel setup required",
+    detail: "Compare first-touch, last-touch, linear and weighted attribution using consented Shopify storefront journeys. Review campaign revenue and matched spend.",
+    href: "/app/attribution",
+    action: "Open attribution",
+  },
+  {
+    title: "Creative and ad performance",
+    status: "Partially available · ad accounts required",
+    detail: "Review Meta ad-level spend, purchases, purchase value, ROAS, CTR, CPC and CPM. Google and TikTok reporting depends on the connected account and supported provider metrics.",
+    href: "/app/ads",
+    action: "Open ad analytics",
+  },
+  {
+    title: "Custom dashboards and SQL reports",
+    status: "Foundation available · expansion needed",
+    detail: "Create saved dashboard workspaces and run governed, read-only report templates. Flexible widget editing and a broader Shopify-native report library are still being developed. Arbitrary SQL is intentionally disabled.",
+    href: "/app/workbench",
+    action: "Open analytics workbench",
+  },
+  {
+    title: "Marketing and Shopify integrations",
+    status: "Shopify connected · ad connections optional",
+    detail: "Shopify remains the commerce platform. Connect supported advertising accounts such as Meta, Google and TikTok Ads to import campaign spend. Provider credentials and permissions are required.",
+    href: "/app/ads",
+    action: "Manage integrations",
+  },
+  {
+    title: "ProfitPilot AI operator and automations",
+    status: "Decision support available · execution limited",
+    detail: "Review rule-based recommendations, simulate profit scenarios and manage an approval queue. AI financial analysis requires a Gemini API key. External actions are not automatically executed.",
+    href: "/app/autopilot",
+    action: "Open AI operator",
+  },
+  {
+    title: "Multi-store and business intelligence",
+    status: "Business intelligence available · multi-store planned",
+    detail: "Use product profitability, customer cohorts, P&L reports and marketing analytics for the connected Shopify store. A consolidated multi-store portfolio is not enabled yet.",
+    href: "/app/customers",
+    action: "Open customer intelligence",
+  },
+];
+
+export default function GrowthIntelligence() {
+  return (
+    <s-page heading="Growth Intelligence">
+      <s-section>
+        <s-banner tone="info" heading="One place for smarter Shopify decisions">
+          Explore attribution, advertising performance, analytics workspaces, integrations and AI-assisted business decisions. Shopify is the only commerce platform in this workspace; advertising networks are optional data integrations.
+        </s-banner>
+      </s-section>
+      <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
+        {features.map((feature) => (
+          <s-grid-item key={feature.title}>
+            <s-section heading={feature.title}>
+              <s-badge tone={feature.status.startsWith("Available") || feature.status.startsWith("Shopify connected") ? "success" : "warning"}>{feature.status}</s-badge>
+              <s-paragraph>{feature.detail}</s-paragraph>
+              <s-button href={feature.href}>{feature.action}</s-button>
+            </s-section>
+          </s-grid-item>
+        ))}
+      </s-grid>
+      <s-section slot="aside" heading="What still needs setup">
+        <s-paragraph>Connect advertising accounts to import real spend and performance data. Install the storefront pixel and collect consented events for multi-touch journeys. Configure the Gemini API key to enable live AI answers.</s-paragraph>
+        <s-paragraph>Multi-store reporting, fully editable dashboard widgets and automatic execution of external AI actions require further development. No unavailable integration is represented as connected.</s-paragraph>
+        <s-link href="/app/insights">Open AI Profit Manager</s-link>
+        <s-link href="/app/reports">Open Profit &amp; Loss reports</s-link>
+        <s-link href="/app/marketing">Open Marketing Analytics</s-link>
+      </s-section>
+    </s-page>
+  );
+}
+
+export const headers: HeadersFunction = (args) => boundary.headers(args);
