@@ -66,7 +66,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const secret = decryptIntegrationSecret(integration.encryptedSecret);
       let response: Response; let body: any;
       if (provider === "shippo") {
-        response = await fetch(`https://api.goshippo.com/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingCode)}`, { headers: { Authorization: `ShippoToken ${secret}` } });
+        response = await fetch("https://api.goshippo.com/tracks/", { method: "POST", headers: { Authorization: `ShippoToken ${secret}`, "content-type": "application/json" }, body: JSON.stringify({ carrier, tracking_number: trackingCode }) });
         body = await response.json();
       } else {
         response = await fetch("https://api.easypost.com/v2/trackers", { method: "POST", headers: { Authorization: "Basic " + btoa(secret + ":"), "content-type": "application/json" }, body: JSON.stringify({ tracker: { tracking_code: trackingCode, ...(carrier ? { carrier } : {}) } }) });
