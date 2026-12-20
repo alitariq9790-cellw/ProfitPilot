@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { createHash } from "node:crypto";
+import { decryptToken } from "../lib/ad-platforms.server";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -23,6 +24,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const adMap = new Map<string, any>();
   for (const row of ads) { const a = adMap.get(row.adId) ?? { id: row.adId, name: row.adName, spend: 0, value: 0, purchases: 0, currency: row.currency }; a.spend += row.spend; a.value += row.purchaseValue; a.purchases += row.purchases; adMap.set(row.adId, a); }
   const adSummary = [...adMap.values()].map(a => ({ ...a, roas: a.spend > 0 ? a.value / a.spend : 0 })).sort((a,b) => a.roas - b.roas);
+  const campaignMap = new Map<string, any>();
+  for (const row of ads) {
+    if (!row.campaignId) continue;
+    const key = `${row.externalAccountId}::${row.campaignId}`;
+    const item = campaignMap.get(key) || { key, externalAccountId: row.externalAccountId, campaignId: row.campaignId, name: row.campaignName || row.campaignId, spend: 0, value: 0, currency: row.currency };
+    item.spend += row.spend; item.value += row.purchaseValue; campaignMap.set(key, item);
+  }
+  const metaCampaigns = [...campaignMap.values()].sort((a,b) => b.spend - a.spend).slice(0,100);
   const inventoryRows = inventoryResponse?.data?.productVariants?.edges?.map((e: any) => e.node) ?? [];
   const inventoryVariants = inventoryRows.map((v: any) => ({ id: v.id, sku: v.sku || "", inventoryItemId: v.inventoryItem?.id, title: (v.product?.title || v.title) + (v.sku ? " · " + v.sku : "") }));
   const locations = inventoryResponse?.data?.locations?.edges?.map((e: any) => e.node) ?? [];
@@ -36,7 +45,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ...(snapshot.estimatedProfit < 0 ? [{ title: "Investigate negative estimated profit", detail: "Recorded costs exceed estimated revenue. Review pricing, fulfillment and expense records.", type: "profit_recovery" }] : []),
   ];
   const businessHealth = Math.max(0, Math.min(100, Math.round(70 + snapshot.storeMargin * 0.7 - snapshot.missingCostLines * 0.5 - recommendations.length * 4)));
-  return { shop, snapshot, adSummary, competitorPrices, actions, recommendations, inventoryRisks, inventoryChecked: inventoryRows.length, businessHealth, inventoryVariants, locations, permissions };
+  return { shop, snapshot, adSummary, metaCampaigns, competitorPrices, actions, recommendations, inventoryRisks, inventoryChecked: inventoryRows.length, businessHealth, inventoryVariants, locations, permissions };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -52,6 +61,34 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         update: { enabled, requiresApproval: true, maxQuantity },
       });
       return { ok: true, message: enabled ? "Inventory execution permission enabled. Every adjustment still requires an explicit approval click." : "Inventory execution permission disabled. Approved actions will not change Shopify stock." };
+    }
+    if (intent === "meta-marketing-permission") {
+      const enabled = clean(form.get("enabled")) === "true";
+      if (enabled) {
+        const connections = await prisma.adPlatformConnection.findMany({ where: { shop, provider: "meta", status: "connected" } });
+        const capable = connections.some((connection: any) => String(connection.scopes || "").split(/[ ,]+/).includes("ads_management"));
+        if (!capable) throw new Error("Reconnect Meta with the ads_management permission before enabling campaign actions.");
+      }
+      await prisma.aiOperatorPermission.upsert({
+        where: { shop_actionType: { shop, actionType: "meta_campaign_pause" } },
+        create: { shop, actionType: "meta_campaign_pause", enabled, requiresApproval: true },
+        update: { enabled, requiresApproval: true },
+      });
+      return { ok: true, message: enabled ? "Meta campaign pause permission enabled. Every pause still requires a separate approval click." : "Meta campaign execution disabled." };
+    }
+    if (intent === "queue-meta-campaign-pause") {
+      const selection = clean(form.get("campaign"));
+      const reason = clean(form.get("reason")).slice(0, 500);
+      const [accountId, campaignId] = selection.split("::");
+      if (!accountId || !campaignId) throw new Error("Choose a synced Meta campaign.");
+      const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "meta_campaign_pause" } } });
+      if (!permission?.enabled) throw new Error("Enable Meta campaign pause permission first.");
+      const connection = await prisma.adPlatformConnection.findFirst({ where: { shop, provider: "meta", externalAccountId: accountId, status: "connected" } });
+      if (!connection || !String(connection.scopes || "").split(/[ ,]+/).includes("ads_management")) throw new Error("A connected Meta account with ads_management permission is required.");
+      const campaign = await prisma.metaAdInsightDaily.findFirst({ where: { shop, externalAccountId: accountId, campaignId }, orderBy: { spendDate: "desc" } });
+      if (!campaign) throw new Error("Campaign not found in this store's synced Meta data.");
+      await prisma.aiOperatorAction.create({ data: { shop, actionType: "meta_campaign_pause", title: "Pause Meta campaign: " + (campaign.campaignName || campaignId), explanation: reason || "Merchant-requested campaign pause. Review recent performance and confirm before execution.", proposedPayload: { provider: "meta", externalAccountId: accountId, campaignId, desiredStatus: "PAUSED", requiresHumanApproval: true }, status: "pending_approval" } });
+      return { ok: true, message: "Campaign pause queued for approval. The Meta campaign has not been changed." };
     }
     if (intent === "queue-inventory-adjustment") {
       const variantId = clean(form.get("variantId"));
@@ -103,10 +140,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const id = clean(form.get("id")); const status = clean(form.get("status")); if (!["approved", "rejected"].includes(status)) throw new Error("Invalid review decision.");
       const record = await prisma.aiOperatorAction.findFirst({ where: { id, shop, status: "pending_approval" } });
       if (!record) throw new Error("Pending action not found.");
-      await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status, approvedBy: "shop_admin" } });
+      if (status === "rejected") { await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "rejected", approvedBy: "shop_admin" } }); return { ok: true, message: "Recommendation rejected." }; }
       if (status === "approved" && record.actionType === "inventory_adjustment") {
         const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "inventory_adjustment" } } });
-        if (!permission?.enabled) return { ok: true, message: "Approved, but not executed: enable inventory execution permission first." };
+        if (!permission?.enabled) { await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "approved", approvedBy: "shop_admin" } }); return { ok: true, message: "Approved, but not executed: enable inventory execution permission first." }; }
         const payload: any = record.proposedPayload;
         const quantity = Number(payload.quantity);
         if (!payload.inventoryItemId || !payload.locationId || !Number.isInteger(quantity) || quantity < 1 || (permission.maxQuantity && quantity > permission.maxQuantity)) throw new Error("Approved inventory action failed permission validation.");
@@ -124,7 +161,22 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         ]);
         return { ok: true, message: "Approved inventory action executed in Shopify. Stock increased by " + quantity + " units." };
       }
-      return { ok: true, message: status === "approved" ? "Approval recorded. No external action was executed for this recommendation." : "Recommendation rejected." };
+      if (status === "approved" && record.actionType === "meta_campaign_pause") {
+        const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "meta_campaign_pause" } } });
+        const payload: any = record.proposedPayload;
+        if (!permission?.enabled || payload.desiredStatus !== "PAUSED") throw new Error("Meta campaign pause permission is disabled or the proposed action is invalid.");
+        const connection = await prisma.adPlatformConnection.findFirst({ where: { shop, provider: "meta", externalAccountId: String(payload.externalAccountId), status: "connected" } });
+        if (!connection || !String(connection.scopes || "").split(/[ ,]+/).includes("ads_management")) throw new Error("The connected Meta account does not have ads_management permission.");
+        const version = process.env.META_GRAPH_VERSION || "v27.0";
+        const token = decryptToken(connection.accessTokenEncrypted);
+        const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(String(payload.campaignId))}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ status: "PAUSED", access_token: token }) });
+        const body: any = await response.json();
+        if (!response.ok || body.error || body.success !== true) throw new Error(body.error?.message || "Meta did not confirm the campaign pause.");
+        await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "completed", approvedBy: "shop_admin", executedAt: new Date(), result: { executed: true, provider: "meta", campaignId: payload.campaignId, status: "PAUSED" } } });
+        return { ok: true, message: "Approved Meta campaign was paused successfully." };
+      }
+      await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "approved", approvedBy: "shop_admin" } });
+      return { ok: true, message: "Approval recorded. No external action was executed for this recommendation." };
     }
     if (intent === "record-outcome") {
       const id = clean(form.get("id")); const outcome = clean(form.get("outcome")).slice(0,1000); const impact = Number(form.get("profitImpact"));
