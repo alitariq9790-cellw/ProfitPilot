@@ -25,7 +25,7 @@ const features = [
   {
     title: "Creative and ad performance",
     status: "Established · Meta ad account required",
-    detail: "Compare Meta creatives using previews, spend, purchases, purchase value, ROAS, CTR, CPC and fatigue signals. Campaign, ad-set and ad trends are available; metrics remain platform-reported.",
+    detail: "Compare Meta creatives using previews, spend, purchases, purchase value, ROAS, CTR, CPC, frequency, Meta quality rankings and fatigue signals. Creatives are benchmarked against the connected account median when sample sizes are sufficient; campaign, ad-set and ad trends remain platform-reported.",
     href: "/app/ads",
     action: "Open ad analytics",
   },
