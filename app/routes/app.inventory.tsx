@@ -59,7 +59,7 @@ async function readGraphQL(admin: any, query: string, variables: Record<string, 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
   const since = new Date();
-  since.setDate(since.getDate() - 30);
+  since.setDate(since.getDate() - 365);
   const dateQuery = `created_at:>=${since.toISOString()}`;
 
   const variants: any[] = [];
@@ -76,9 +76,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!variantAfter && variantHasNext) throw new Error("Shopify inventory pagination stopped unexpectedly.");
   }
 
-  const unitsByVariant = new Map<string, number>();
-  const units7dByVariant = new Map<string, number>();
-  const sevenDaysAgo = Date.now() - 7 * 86400000;
+  const dailyByVariant = new Map<string, Map<string, number>>();
+  const storeDaily = new Map<string, number>();
+  const dateKey = (value: Date) => value.toISOString().slice(0, 10);
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const startDay = new Date(today);
+  startDay.setUTCDate(startDay.getUTCDate() - 364);
+  const dayKeys = Array.from({ length: 365 }, (_, i) => {
+    const d = new Date(startDay); d.setUTCDate(d.getUTCDate() + i); return dateKey(d);
+  });
   let orderAfter: string | null = null;
   let orderHasNext = true;
   let scannedOrders = 0;
@@ -94,8 +101,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         const variantId = line.variant?.id;
         if (!variantId) continue;
         const units = Math.max(0, Number(line.currentQuantity ?? line.quantity ?? 0));
-        unitsByVariant.set(variantId, (unitsByVariant.get(variantId) ?? 0) + units);
-        if (new Date(order.createdAt).getTime() >= sevenDaysAgo) units7dByVariant.set(variantId, (units7dByVariant.get(variantId) ?? 0) + units);
+        const key = dateKey(new Date(order.createdAt));
+        if (key < dayKeys[0] || key > dayKeys[364]) continue;
+        const series = dailyByVariant.get(variantId) ?? new Map<string, number>();
+        series.set(key, (series.get(key) ?? 0) + units);
+        dailyByVariant.set(variantId, series);
+        storeDaily.set(key, (storeDaily.get(key) ?? 0) + units);
       }
     }
     orderHasNext = Boolean(connection?.pageInfo?.hasNextPage) && scannedOrders < 5000;
@@ -103,18 +114,67 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!orderAfter && orderHasNext) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
 
+  // Store-level seasonal indices are shrunk toward 1.0 to avoid overreacting to thin data.
+  const storeMean = dayKeys.reduce((sum, key) => sum + (storeDaily.get(key) ?? 0), 0) / 365;
+  const weekdayTotals = Array.from({ length: 7 }, () => ({ total: 0, days: 0 }));
+  const monthTotals = Array.from({ length: 12 }, () => ({ total: 0, days: 0 }));
+  for (const key of dayKeys) {
+    const d = new Date(key + "T00:00:00.000Z"); const value = storeDaily.get(key) ?? 0;
+    weekdayTotals[d.getUTCDay()].total += value; weekdayTotals[d.getUTCDay()].days++;
+    monthTotals[d.getUTCMonth()].total += value; monthTotals[d.getUTCMonth()].days++;
+  }
+  const weekdayIndex = weekdayTotals.map((x) => storeMean > 0 ? Math.max(0.7, Math.min(1.3, ((x.total / Math.max(1,x.days)) / storeMean) * 0.45 + 0.55)) : 1);
+  const monthIndex = monthTotals.map((x) => {
+    const monthMean = x.total / Math.max(1, x.days);
+    return storeMean > 0 ? Math.max(0.65, Math.min(1.45, (monthMean / storeMean) * 0.35 + 0.65)) : 1;
+  });
   const rows = variants
     .filter((variant) => variant.inventoryItem?.tracked)
     .map((variant) => {
       const available = Number(variant.inventoryQuantity ?? 0);
-      const unitsSold = unitsByVariant.get(variant.id) ?? 0;
-      const unitsSold7d = units7dByVariant.get(variant.id) ?? 0;
-      const dailyVelocity30d = unitsSold / 30;
-      const dailyVelocity7d = unitsSold7d / 7;
-      // Weighted statistical forecast: 60% recent pace and 40% monthly pace.
-      const forecastDailyDemand = dailyVelocity7d * 0.6 + dailyVelocity30d * 0.4;
+      const series = dailyByVariant.get(variant.id) ?? new Map<string, number>();
+      const values = dayKeys.map((key) => series.get(key) ?? 0);
+      const unitsSold = values.reduce((sum, n) => sum + n, 0);
+      const unitsSold7d = values.slice(-7).reduce((sum, n) => sum + n, 0);
+      const unitsSold30d = values.slice(-30).reduce((sum, n) => sum + n, 0);
+      const unitsSold90d = values.slice(-90).reduce((sum, n) => sum + n, 0);
+      const baseline = unitsSold90d / 90;
+      const recent = unitsSold30d / 30;
+      // Damped log-linear trend on the latest 90 daily observations.
+      const logs = values.slice(-90).map((v) => Math.log1p(v));
+      const meanX = 44.5; const meanY = logs.reduce((a,b)=>a+b,0) / Math.max(1,logs.length);
+      let numerator = 0, denominator = 0;
+      logs.forEach((v,i)=>{ numerator += (i-meanX)*(v-meanY); denominator += (i-meanX)**2; });
+      const rawSlope = denominator ? numerator / denominator : 0;
+      const dailyTrend = Math.max(-0.004, Math.min(0.004, rawSlope * 0.22));
+      const variantWeekday = Array.from({ length: 7 }, (_, day) => {
+        const sample = values.slice(-84).filter((_,i) => new Date(dayKeys[dayKeys.length-84+i] + "T00:00:00.000Z").getUTCDay() === day);
+        const avg = sample.length ? sample.reduce((a,b)=>a+b,0)/sample.length : baseline;
+        const raw = baseline > 0 ? avg / baseline : 1;
+        const shrink = sample.length / (sample.length + 28);
+        return Math.max(0.65, Math.min(1.45, 1 + (raw - 1) * shrink));
+      });
+      const forecastFor = (horizon: number) => {
+        let total = 0;
+        for (let i=1;i<=horizon;i++) {
+          const future = new Date(today); future.setUTCDate(future.getUTCDate()+i);
+          const dow = future.getUTCDay(); const month = future.getUTCMonth();
+          const trendFactor = Math.exp(dailyTrend * Math.min(i,45) * 0.5);
+          const season = weekdayIndex[dow] * variantWeekday[dow] * monthIndex[month];
+          total += Math.max(0, (baseline * 0.65 + recent * 0.35) * trendFactor * season);
+        }
+        return total;
+      };
+      const forecast7d = forecastFor(7);
+      const forecast30d = forecastFor(30);
+      const forecastDailyDemand = forecast30d / 30;
+      const residuals = values.slice(-90).map((v) => v - baseline);
+      const residualStd = Math.sqrt(residuals.reduce((a,b)=>a+b*b,0) / Math.max(1,residuals.length));
+      const forecastUncertainty = residualStd * Math.sqrt(30) * 1.28;
+      const forecastLower = Math.max(0, forecast30d - forecastUncertainty);
+      const forecastUpper = forecast30d + forecastUncertainty;
       const daysRemaining = forecastDailyDemand > 0 ? available / forecastDailyDemand : null;
-      const demandTrend = dailyVelocity30d > 0 ? (dailyVelocity7d / dailyVelocity30d - 1) * 100 : null;
+      const demandTrend = baseline > 0 ? (recent / baseline - 1) * 100 : null;
       const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * 37 - available)) : null;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
@@ -130,9 +190,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         available,
         unitsSold,
         unitsSold7d,
-        dailyVelocity30d,
-        dailyVelocity7d,
+        unitsSold30d,
+        forecast7d,
+        forecast30d,
+        forecastLower,
+        forecastUpper,
         forecastDailyDemand,
+        dailyVelocity30d: baseline,
+        dailyVelocity7d: unitsSold7d / 7,
         demandTrend,
         daysRemaining,
         suggestedReorder,
@@ -169,7 +234,7 @@ export default function InventoryIntelligence() {
     <s-page heading="Inventory intelligence">
       <s-section>
         <s-banner tone="info" heading="Stock health from your Shopify data">
-          Inventory quantities and product costs come from Shopify. Demand forecast blends the last 7 days (60% weight) and 30 days (40% weight) of non-cancelled Shopify order line items. Suggested reorder quantity targets 30 days of forecast demand plus a 7-day buffer. This is a transparent statistical forecast, not an AI/seasonality model. It does not yet account for supplier lead times or open purchase orders.
+          Inventory quantities and product costs come from Shopify. Forecast uses 365 days of Shopify order history, damped demand trend, product-level weekday seasonality and store-level monthly/weekly seasonal indices. It returns a 7-day and 30-day forecast with an 80% planning range. This is a seasonality-aware time-series model; it is not a guarantee and it does not yet use an external AI model. Reorder suggestions also consider current stock only; open purchase orders and supplier lead times are not yet deducted.
         </s-banner>
       </s-section>
       <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
@@ -187,6 +252,8 @@ export default function InventoryIntelligence() {
               <s-table-header>Available</s-table-header>
               <s-table-header>Sold · 7 days</s-table-header>
               <s-table-header>Sold · 30 days</s-table-header>
+              <s-table-header>Forecast · 30 days</s-table-header>
+              <s-table-header>Planning range</s-table-header>
               <s-table-header>Demand trend</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
               <s-table-header>Suggested reorder</s-table-header>
@@ -200,7 +267,9 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.sku || "—"}</s-table-cell>
                   <s-table-cell>{row.available.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitsSold7d.toLocaleString()}</s-table-cell>
-                  <s-table-cell>{row.unitsSold.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.unitsSold30d.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.forecast30d.toFixed(1)}</s-table-cell>
+                  <s-table-cell>{row.forecastLower.toFixed(1)}–{row.forecastUpper.toFixed(1)}</s-table-cell>
                   <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
                   <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
@@ -216,7 +285,7 @@ export default function InventoryIntelligence() {
         <s-paragraph><strong>{urgent.length}</strong> variants are out of stock or have five or fewer units / an estimated seven days or less of stock.</s-paragraph>
         <s-paragraph><strong>{watch.length}</strong> variants have an estimated 8–14 days of stock based on recent sales.</s-paragraph>
         <s-paragraph><strong>{noDemand.length}</strong> variants had no recorded sales in the 30-day demand window. Review these for slow-moving inventory; zero recent sales does not prove an item is obsolete.</s-paragraph>
-        <s-paragraph>Forecast daily demand = 60% of the last-7-day daily rate + 40% of the last-30-day daily rate. Estimated days remaining uses that blended rate. Suggested reorder = units needed to reach 37 days of forecast demand (30-day target plus 7-day buffer), rounded up. No recent demand means no reorder quantity is suggested. Stock cost value excludes variants without a recorded unit cost.</s-paragraph>
+        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an 80% approximate interval based on recent residual volatility, not a statistical guarantee. Suggested reorder targets 37 days of forecast demand (30-day target plus 7-day buffer), rounded up. Check supplier lead times and open purchase orders before ordering.</s-paragraph>
         {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
         {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
         <s-paragraph>Scanned {data.scannedVariants.toLocaleString()} variants and {data.scannedOrders.toLocaleString()} orders. No inventory or purchase-order changes are made by this page.</s-paragraph>
