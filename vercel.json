@@ -1,9 +1,8 @@
 {
-  "schedules": {
-    "ads-sync-every-30-minutes": {
+  "crons": [
+    {
       "path": "/internal/ads-sync-worker",
-      "requestMethod": "GET",
       "schedule": "*/30 * * * *"
     }
-  }
+  ]
 }
