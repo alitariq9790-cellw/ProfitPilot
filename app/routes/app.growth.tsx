@@ -45,8 +45,8 @@ const features = [
   },
   {
     title: "ProfitPilot AI operator and automations",
-    status: "Approval workflows available · external execution limited",
-    detail: "Review rule-based recommendations, simulate profit scenarios, queue decisions for approval and record outcomes. Live Gemini analysis requires a configured API key. External actions are not automatically executed.",
+    status: "Approval-gated inventory and Meta pause actions",
+    detail: "Combines Shopify profit alerts, inventory risks and Meta campaign performance into review recommendations. Eligible low-return Meta campaigns can be queued for a human-approved pause; approved pauses execute only with enabled permission and ads_management access. Inventory adjustments remain approval-gated. Gemini analysis requires a configured API key.",
     href: "/app/autopilot",
     action: "Open AI operator",
   },
