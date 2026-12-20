@@ -71,7 +71,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       update: {
         accountName: String(account.name || accountId), accessTokenEncrypted: encryptedToken,
         tokenExpiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
-        scopes: tokenData.scope || "ads_read", status: "connected", lastError: null
+        scopes: grantedScopes.join(","), status: "connected", lastError: null
       }
     });
   }
