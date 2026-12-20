@@ -7,14 +7,20 @@ const ORDER_QUERY = `#graphql
   query SyncOrderCostSnapshots($id: ID!, $after: String) {
     order(id: $id) { id name createdAt lineItems(first: 250, after: $after) { edges { node { id title quantity variant { id title inventoryItem { unitCost { amount currencyCode } } } } } pageInfo { hasNextPage endCursor } } }
   }`;
-function authorized(request: Request, secret: string | undefined) {
+function authorized(request: Request) {
   const supplied = request.headers.get("authorization") || "";
-  if (!secret || !/^[a-f0-9]{64}$/i.test(secret) || supplied.length !== 71 || !supplied.startsWith("Bearer ")) return false;
-  return timingSafeEqual(Buffer.from(supplied.slice(7)), Buffer.from(secret));
+  if (!supplied.startsWith("Bearer ")) return false;
+  const token = supplied.slice(7);
+  const candidates = [process.env.SYNC_WORKER_SECRET, process.env.CRON_SECRET].filter((value): value is string => !!value);
+  return candidates.some((secret) => {
+    const expected = Buffer.from(secret);
+    const actual = Buffer.from(token);
+    return expected.length === actual.length && timingSafeEqual(actual, expected);
+  });
 }
-export const action = async ({ request }: ActionFunctionArgs) => {
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  if (!authorized(request, process.env.SYNC_WORKER_SECRET)) return new Response("Unauthorized", { status: 401 });
+async function runWorker(request: Request) {
+  if (request.method !== "POST" && request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
+  if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
   const now = new Date();
   const staleBefore = new Date(now.getTime() - 30 * 60_000);
   const jobs = await prisma.orderSyncJob.findMany({ where: { attempts: { lt: 8 }, OR: [{ status: "pending" }, { status: "processing", updatedAt: { lt: staleBefore } }] }, orderBy: { createdAt: "asc" }, take: 10 });
@@ -44,7 +50,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         if (hasNext && !after) throw new Error("Shopify returned no cursor for line-item pagination.");
       }
       await prisma.orderSyncJob.updateMany({ where: { id: job.id, lockToken }, data: { status: "completed", processedAt: new Date(), lastError: null, lockToken: null, lockedAt: null } }); completed++;
-    } catch {
+    } catch (error) {
+      console.error("Order cost sync failed", { jobId: job.id, shop: job.shop, error });
       await prisma.orderSyncJob.updateMany({ where: { id: job.id, lockToken }, data: { status: job.attempts + 1 >= 8 ? "failed" : "pending", lastError: "Order cost sync failed; inspect server logs.", lockToken: null, lockedAt: null } }); failed++;
     }
   }
@@ -53,3 +60,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   await prisma.attributionTouchpoint.deleteMany({ where: { occurredAt: { lt: new Date(Date.now() - 400 * 86400_000) } } });
   return Response.json({ processed: jobs.length, completed, failed });
 };
+
+
+export const loader = async ({ request }: LoaderFunctionArgs) => runWorker(request);
+export const action = async ({ request }: ActionFunctionArgs) => runWorker(request);
