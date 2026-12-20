@@ -114,13 +114,15 @@ export default function AdsConnections() {
   const trend = [...daily.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
   const maxTrend = Math.max(1, ...trend.flatMap(([, v]) => [v.spend, v.value]));
   const chartPoints = (key: "spend" | "value") => trend.map(([, v], i) => (trend.length < 2 ? 0 : i / (trend.length - 1) * 560) + "," + (110 - v[key] / maxTrend * 100)).join(" ");
+  // Keep ad identities isolated by account and currency: Meta ad IDs can overlap across accounts.
   const creativeByAd = new Map<string, any>();
   for (const row of metaAds) {
-    const prior = creativeByAd.get(row.adId);
-    if (!prior) creativeByAd.set(row.adId, { ...row, totalSpend: row.spend, totalImpressions: row.impressions, totalClicks: row.clicks, totalPurchases: row.purchases, totalPurchaseValue: row.purchaseValue });
+    const creativeKey = `${row.externalAccountId}::${row.currency}::${row.adId}`;
+    const prior = creativeByAd.get(creativeKey);
+    if (!prior) creativeByAd.set(creativeKey, { ...row, creativeKey, totalSpend: row.spend, totalImpressions: row.impressions, totalClicks: row.clicks, totalPurchases: row.purchases, totalPurchaseValue: row.purchaseValue });
     else {
       prior.totalSpend += row.spend; prior.totalImpressions += row.impressions; prior.totalClicks += row.clicks; prior.totalPurchases += row.purchases; prior.totalPurchaseValue += row.purchaseValue;
-      if (row.spendDate > prior.spendDate) Object.assign(prior, { ...row, totalSpend: prior.totalSpend, totalImpressions: prior.totalImpressions, totalClicks: prior.totalClicks, totalPurchases: prior.totalPurchases, totalPurchaseValue: prior.totalPurchaseValue });
+      if (row.spendDate > prior.spendDate) Object.assign(prior, { ...row, creativeKey, totalSpend: prior.totalSpend, totalImpressions: prior.totalImpressions, totalClicks: prior.totalClicks, totalPurchases: prior.totalPurchases, totalPurchaseValue: prior.totalPurchaseValue });
     }
   }
   const benchmarkRows = [...creativeByAd.values()].filter((row) => row.totalImpressions >= 1000 && row.totalSpend > 0);
@@ -140,16 +142,34 @@ export default function AdsConnections() {
     }
     return { ...row, accountMedianCtr, accountMedianRoas, benchmarkLabel, benchmarkNote };
   });
+  // Compare actual calendar windows, not merely the last 7 rows (which may omit zero-delivery days).
   const fatigue = [...creativeByAd.values()].flatMap((row) => {
-    const adRows = metaAds.filter((item) => item.adId === row.adId).sort((a, b) => a.spendDate.getTime() - b.spendDate.getTime());
-    if (adRows.length < 14) return [];
-    const recent = adRows.slice(-7), previous = adRows.slice(-14, -7);
-    const recentImpressions = recent.reduce((s, x) => s + x.impressions, 0), previousImpressions = previous.reduce((s, x) => s + x.impressions, 0);
-    const recentCtr = recentImpressions ? recent.reduce((s, x) => s + x.clicks, 0) / recentImpressions : 0;
-    const previousCtr = previousImpressions ? previous.reduce((s, x) => s + x.clicks, 0) / previousImpressions : 0;
-    if ((row.frequency || 0) >= 3 && previousCtr > 0 && recentCtr < previousCtr * 0.8) return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue: frequency is " + row.frequency?.toFixed(1) + " and CTR fell " + ((1 - recentCtr / previousCtr) * 100).toFixed(0) + "% versus the previous 7 days." }];
-    if (row.totalSpend > 0 && row.totalPurchaseValue / row.totalSpend < 1) return [{ id: row.adId, title: row.adName, note: "Low period-level reported ROAS (" + (row.totalPurchaseValue / row.totalSpend).toFixed(2) + "x). Review the offer, landing page and audience before adding budget." }];
-    return [];
+    const adRows = metaAds.filter((item) => item.adId === row.adId && item.externalAccountId === row.externalAccountId && item.currency === row.currency);
+    if (!adRows.length) return [];
+    const latestDay = adRows.reduce((latest, item) => Math.max(latest, Date.UTC(item.spendDate.getUTCFullYear(), item.spendDate.getUTCMonth(), item.spendDate.getUTCDate())), 0);
+    const recentStart = latestDay - 6 * 86400000;
+    const previousStart = latestDay - 13 * 86400000;
+    const summarize = (start: number, end: number) => {
+      const rows = adRows.filter((item) => {
+        const day = Date.UTC(item.spendDate.getUTCFullYear(), item.spendDate.getUTCMonth(), item.spendDate.getUTCDate());
+        return day >= start && day <= end;
+      });
+      const impressions = rows.reduce((sum, item) => sum + item.impressions, 0);
+      const clicks = rows.reduce((sum, item) => sum + item.clicks, 0);
+      const spend = rows.reduce((sum, item) => sum + item.spend, 0);
+      const purchases = rows.reduce((sum, item) => sum + item.purchases, 0);
+      const frequencyWeight = rows.reduce((sum, item) => sum + (item.frequency || 0) * item.impressions, 0);
+      return { impressions, clicks, spend, purchases, ctr: impressions ? clicks / impressions : 0, cpm: impressions ? spend / impressions * 1000 : 0, cpa: purchases ? spend / purchases : 0, frequency: impressions ? frequencyWeight / impressions : 0 };
+    };
+    const previous = summarize(previousStart, recentStart - 86400000);
+    const recent = summarize(recentStart, latestDay);
+    if (previous.impressions < 1000 || recent.impressions < 1000 || previous.spend <= 0 || recent.spend <= 0) return [];
+    const signals: string[] = [];
+    if (recent.frequency >= 2.5 && previous.ctr > 0 && recent.ctr <= previous.ctr * 0.8) signals.push(`frequency ${recent.frequency.toFixed(1)} with CTR down ${((1 - recent.ctr / previous.ctr) * 100).toFixed(0)}% week over week`);
+    if (previous.cpm > 0 && recent.cpm >= previous.cpm * 1.25 && previous.ctr > 0 && recent.ctr < previous.ctr) signals.push(`CPM up ${((recent.cpm / previous.cpm - 1) * 100).toFixed(0)}% while CTR declined`);
+    if (previous.purchases >= 3 && recent.purchases >= 3 && recent.cpa >= previous.cpa * 1.25) signals.push(`cost per purchase up ${((recent.cpa / previous.cpa - 1) * 100).toFixed(0)}%`);
+    if (!signals.length) return [];
+    return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
