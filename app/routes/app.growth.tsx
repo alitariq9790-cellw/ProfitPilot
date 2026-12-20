@@ -83,7 +83,9 @@ export default function GrowthIntelligence() {
         <s-paragraph>Multi-store reporting, fully editable dashboard widgets and automatic execution of external AI actions require further development. No unavailable integration is represented as connected.</s-paragraph>
         <s-link href="/app/insights">Open AI Profit Manager</s-link>
         <s-link href="/app/reports">Open Profit &amp; Loss reports</s-link>
-        <s-link href="/app/marketing">Open Marketing Analytics</s-link>\n        <s-link href="/app/operations">Open supplier and payout operations</s-link>\n        <s-link href="/app/shipping">Open shipping cost management</s-link>
+        <s-link href="/app/marketing">Open Marketing Analytics</s-link>
+        <s-link href="/app/operations">Open supplier and payout operations</s-link>
+        <s-link href="/app/shipping">Open shipping cost management</s-link>
       </s-section>
     </s-page>
   );
