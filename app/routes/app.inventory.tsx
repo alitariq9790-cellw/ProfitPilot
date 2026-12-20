@@ -185,9 +185,9 @@ export default function InventoryIntelligence() {
               <s-table-header listSlot="primary">Product / variant</s-table-header>
               <s-table-header>SKU</s-table-header>
               <s-table-header>Available</s-table-header>
-              <s-table-header>Sold · 7 days</s-table-header>\n              <s-table-header>Sold · 7 days</s-table-header>
+              <s-table-header>Sold · 7 days</s-table-header>
               <s-table-header>Sold · 30 days</s-table-header>
-              <s-table-header>Demand trend</s-table-header>\n              <s-table-header>Demand trend</s-table-header>
+              <s-table-header>Demand trend</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
               <s-table-header>Suggested reorder</s-table-header>
               <s-table-header>Unit cost</s-table-header>
