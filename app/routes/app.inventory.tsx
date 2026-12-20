@@ -77,7 +77,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
 
   const unitsByVariant = new Map<string, number>();
-  const units7dByVariant = new Map<string, number>();\n  const sevenDaysAgo = Date.now() - 7 * 86400000;
+  const units7dByVariant = new Map<string, number>();
+  const sevenDaysAgo = Date.now() - 7 * 86400000;
   let orderAfter: string | null = null;
   let orderHasNext = true;
   let scannedOrders = 0;
