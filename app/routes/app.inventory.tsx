@@ -32,6 +32,7 @@ const ORDERS_QUERY = `#graphql
         cursor
         node {
           cancelledAt
+          createdAt
           lineItems(first: 250) {
             edges {
               node {
@@ -104,10 +105,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     .map((variant) => {
       const available = Number(variant.inventoryQuantity ?? 0);
       const unitsSold = unitsByVariant.get(variant.id) ?? 0;
-      const dailyVelocity = unitsSold / 30;
-      const daysRemaining = dailyVelocity > 0 ? available / dailyVelocity : null;
-      // Transparent planning target: 30 days of demand plus a 7-day buffer.
-      const suggestedReorder = dailyVelocity > 0 ? Math.max(0, Math.ceil(dailyVelocity * 37 - available)) : null;
+      const unitsSold7d = units7dByVariant.get(variant.id) ?? 0;
+      const dailyVelocity30d = unitsSold / 30;
+      const dailyVelocity7d = unitsSold7d / 7;
+      // Weighted statistical forecast: 60% recent pace and 40% monthly pace.
+      const forecastDailyDemand = dailyVelocity7d * 0.6 + dailyVelocity30d * 0.4;
+      const daysRemaining = forecastDailyDemand > 0 ? available / forecastDailyDemand : null;
+      const demandTrend = dailyVelocity30d > 0 ? (dailyVelocity7d / dailyVelocity30d - 1) * 100 : null;
+      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * 37 - available)) : null;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
@@ -121,7 +126,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         sku: variant.sku ?? "",
         available,
         unitsSold,
-        dailyVelocity,
+        unitsSold7d,
+        dailyVelocity30d,
+        dailyVelocity7d,
+        forecastDailyDemand,
+        demandTrend,
         daysRemaining,
         suggestedReorder,
         unitCost: cost != null && Number.isFinite(cost) ? cost : null,
@@ -173,7 +182,9 @@ export default function InventoryIntelligence() {
               <s-table-header listSlot="primary">Product / variant</s-table-header>
               <s-table-header>SKU</s-table-header>
               <s-table-header>Available</s-table-header>
-              <s-table-header>Sold · 7 days</s-table-header>\n              <s-table-header>Sold · 30 days</s-table-header>\n              <s-table-header>Demand trend</s-table-header>
+              <s-table-header>Sold · 7 days</s-table-header>\n              <s-table-header>Sold · 7 days</s-table-header>
+              <s-table-header>Sold · 30 days</s-table-header>
+              <s-table-header>Demand trend</s-table-header>\n              <s-table-header>Demand trend</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
               <s-table-header>Suggested reorder</s-table-header>
               <s-table-header>Unit cost</s-table-header>
@@ -185,7 +196,9 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.product}{row.variant ? ` · ${row.variant}` : ""}</s-table-cell>
                   <s-table-cell>{row.sku || "—"}</s-table-cell>
                   <s-table-cell>{row.available.toLocaleString()}</s-table-cell>
-                  <s-table-cell>{row.unitsSold7d.toLocaleString()}</s-table-cell>\n                  <s-table-cell>{row.unitsSold.toLocaleString()}</s-table-cell>\n                  <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
+                  <s-table-cell>{row.unitsSold7d.toLocaleString()}</s-table-cell>\n                  <s-table-cell>{row.unitsSold7d.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.unitsSold.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>\n                  <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
                   <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitCost == null ? "Missing" : money(row.unitCost, data.currency)}</s-table-cell>
