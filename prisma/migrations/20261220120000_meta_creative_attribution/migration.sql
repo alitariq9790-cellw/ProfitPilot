@@ -1,15 +1,15 @@
 ALTER TABLE "MetaAdInsightDaily"
-  ADD COLUMN "frequency" DOUBLE PRECISION,
-  ADD COLUMN "qualityRanking" TEXT,
-  ADD COLUMN "engagementRateRanking" TEXT,
-  ADD COLUMN "conversionRateRanking" TEXT,
-  ADD COLUMN "creativeThumbnailUrl" TEXT,
-  ADD COLUMN "creativeImageUrl" TEXT,
-  ADD COLUMN "creativeVideoId" TEXT,
-  ADD COLUMN "creativeTitle" TEXT,
-  ADD COLUMN "creativeBody" TEXT;
+  ADD COLUMN IF NOT EXISTS "frequency" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "qualityRanking" TEXT,
+  ADD COLUMN IF NOT EXISTS "engagementRateRanking" TEXT,
+  ADD COLUMN IF NOT EXISTS "conversionRateRanking" TEXT,
+  ADD COLUMN IF NOT EXISTS "creativeThumbnailUrl" TEXT,
+  ADD COLUMN IF NOT EXISTS "creativeImageUrl" TEXT,
+  ADD COLUMN IF NOT EXISTS "creativeVideoId" TEXT,
+  ADD COLUMN IF NOT EXISTS "creativeTitle" TEXT,
+  ADD COLUMN IF NOT EXISTS "creativeBody" TEXT;
 
-CREATE TABLE "MetaAdAttributionDaily" (
+CREATE TABLE IF NOT EXISTS "MetaAdAttributionDaily" (
   "id" TEXT NOT NULL,
   "shop" TEXT NOT NULL,
   "externalAccountId" TEXT NOT NULL,
@@ -24,9 +24,9 @@ CREATE TABLE "MetaAdAttributionDaily" (
   "syncedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "MetaAdAttributionDaily_pkey" PRIMARY KEY ("id")
 );
-CREATE UNIQUE INDEX "MetaAdAttributionDaily_shop_externalAccountId_adId_spendDate_attributionWindow_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "MetaAdAttributionDaily_shop_externalAccountId_adId_spendDate_attributionWindow_key"
   ON "MetaAdAttributionDaily"("shop","externalAccountId","adId","spendDate","attributionWindow");
-CREATE INDEX "MetaAdAttributionDaily_shop_spendDate_attributionWindow_idx"
+CREATE INDEX IF NOT EXISTS "MetaAdAttributionDaily_shop_spendDate_attributionWindow_idx"
   ON "MetaAdAttributionDaily"("shop","spendDate","attributionWindow");
 CREATE INDEX "MetaAdAttributionDaily_shop_campaignId_spendDate_idx"
   ON "MetaAdAttributionDaily"("shop","campaignId","spendDate");
