@@ -17,8 +17,8 @@ const features = [
   },
   {
     title: "Inventory and restocking intelligence",
-    status: "Forecast and reorder estimates available",
-    detail: "Review tracked stock, a weighted 7-day / 30-day demand forecast, estimated days remaining, reorder quantity and known inventory cost value. Forecast is statistical and does not yet model seasonality or open purchase orders.",
+    status: "Seasonality-aware predictive model added",
+    detail: "Forecast uses up to 365 days of Shopify sales, damped trend, product weekday seasonality and store-level monthly seasonality, with a 7/30-day forecast range. Supplier lead times and open PO quantities are not yet deducted.",
     href: "/app/inventory",
     action: "Open inventory intelligence",
   },
@@ -37,10 +37,10 @@ const features = [
     action: "Open analytics workbench",
   },
   {
-    title: "Marketing and Shopify integrations",
+    title: "Marketing, carrier and financial integrations",
     status: "Shopify connected · ad connections optional",
-    detail: "Shopify remains the commerce platform. Connect supported advertising accounts such as Meta, Google and TikTok Ads to import campaign spend. Provider credentials and permissions are required.",
-    href: "/app/ads",
+    detail: "Connect advertising accounts, Shippo or EasyPost tracking, Stripe payout reporting and Plaid bank transactions. Provider API keys, account eligibility and permissions are required.",
+    href: "/app/integrations",
     action: "Manage integrations",
   },
   {
@@ -85,6 +85,7 @@ export default function GrowthIntelligence() {
         <s-link href="/app/reports">Open Profit &amp; Loss reports</s-link>
         <s-link href="/app/marketing">Open Marketing Analytics</s-link>
         <s-link href="/app/operations">Open supplier and payout operations</s-link>
+        <s-link href="/app/integrations">Open carrier and financial integrations</s-link>
         <s-link href="/app/shipping">Open shipping cost management</s-link>
       </s-section>
     </s-page>
