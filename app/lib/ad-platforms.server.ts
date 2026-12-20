@@ -26,8 +26,31 @@ export async function syncProvider(connection:any) {
     const value=(x.action_values||[]).find((v:any)=>["purchase","omni_purchase","offsite_conversion.fb_pixel_purchase","onsite_web_purchase"].includes(v.action_type));
     const roas=(x.purchase_roas||[]).find((v:any)=>["purchase","omni_purchase","offsite_conversion.fb_pixel_purchase","onsite_web_purchase"].includes(v.action_type));
     const spend=Number(x.spend||0);const purchaseValue=Number(value?.value||0);const reportedRoas=Number(roas?.value);
+    const insightDate = new Date(String(x.date_start) + "T12:00:00.000Z");
+    const purchaseTypes = ["purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase", "onsite_web_purchase"];
+    for (const window of ["1d_click", "7d_click", "1d_view", "7d_view"]) {
+      const windowAction = (x.actions || []).find((v) => purchaseTypes.includes(v.action_type));
+      const windowValue = (x.action_values || []).find((v) => purchaseTypes.includes(v.action_type));
+      const windowPurchases = Number(windowAction?.[window] ?? (window === "1d_click" ? windowAction?.value : 0) ?? 0);
+      const windowRevenue = Number(windowValue?.[window] ?? (window === "1d_click" ? windowValue?.value : 0) ?? 0);
+      await prisma.metaAdAttributionDaily.upsert({
+        where: { shop_externalAccountId_adId_spendDate_attributionWindow: { shop: connection.shop, externalAccountId: String(x.account_id || account), adId: String(x.ad_id), spendDate: insightDate, attributionWindow: window } },
+        create: { shop: connection.shop, externalAccountId: String(x.account_id || account), adId: String(x.ad_id), campaignId: x.campaign_id ? String(x.campaign_id) : null, adSetId: x.adset_id ? String(x.adset_id) : null, spendDate: insightDate, attributionWindow: window, purchases: windowPurchases, purchaseValue: windowRevenue, currency: x.account_currency || "USD" },
+        update: { campaignId: x.campaign_id ? String(x.campaign_id) : null, adSetId: x.adset_id ? String(x.adset_id) : null, purchases: windowPurchases, purchaseValue: windowRevenue, currency: x.account_currency || "USD", syncedAt: new Date() }
+      });
+    }
     await prisma.metaAdInsightDaily.upsert({where:{shop_externalAccountId_adId_spendDate:{shop:connection.shop,externalAccountId:String(x.account_id||account),adId:String(x.ad_id),spendDate:new Date(`${x.date_start}T12:00:00.000Z`)}},create:{shop:connection.shop,externalAccountId:String(x.account_id||account),adId:String(x.ad_id),adName:String(x.ad_name||x.ad_id),adSetId:x.adset_id?String(x.adset_id):null,adSetName:x.adset_name||null,campaignId:x.campaign_id?String(x.campaign_id):null,campaignName:x.campaign_name||null,spendDate:new Date(`${x.date_start}T12:00:00.000Z`),spend,impressions:Number(x.impressions||0),clicks:Number(x.clicks||0),linkClicks:Number(x.inline_link_clicks||0),ctr:x.ctr==null?null:Number(x.ctr),cpc:x.cpc==null?null:Number(x.cpc),cpm:x.cpm==null?null:Number(x.cpm),purchases:Number(action?.value||0),purchaseValue,currency:x.account_currency||"USD",frequency:x.frequency==null?null:Number(x.frequency),qualityRanking:x.quality_ranking||null,engagementRateRanking:x.engagement_rate_ranking||null,conversionRateRanking:x.conversion_rate_ranking||null,purchaseRoas:Number.isFinite(reportedRoas)?reportedRoas:(spend>0&&purchaseValue>0?purchaseValue/spend:null)},update:{adName:String(x.ad_name||x.ad_id),adSetId:x.adset_id?String(x.adset_id):null,adSetName:x.adset_name||null,campaignId:x.campaign_id?String(x.campaign_id):null,campaignName:x.campaign_name||null,spend,impressions:Number(x.impressions||0),clicks:Number(x.clicks||0),linkClicks:Number(x.inline_link_clicks||0),ctr:x.ctr==null?null:Number(x.ctr),cpc:x.cpc==null?null:Number(x.cpc),cpm:x.cpm==null?null:Number(x.cpm),purchases:Number(action?.value||0),purchaseValue,frequency:x.frequency==null?null:Number(x.frequency),qualityRanking:x.quality_ranking||null,engagementRateRanking:x.engagement_rate_ranking||null,conversionRateRanking:x.conversion_rate_ranking||null,purchaseRoas:Number.isFinite(reportedRoas)?reportedRoas:(spend>0&&purchaseValue>0?purchaseValue/spend:null),syncedAt:new Date()}});
   }adNext=aj.paging?.next||"";}
+  const missingCreative = await prisma.metaAdInsightDaily.findMany({ where: { shop: connection.shop, externalAccountId: String(account), creativeThumbnailUrl: null }, select: { adId: true }, distinct: ["adId"], take: 40 });
+  for (const item of missingCreative) {
+    try {
+      const creativeUrl = "https://graph.facebook.com/" + version + "/" + item.adId + "?" + new URLSearchParams({ fields: "id,creative{thumbnail_url,image_url,video_id,body,title}", access_token: token });
+      const creativeResponse = await fetch(creativeUrl); const creativeBody = await creativeResponse.json();
+      if (!creativeResponse.ok || creativeBody.error) continue;
+      const creative = creativeBody.creative || {};
+      await prisma.metaAdInsightDaily.updateMany({ where: { shop: connection.shop, externalAccountId: String(account), adId: item.adId }, data: { creativeThumbnailUrl: creative.thumbnail_url || null, creativeImageUrl: creative.image_url || null, creativeVideoId: creative.video_id ? String(creative.video_id) : null, creativeTitle: creative.title || null, creativeBody: creative.body || null } });
+    } catch { /* Optional creative previews must not block core reporting. */ }
+  }
  } else if(connection.provider==="google") {
   const cfg=providerConfig("google"); const refresh=connection.refreshTokenEncrypted?decryptToken(connection.refreshTokenEncrypted):null; if(!refresh) throw new Error("Google refresh token missing; reconnect the account.");
   const tr=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:cfg.clientId,client_secret:cfg.clientSecret,refresh_token:refresh,grant_type:"refresh_token"})}); const tj:any=await tr.json(); if(!tr.ok) throw new Error(tj.error_description||"Google token refresh failed");
