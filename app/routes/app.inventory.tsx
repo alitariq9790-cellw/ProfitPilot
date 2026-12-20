@@ -76,7 +76,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!variantAfter && variantHasNext) throw new Error("Shopify inventory pagination stopped unexpectedly.");
   }
 
-  const unitsByVariant = new Map<string, number>();\n  const units7dByVariant = new Map<string, number>();\n  const sevenDaysAgo = Date.now() - 7 * 86400000;
+  const unitsByVariant = new Map<string, number>();
+  const units7dByVariant = new Map<string, number>();\n  const sevenDaysAgo = Date.now() - 7 * 86400000;
   let orderAfter: string | null = null;
   let orderHasNext = true;
   let scannedOrders = 0;
@@ -92,7 +93,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         const variantId = line.variant?.id;
         if (!variantId) continue;
         const units = Math.max(0, Number(line.currentQuantity ?? line.quantity ?? 0));
-        unitsByVariant.set(variantId, (unitsByVariant.get(variantId) ?? 0) + units);\n        if (new Date(order.createdAt).getTime() >= sevenDaysAgo) units7dByVariant.set(variantId, (units7dByVariant.get(variantId) ?? 0) + units);
+        unitsByVariant.set(variantId, (unitsByVariant.get(variantId) ?? 0) + units);
+        if (new Date(order.createdAt).getTime() >= sevenDaysAgo) units7dByVariant.set(variantId, (units7dByVariant.get(variantId) ?? 0) + units);
       }
     }
     orderHasNext = Boolean(connection?.pageInfo?.hasNextPage) && scannedOrders < 5000;
