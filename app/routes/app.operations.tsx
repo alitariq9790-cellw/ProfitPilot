@@ -4,6 +4,19 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = []; let cell = ""; let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' && quoted && text[i + 1] === '"') { cell += '"'; i++; }
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === "," && !quoted) { row.push(cell.trim()); cell = ""; }
+    else if ((ch === "\n" || ch === "\r") && !quoted) { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell.trim()); cell = ""; if (row.some(Boolean)) rows.push(row); row = []; }
+    else cell += ch;
+  }
+  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
 const clean = (value: FormDataEntryValue | null, max = 180) => String(value ?? "").trim().slice(0, max);
 const money = (value: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 const dateOrNull = (value: string) => value ? new Date(value + "T12:00:00") : null;
@@ -92,6 +105,43 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       });
       return { ok: true, message: status === "matched" ? "Payout recorded as matched." : `Payout recorded for review (${status}).` };
     }
+    if (intent === "settlement-import") {
+      const file: any = form.get("file");
+      if (!file || typeof file.text !== "function" || !String(file.name ?? "").toLowerCase().endsWith(".csv")) throw new Error("Choose a payout CSV file.");
+      const parsed = parseCsv(await file.text());
+      if (parsed.length < 2) throw new Error("The payout CSV has no data rows.");
+      const headers = parsed[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
+      const index = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+      const channelIndex = index("channel","provider","source","paymentprovider");
+      const refIndex = index("payoutid","payoutreference","reference","externalref","transactionid");
+      const expectedIndex = index("expectedamount","expected","grossamount","payoutamount");
+      const receivedIndex = index("receivedamount","received","netamount","bankamount","amount");
+      const dateIndex = index("date","settlementdate","payoutdate");
+      const currencyIndex = index("currency","currencycode");
+      if (refIndex < 0 || receivedIndex < 0) throw new Error("CSV needs a payout reference and received/amount column. Expected amount is optional.");
+      const rows = parsed.slice(1, 501);
+      let imported = 0;
+      for (const cells of rows) {
+        const channel = channelIndex >= 0 ? String(cells[channelIndex] ?? "").trim().slice(0,60) : "Imported payout";
+        const externalRef = String(cells[refIndex] ?? "").trim().slice(0,120);
+        const receivedAmount = Number(String(cells[receivedIndex] ?? "").replace(/[$, ]/g,""));
+        const expectedRaw = expectedIndex >= 0 ? String(cells[expectedIndex] ?? "").trim() : "";
+        const expectedAmount = expectedRaw ? Number(expectedRaw.replace(/[$, ]/g,"")) : receivedAmount;
+        const currency = currencyIndex >= 0 ? String(cells[currencyIndex] ?? "").trim().toUpperCase().slice(0,3) : "USD";
+        const dateText = dateIndex >= 0 ? String(cells[dateIndex] ?? "").trim() : "";
+        const settlementDate = dateText ? new Date(dateText) : new Date();
+        if (!externalRef || !Number.isFinite(receivedAmount) || receivedAmount < 0 || !Number.isFinite(expectedAmount) || expectedAmount < 0 || Number.isNaN(settlementDate.getTime())) continue;
+        const status = Math.abs(receivedAmount - expectedAmount) < 0.01 ? "matched" : receivedAmount < expectedAmount ? "short" : "over";
+        await prisma.settlementRecord.upsert({
+          where: { shop_channel_externalRef: { shop, channel, externalRef } },
+          create: { shop, channel, externalRef, currency: currency || "USD", expectedAmount, receivedAmount, settlementDate, status, notes: "Imported from payout CSV" },
+          update: { currency: currency || "USD", expectedAmount, receivedAmount, settlementDate, status, notes: "Updated from payout CSV" },
+        });
+        imported++;
+      }
+      if (!imported) throw new Error("No valid payout rows found. Check your reference, amount and date columns.");
+      return { ok: true, message: `Imported or updated ${imported} payout records. ${rows.length > 500 ? "Only the first 500 data rows were processed." : ""}` };
+    }
     if (intent === "settlement-status") {
       const id = clean(form.get("id"), 80);
       const status = clean(form.get("status"), 30);
@@ -136,6 +186,7 @@ export default function Operations() {
     <s-section heading="Purchase orders">
       {d.purchaseOrders.length === 0 ? <s-paragraph>No purchase orders yet.</s-paragraph> : <s-table><s-table-header-row><s-table-header>Reference / supplier</s-table-header><s-table-header>Status</s-table-header><s-table-header>Total landed cost</s-table-header><s-table-header>Expected</s-table-header><s-table-header>Update status</s-table-header></s-table-header-row><s-table-body>{d.purchaseOrders.map((po) => <s-table-row key={po.id}><s-table-cell>{po.reference} · {po.supplier.name}</s-table-cell><s-table-cell>{po.status}</s-table-cell><s-table-cell>{money(po.subtotal+po.freight+po.duties+po.otherCosts,po.currency)}</s-table-cell><s-table-cell>{po.expectedAt ? new Date(po.expectedAt).toLocaleDateString() : "—"}</s-table-cell><s-table-cell><Form method="post"><input type="hidden" name="intent" value="po-status"/><input type="hidden" name="id" value={po.id}/><s-select label="Status" name="status" value={po.status}><s-option value="draft">Draft</s-option><s-option value="ordered">Ordered</s-option><s-option value="partially_received">Partially received</s-option><s-option value="received">Received</s-option><s-option value="cancelled">Cancelled</s-option></s-select><s-button submit>Update</s-button></Form></s-table-cell></s-table-row>)}</s-table-body></s-table>}
     </s-section>
+    <s-section heading="Import payout CSV"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="settlement-import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit>Import payout CSV</s-button></s-stack></Form><s-paragraph>Required columns: payout reference and received amount. Optional: expected amount, channel/provider, currency and settlement date. Imports are capped at 500 rows per file. Missing expected amounts are set equal to received and marked matched, so use a provider export with expected amounts for meaningful variance checks.</s-paragraph></s-section>
     <s-section heading="Record Shopify / payment-provider payout">
       <Form method="post"><input type="hidden" name="intent" value="settlement"/><s-stack direction="block" gap="base">
         <s-text-field label="Channel (e.g. Shopify Payments, PayPal)" name="channel" required/><s-text-field label="Payout reference" name="externalRef" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
