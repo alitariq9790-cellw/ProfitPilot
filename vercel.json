@@ -1,9 +1,8 @@
 {
-  "schedules": {
-    "meta-ad-sync": {
+  "crons": [
+    {
       "path": "/internal/ads-sync-worker",
-      "schedule": "*/30 * * * *",
-      "requestMethod": "POST"
+      "schedule": "*/30 * * * *"
     }
-  }
+  ]
 }
