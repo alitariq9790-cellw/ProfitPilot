@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS "PurchaseOrderReceipt" (
   "quantity" INTEGER NOT NULL,
   "locationId" TEXT NOT NULL,
   "inventoryAdjustmentId" TEXT,
+  "idempotencyKey" TEXT NOT NULL,
   "receivedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "PurchaseOrderReceipt_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "PurchaseOrderReceipt_purchaseOrderId_fkey" FOREIGN KEY ("purchaseOrderId") REFERENCES "PurchaseOrder"("id") ON DELETE CASCADE ON UPDATE CASCADE,
@@ -105,3 +106,5 @@ CREATE TABLE IF NOT EXISTS "AiOperatorPermission" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "AiOperatorPermission_shop_actionType_key" ON "AiOperatorPermission"("shop","actionType");
 CREATE INDEX IF NOT EXISTS "AiOperatorPermission_shop_enabled_idx" ON "AiOperatorPermission"("shop","enabled");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "PurchaseOrderReceipt_idempotencyKey_key" ON "PurchaseOrderReceipt"("idempotencyKey");
