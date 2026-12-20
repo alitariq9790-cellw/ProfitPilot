@@ -36,6 +36,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
   const encryptedToken = encryptToken(accessToken);
   const version = process.env.META_GRAPH_VERSION || "v27.0";
+  let grantedScopes = String(tokenData.scope || "ads_read").split(/[ ,]+/).filter(Boolean);
+  try {
+    const permissionsResponse = await fetch(`https://graph.facebook.com/${version}/me/permissions?${new URLSearchParams({ access_token: accessToken })}`);
+    const permissionsBody: any = await permissionsResponse.json();
+    if (permissionsResponse.ok && Array.isArray(permissionsBody.data)) {
+      grantedScopes = permissionsBody.data.filter((permission: any) => permission.status === "granted").map((permission: any) => String(permission.permission));
+    }
+  } catch { /* Keep only the scopes explicitly returned by OAuth if permission lookup is unavailable. */ }
   let next: string | null = `https://graph.facebook.com/${version}/me/adaccounts?${new URLSearchParams({
     fields: "id,name,currency,account_status", limit: "100", access_token: accessToken
   })}`;
@@ -58,7 +66,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         shop: oauth.shop, provider: "meta", externalAccountId: accountId,
         accountName: String(account.name || accountId),
         accessTokenEncrypted: encryptedToken, tokenExpiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
-        scopes: tokenData.scope || "ads_read", status: "connected"
+        scopes: grantedScopes.join(","), status: "connected"
       },
       update: {
         accountName: String(account.name || accountId), accessTokenEncrypted: encryptedToken,
