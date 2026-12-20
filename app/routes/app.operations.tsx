@@ -21,8 +21,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const openPOs = purchaseOrders.filter((po) => !["received", "cancelled"].includes(po.status));
   const outstandingPOValue = openPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
   const unmatched = settlements.filter((s) => s.status !== "matched");
-  const payoutVariance = settlements.reduce((sum, s) => sum + (s.receivedAmount - s.expectedAmount), 0);
-  return { suppliers, supplierCount, purchaseOrders, settlements, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, currency };
+  const sameCurrencySettlements = settlements.filter((s) => s.currency === currency);
+  const payoutExpected = sameCurrencySettlements.reduce((sum, s) => sum + s.expectedAmount, 0);
+  const payoutReceived = sameCurrencySettlements.reduce((sum, s) => sum + s.receivedAmount, 0);
+  const payoutVariance = payoutReceived - payoutExpected;
+  const next30 = new Date(Date.now() + 30 * 86400000);
+  const upcomingPOs = openPOs.filter((po) => po.expectedAt && po.expectedAt >= new Date() && po.expectedAt <= next30 && po.currency === currency);
+  const upcomingCommitments = upcomingPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
+  return { suppliers, supplierCount, purchaseOrders, settlements, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, payoutExpected, payoutReceived, upcomingPOs: upcomingPOs.length, upcomingCommitments, currency };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -112,6 +118,7 @@ export default function Operations() {
       <s-grid-item><s-section heading="Payouts needing review"><s-heading>{d.unmatched.length}</s-heading></s-section></s-grid-item>
       <s-grid-item><s-section heading="Net payout variance"><s-heading>{money(d.payoutVariance,d.currency)}</s-heading><s-text>Received minus expected; mixed currencies are not converted</s-text></s-section></s-grid-item>
     </s-grid>
+    <s-section heading="Cash-flow overview · store currency only"><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Expected payouts recorded"><s-heading>{money(d.payoutExpected,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payouts received"><s-heading>{money(d.payoutReceived,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payout variance"><s-heading>{money(d.payoutVariance,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="PO commitments due in 30 days"><s-heading>{money(d.upcomingCommitments,d.currency)}</s-heading><s-text>{d.upcomingPOs} purchase orders with expected delivery dates</s-text></s-section></s-grid-item></s-grid><s-paragraph>This is a partial cash planning view from manually recorded payouts and purchase orders. It is not a bank balance or a complete cash-flow forecast. Only records in the Shopify store currency are included in payout totals.</s-paragraph></s-section>
     <s-section heading="Add or update supplier">
       <Form method="post"><input type="hidden" name="intent" value="supplier"/><s-stack direction="block" gap="base">
         <s-text-field label="Supplier name" name="name" required/><s-text-field label="Email (optional)" name="email" type="email"/><s-text-field label="Supplier currency" name="currency" value={d.currency} maxlength="3"/><s-text-field label="Notes" name="notes"/><s-button submit variant="primary">Save supplier</s-button>
