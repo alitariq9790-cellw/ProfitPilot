@@ -43,6 +43,48 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     c.orderCountLifetime = Math.max(c.orderCountLifetime, Number(order.customer.numberOfOrders ?? 0)); if (new Date(order.createdAt) > c.lastOrderAt) c.lastOrderAt = new Date(order.createdAt); buyers.set(id, c);
   }
   const customers = [...buyers.values()];
+  // Cohorts are based on each customer's first order observed inside the selected
+  // reporting window. Older orders outside that window are intentionally not inferred.
+  const cohortCustomers = new Map<string, { ids: Set<string>; activeByMonth: Map<number, Set<string>>; revenueByMonth: Map<number, number> }>();
+  const customerFirstMonth = new Map<string, number>();
+  const monthIndex = (date: Date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
+  for (const order of orders) {
+    if (!order.customer?.id) continue;
+    const id = String(order.customer.id);
+    const month = monthIndex(new Date(order.createdAt));
+    customerFirstMonth.set(id, Math.min(customerFirstMonth.get(id) ?? month, month));
+  }
+  for (const order of orders) {
+    if (!order.customer?.id) continue;
+    const id = String(order.customer.id);
+    const month = monthIndex(new Date(order.createdAt));
+    const firstMonth = customerFirstMonth.get(id);
+    if (firstMonth === undefined) continue;
+    const key = String(firstMonth);
+    const cohort = cohortCustomers.get(key) ?? { ids: new Set<string>(), activeByMonth: new Map<number, Set<string>>(), revenueByMonth: new Map<number, number>() };
+    cohort.ids.add(id);
+    const offset = month - firstMonth;
+    const active = cohort.activeByMonth.get(offset) ?? new Set<string>();
+    active.add(id);
+    cohort.activeByMonth.set(offset, active);
+    const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+    cohort.revenueByMonth.set(offset, (cohort.revenueByMonth.get(offset) ?? 0) + (Number.isFinite(amount) ? amount : 0));
+    cohortCustomers.set(key, cohort);
+  }
+  const cohorts = [...cohortCustomers.entries()]
+    .map(([month, cohort]) => {
+      const index = Number(month);
+      const cohortDate = new Date(Date.UTC(Math.floor(index / 12), index % 12, 1));
+      const size = cohort.ids.size;
+      const observedMonths = Math.max(0, monthIndex(new Date()) - index);
+      const retention = [1, 2, 3].map((offset) => {
+        const active = cohort.activeByMonth.get(offset)?.size ?? 0;
+        return { offset, active, rate: size ? active / size * 100 : 0, observed: observedMonths >= offset };
+      });
+      return { month: cohortDate.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }), size, revenue: cohort.revenueByMonth.get(0) ?? 0, retention };
+    })
+    .sort((a, b) => new Date(b.month).getTime() - new Date(a.month).getTime())
+    .slice(0, 12);
   const firstTime = customers.filter(c => c.orderCountLifetime <= 1).length;
   const repeat = customers.length - firstTime;
   const lifetimeValues = customers.map(c => c.lifetimeSpend).filter(v => Number.isFinite(v)).sort((a,b)=>a-b);
@@ -57,7 +99,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     else { segments.lapsed++; lapsedValue += c.lifetimeSpend; }
     if (c.lifetimeSpend >= vipThreshold && c.orderCountLifetime >= 2) segments.vip++;
   }
-  return { days, currency, orderCount: orders.length, buyerCount: customers.length, firstTime, repeat, repeatRate: customers.length ? repeat / customers.length * 100 : 0, averageOrderValue: orders.length ? revenue / orders.length : 0, averageLifetimeValue, guestOrders, revenue, capped, segments, atRiskValue, lapsedValue, vipThreshold };
+  return { days, currency, cohorts, orderCount: orders.length, buyerCount: customers.length, firstTime, repeat, repeatRate: customers.length ? repeat / customers.length * 100 : 0, averageOrderValue: orders.length ? revenue / orders.length : 0, averageLifetimeValue, guestOrders, revenue, capped, segments, atRiskValue, lapsedValue, vipThreshold };
 };
 function money(value: number, currency: string) { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
 export default function CustomerIntelligence() {
@@ -72,8 +114,18 @@ export default function CustomerIntelligence() {
       <s-grid-item><s-section heading="Average lifetime spend"><s-heading>{money(d.averageLifetimeValue,d.currency)}</s-heading><s-text>Among identified customers in this period</s-text></s-section></s-grid-item>
     </s-grid>
     <s-section heading="Retention segments"><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Recently active"><s-heading>{d.segments.active}</s-heading><s-text>Last order within 30 days</s-text></s-section></s-grid-item><s-grid-item><s-section heading="At risk"><s-heading>{d.segments.atRisk}</s-heading><s-text>31–60 days since latest observed order · lifetime spend {money(d.atRiskValue,d.currency)}</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Lapsed"><s-heading>{d.segments.lapsed}</s-heading><s-text>Over 60 days · lifetime spend {money(d.lapsedValue,d.currency)}</s-text></s-section></s-grid-item><s-grid-item><s-section heading="VIP repeat customers"><s-heading>{d.segments.vip}</s-heading><s-text>Repeat buyers at/above 75th percentile lifetime spend ({money(d.vipThreshold,d.currency)})</s-text></s-section></s-grid-item></s-grid><s-paragraph>Use these segments to plan win-back and loyalty campaigns. No messages are sent automatically; segments are limited to customers seen in the selected reporting period.</s-paragraph></s-section>
+    <s-section heading="Monthly customer cohorts">
+      <s-paragraph>Customers are grouped by their first order observed in this selected reporting window. M1–M3 show the share who placed another order in each subsequent calendar month. Recent cohorts may not have a complete observation period.</s-paragraph>
+      {d.cohorts.length ? <s-table>
+        <s-table-header-row><s-table-header>First observed order</s-table-header><s-table-header>Customers</s-table-header><s-table-header>Revenue in cohort month</s-table-header><s-table-header>M1 retained</s-table-header><s-table-header>M2 retained</s-table-header><s-table-header>M3 retained</s-table-header></s-table-header-row>
+        <s-table-body>{d.cohorts.map((cohort) => <s-table-row key={cohort.month}>
+          <s-table-cell>{cohort.month}</s-table-cell><s-table-cell>{cohort.size.toLocaleString()}</s-table-cell><s-table-cell>{money(cohort.revenue,d.currency)}</s-table-cell>
+          {cohort.retention.map((period) => <s-table-cell key={period.offset}>{period.observed ? `${period.rate.toFixed(1)}% (${period.active})` : "Not mature"}</s-table-cell>)}
+        </s-table-row>)}</s-table-body>
+      </s-table> : <s-paragraph>Not enough identified customer orders to build monthly cohorts.</s-paragraph>}
+    </s-section>
     <s-section heading="Customer revenue"><s-heading>{money(d.revenue,d.currency)}</s-heading><s-text>{d.orderCount} orders · {d.guestOrders} guest orders without a customer profile</s-text></s-section>
-    <s-section slot="aside" heading="Metric definitions"><s-paragraph>Repeat customer rate uses Shopify's lifetime numberOfOrders, not just repeat orders in the selected window. Average lifetime spend uses Shopify's customer amountSpent. This report does not yet calculate cohort retention curves or customer-level contribution margin.</s-paragraph></s-section>
+    <s-section slot="aside" heading="Metric definitions"><s-paragraph>Repeat customer rate uses Shopify's lifetime numberOfOrders, not just repeat orders in the selected window. Average lifetime spend uses Shopify's customer amountSpent. Cohort retention uses the first order observed inside the selected reporting window, not necessarily the customer's true first-ever order. Customer-level contribution margin is not calculated.</s-paragraph></s-section>
   </s-page>;
 }
 export const headers: HeadersFunction = (args) => boundary.headers(args);
