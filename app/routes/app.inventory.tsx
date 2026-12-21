@@ -231,6 +231,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         forecastUpper,
         forecastDailyDemand,
         leadTimeDays,
+        hasLeadTimeHistory: leadTimeByVariant.has(variant.id),
         reorderTargetDays,
         dailyVelocity30d: baseline,
         dailyVelocity7d: unitsSold7d / 7,
@@ -374,7 +375,7 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.forecastLower.toFixed(1)}–{row.forecastUpper.toFixed(1)}</s-table-cell>
                   <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
-                  <s-table-cell>{leadTimeByVariant.has(row.id) ? `${row.leadTimeDays} days` : "30d default"}</s-table-cell>
+                  <s-table-cell>{row.hasLeadTimeHistory ? `${row.leadTimeDays} days` : "30d default"}</s-table-cell>
                   <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitCost == null ? "Missing" : money(row.unitCost, data.currency)}</s-table-cell>
                   <s-table-cell>{row.status}</s-table-cell>
