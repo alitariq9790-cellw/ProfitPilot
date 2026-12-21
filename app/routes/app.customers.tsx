@@ -129,7 +129,10 @@ export default function CustomerIntelligence() {
         <s-table-header-row><s-table-header>First observed order</s-table-header><s-table-header>Customers</s-table-header><s-table-header>Revenue in cohort month</s-table-header><s-table-header>M1 customer retention</s-table-header><s-table-header>M1 revenue retention</s-table-header><s-table-header>M2 customer retention</s-table-header><s-table-header>M2 revenue retention</s-table-header><s-table-header>M3 customer retention</s-table-header><s-table-header>M3 revenue retention</s-table-header></s-table-header-row>
         <s-table-body>{d.cohorts.map((cohort) => <s-table-row key={cohort.month}>
           <s-table-cell>{cohort.month}</s-table-cell><s-table-cell>{cohort.size.toLocaleString()}</s-table-cell><s-table-cell>{money(cohort.revenue,d.currency)}</s-table-cell>
-          {cohort.retention.map((period) => <s-fragment key={period.offset}><s-table-cell>{period.observed ? `${period.rate.toFixed(1)}% (${period.active})` : "Not mature"}</s-table-cell><s-table-cell>{period.observed ? `${period.revenueRate.toFixed(1)}% · ${money(period.periodRevenue,d.currency)}` : "Not mature"}</s-table-cell></s-fragment>)}
+          {cohort.retention.flatMap((period) => [
+            <s-table-cell key={`customers-${period.offset}`}>{period.observed ? `${period.rate.toFixed(1)}% (${period.active})` : "Not mature"}</s-table-cell>,
+            <s-table-cell key={`revenue-${period.offset}`}>{period.observed ? `${period.revenueRate.toFixed(1)}% · ${money(period.periodRevenue,d.currency)}` : "Not mature"}</s-table-cell>,
+          ])}
         </s-table-row>)}</s-table-body>
       </s-table> : <s-paragraph>Not enough identified customer orders to build monthly cohorts.</s-paragraph>}
     </s-section>
