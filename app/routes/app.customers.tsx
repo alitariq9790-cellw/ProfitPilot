@@ -24,16 +24,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const days = ["30", "90", "365"].includes(raw ?? "") ? Number(raw) : 90;
   const since = new Date(); since.setDate(since.getDate() - days);
   const query = `created_at:>=${since.toISOString()}`;
-  const orders: any[] = []; let after: string | null = null; let hasNext = true; let capped = false;
+  const orders: any[] = []; let after: string | null = null; let hasNext = true; let capped = false; let currency = "USD";
   while (hasNext && orders.length < 10000) {
     const data = await fetchPage(admin, after, query);
+    currency = data.shop?.currencyCode ?? currency;
     orders.push(...(data.orders.edges ?? []).map((e: any) => e.node));
     hasNext = Boolean(data.orders.pageInfo.hasNextPage); after = data.orders.pageInfo.endCursor ?? null;
     if (!after && hasNext) throw new Error("Shopify customer analytics pagination stopped unexpectedly.");
   }
   capped = orders.length >= 10000 && hasNext;
   const buyers = new Map<string, { orders: number; revenue: number; lifetimeSpend: number; orderCountLifetime: number; lastOrderAt: Date }>();
-  let guestOrders = 0; let revenue = 0; const shopResponse = await admin.graphql("#graphql query CustomerAnalyticsShopCurrency { shop { currencyCode } }"); const shopBody = await shopResponse.json(); const currency = shopBody.data?.shop?.currencyCode ?? "USD";
+  let guestOrders = 0; let revenue = 0;
   for (const order of orders) {
     const value = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
     if (!Number.isFinite(value) || !order.customer?.id) { guestOrders++; revenue += Number.isFinite(value) ? value : 0; continue; }
