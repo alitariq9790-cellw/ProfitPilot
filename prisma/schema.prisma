@@ -45,8 +45,16 @@ model Expense {
   amount      Float
   incurredAt  DateTime @default(now())
   createdAt   DateTime @default(now())
+  orderId     String?
+  orderName   String?
+  trackingCode String?
+  currencyCode String?
+  externalRef String?
 
+  @@unique([shop, externalRef])
   @@index([shop, incurredAt])
+  @@index([shop, orderId])
+  @@index([shop, trackingCode])
 }
 
 
