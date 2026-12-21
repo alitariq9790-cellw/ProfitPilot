@@ -21,8 +21,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     admin.graphql(`#graphql query AutopilotInventory { productVariants(first: 100) { edges { node { id sku title inventoryQuantity inventoryItem { id } product { title } } } } locations(first: 50) { edges { node { id name } } } }`).then((r: Response) => r.json()).catch(() => null),
     prisma.aiOperatorPermission.findMany({ where: { shop }, orderBy: { actionType: "asc" } }),
   ]);
+  // Keep identical ad IDs from separate Meta accounts/currencies isolated.
   const adMap = new Map<string, any>();
-  for (const row of ads) { const a = adMap.get(row.adId) ?? { id: row.adId, name: row.adName, spend: 0, value: 0, purchases: 0, currency: row.currency }; a.spend += row.spend; a.value += row.purchaseValue; a.purchases += row.purchases; adMap.set(row.adId, a); }
+  for (const row of ads) {
+    const key = `${row.externalAccountId}::${row.currency}::${row.adId}`;
+    const a = adMap.get(key) ?? { key, id: row.adId, externalAccountId: row.externalAccountId, name: row.adName, spend: 0, value: 0, purchases: 0, currency: row.currency };
+    a.spend += row.spend; a.value += row.purchaseValue; a.purchases += row.purchases; adMap.set(key, a);
+  }
   const adSummary = [...adMap.values()].map(a => ({ ...a, roas: a.spend > 0 ? a.value / a.spend : 0 })).sort((a,b) => a.roas - b.roas);
   const campaignMap = new Map<string, any>();
   for (const row of ads) {
@@ -37,8 +42,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const inventoryRows = inventoryResponse?.data?.productVariants?.edges?.map((e: any) => e.node) ?? [];
   const inventoryVariants = inventoryRows.map((v: any) => ({ id: v.id, sku: v.sku || "", inventoryItemId: v.inventoryItem?.id, title: (v.product?.title || v.title) + (v.sku ? " · " + v.sku : "") }));
   const locations = inventoryResponse?.data?.locations?.edges?.map((e: any) => e.node) ?? [];
-  const soldByTitle = new Map<string, number>(snapshot.products.map((p: any) => [p.title, p.units]));
-  const inventoryRisks = inventoryRows.map((p: any) => { const sold = soldByTitle.get(p.product?.title) ?? 0; const daily = sold / 30; const stock = Number(p.inventoryQuantity ?? 0); return { ...p, sold30d: sold, daysCover: daily > 0 ? stock / daily : null }; }).filter((p: any) => p.inventoryQuantity != null && (p.inventoryQuantity <= 5 || (p.daysCover != null && p.daysCover < 14)));
+  // Profit snapshot product IDs are Shopify variant GIDs; join velocity at
+  // variant level so one fast-selling variant does not distort its siblings.
+  const soldByVariant = new Map<string, number>(snapshot.products.map((p: any) => [p.id, p.units]));
+  const inventoryRisks = inventoryRows.map((p: any) => {
+    const sold = soldByVariant.get(p.id) ?? 0;
+    const daily = sold / 30;
+    const stock = Number(p.inventoryQuantity ?? 0);
+    return { ...p, sold30d: sold, daysCover: daily > 0 ? stock / daily : null };
+  }).filter((p: any) => p.inventoryQuantity != null && (p.inventoryQuantity <= 5 || (p.daysCover != null && p.daysCover < 14)));
   const recommendations = [
     ...snapshot.alerts.map((a: any) => ({ title: a.title, detail: a.detail, type: "profit_review" })),
     ...(snapshot.missingCostLines > 0 ? [{ title: "Complete missing product costs", detail: `${snapshot.missingCostLines} order lines are missing a captured unit cost. Add costs before relying on product profit.`, type: "cost_data" }] : []),
