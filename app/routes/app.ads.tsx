@@ -19,7 +19,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   ]);
   let shopifyTotalOrders = 0, shopifyTotalRevenue = 0, shopifyMetaOrders = 0, shopifyMetaRevenue = 0, shopCurrency = "USD";
   let orderAfter: string | null = null, hasMoreOrders = true;
-  while (hasMoreOrders && shopifyTotalOrders < 500) {
+  while (hasMoreOrders && shopifyTotalOrders < 10000) {
     const response = await admin.graphql(`#graphql
       query MetaShopifyReconciliation($after: String, $query: String!) {
         orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
@@ -50,7 +50,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     orderAfter = connection?.pageInfo?.endCursor || null;
     if (!orderAfter && hasMoreOrders) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
-  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopCurrency, reconciliationCapped: shopifyTotalOrders >= 500 && hasMoreOrders };
+  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -303,7 +303,7 @@ export default function AdsConnections() {
     <s-section heading="Creative previews and comparisons">
       {creativeCards.length === 0 ? <s-banner tone="info">Creative previews appear after the next Meta sync retrieves ad creative details. Meta may restrict some previews by permission or creative type.</s-banner> :
         <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
-          {creativeCards.map((row) => <s-grid-item key={row.adId}><s-box border="base" borderRadius="base" padding="base">
+          {creativeCards.map((row) => <s-grid-item key={row.creativeKey}><s-box border="base" borderRadius="base" padding="base">
             {(row.creativeThumbnailUrl || row.creativeImageUrl) && <img src={row.creativeThumbnailUrl || row.creativeImageUrl || ""} alt={row.creativeTitle || row.adName} style={{ width: "100%", maxHeight: 180, objectFit: "contain" }} />}
             <s-text emphasis="bold">{row.creativeTitle || row.adName}</s-text>
             {row.creativeBody && <s-paragraph>{row.creativeBody.slice(0, 180)}</s-paragraph>}
@@ -317,7 +317,7 @@ export default function AdsConnections() {
     </s-section>
     <s-section heading="Creative fatigue and budget recommendations">
       {fatigue.length === 0 && budgetIdeas.length === 0 ? <s-paragraph>Recommendations will appear after enough daily data is collected. Fatigue signals need at least 14 daily records per ad.</s-paragraph> : <></>}
-      {fatigue.map((item) => <s-banner key={item.id} tone="warning">{item.title}: {item.note}</s-banner>)}
+      {fatigue.map((item) => <s-banner key={item.id + item.title} tone="warning">{item.title}: {item.note}</s-banner>)}
       {budgetIdeas.map((item) => <s-banner key={item.id} tone="info">{item.name}: {item.note}</s-banner>)}
       <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button submit>Generate AI recommendations</s-button></Form>
       {result?.message && result.intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
