@@ -165,8 +165,8 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
   ]);
 
   const orders = orderResult.orders;
-  const expenses = allExpenses.filter((expense) => expense.incurredAt >= since);
-  const previousExpenses = allExpenses.filter((expense) => expense.incurredAt < since);
+  let expenses = allExpenses.filter((expense) => expense.incurredAt >= since);
+  let previousExpenses = allExpenses.filter((expense) => expense.incurredAt < since);
 
   // Persist the first observed unit cost per order line. New orders are also
   // captured by the orders/create webhook; this path backfills older orders.
@@ -219,6 +219,11 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
   } catch {
     // Keep the currency reported by the orders if the shop query is unavailable.
   }
+  // Exclude explicitly foreign-currency expenses from store-currency profit
+  // totals until a verified FX conversion is available. Legacy/manual rows
+  // without a currency continue to be treated as store currency.
+  expenses = expenses.filter((expense) => !expense.currencyCode || expense.currencyCode === currency);
+  previousExpenses = previousExpenses.filter((expense) => !expense.currencyCode || expense.currencyCode === currency);
   let revenue = 0;
   let grossProductSales = 0;
   let shopifySubtotalBenchmark = 0;
