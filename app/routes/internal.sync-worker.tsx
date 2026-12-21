@@ -1,4 +1,5 @@
-import type { ActionFunctionArgs } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { decryptIntegrationSecret } from "../lib/external-integrations.server";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import prisma from "../db.server";
 import { unauthenticated } from "../shopify.server";
@@ -17,6 +18,72 @@ function authorized(request: Request) {
     const actual = Buffer.from(token);
     return expected.length === actual.length && timingSafeEqual(actual, expected);
   });
+}
+async function refreshCarrierTracking() {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - 20 * 60 * 60_000);
+  const [integrations, records] = await Promise.all([
+    prisma.externalIntegration.findMany({ where: { provider: { in: ["shippo", "easypost"] }, status: "connected" } }),
+    prisma.carrierTracking.findMany({
+      where: { status: { notIn: ["delivered", "returned"] }, updatedAt: { lt: staleBefore } },
+      orderBy: { updatedAt: "asc" },
+      take: 50,
+    }),
+  ]);
+  const credentials = new Map(integrations.map((item) => [item.shop + ":" + item.provider, item]));
+  let refreshed = 0;
+  let failed = 0;
+  let skipped = 0;
+  for (const record of records) {
+    const integration = credentials.get(record.shop + ":" + record.provider);
+    if (!integration || (record.provider === "easypost" && !record.externalId)) {
+      skipped++;
+      continue;
+    }
+    try {
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      const url = record.provider === "shippo"
+        ? "https://api.goshippo.com/tracks/" + encodeURIComponent(record.carrier) + "/" + encodeURIComponent(record.trackingCode)
+        : "https://api.easypost.com/v2/trackers/" + encodeURIComponent(record.externalId!);
+      const headers = record.provider === "shippo"
+        ? { Authorization: "ShippoToken " + secret }
+        : { Authorization: "Basic " + btoa(secret + ":") };
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(12_000) });
+      const body: any = await response.json();
+      if (!response.ok) throw new Error(body?.detail || body?.error?.message || "Carrier API returned HTTP " + response.status);
+      const tracker = body.tracking_status ? body : body.tracker || body;
+      const status = String(tracker.tracking_status?.status || tracker.status || "unknown").toLowerCase();
+      const detail = tracker.tracking_status?.status_details || tracker.status_detail || tracker.status_details || null;
+      const etaValue = tracker.eta || tracker.est_delivery_date || tracker.tracking_status?.eta;
+      const eta = etaValue ? new Date(etaValue) : null;
+      const events = tracker.tracking_history || tracker.tracking_details || [];
+      const eventDates = events.map((event: any) => new Date(event.status_date || event.datetime || event.event_timestamp))
+        .filter((date: Date) => Number.isFinite(date.getTime()));
+      const lastEventAt = eventDates.length ? new Date(Math.max(...eventDates.map((date: Date) => date.getTime()))) : null;
+      await prisma.carrierTracking.updateMany({
+        where: { id: record.id, shop: record.shop },
+        data: {
+          status,
+          statusDetail: detail ? String(detail).slice(0, 500) : null,
+          estimatedDelivery: eta && Number.isFinite(eta.getTime()) ? eta : null,
+          lastEventAt,
+          externalId: tracker.object_id || record.externalId,
+          rawStatus: body,
+        },
+      });
+      refreshed++;
+    } catch (error) {
+      failed++;
+      const message = error instanceof Error ? error.message : "Carrier refresh failed";
+      console.error("Carrier tracking refresh failed", { trackingId: record.id, provider: record.provider, shop: record.shop, error: message });
+      // Advance updatedAt so one provider outage cannot monopolize every worker run.
+      await prisma.carrierTracking.updateMany({
+        where: { id: record.id, shop: record.shop },
+        data: { statusDetail: ("Refresh failed: " + message).slice(0, 500) },
+      });
+    }
+  }
+  return { considered: records.length, refreshed, failed, skipped };
 }
 async function runWorker(request: Request) {
   if (request.method !== "POST" && request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
@@ -58,7 +125,8 @@ async function runWorker(request: Request) {
   await prisma.apiRateLimit.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await prisma.privacyDataRequest.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await prisma.attributionTouchpoint.deleteMany({ where: { occurredAt: { lt: new Date(Date.now() - 400 * 86400_000) } } });
-  return Response.json({ processed: jobs.length, completed, failed });
+  const carrierSync = await refreshCarrierTracking();
+  return Response.json({ processed: jobs.length, completed, failed, carrierSync });
 };
 
 
