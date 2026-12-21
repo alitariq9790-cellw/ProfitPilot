@@ -22,14 +22,19 @@ function authorized(request: Request) {
 async function refreshCarrierTracking() {
   const now = new Date();
   const staleBefore = new Date(now.getTime() - 20 * 60 * 60_000);
-  const [integrations, records] = await Promise.all([
-    prisma.externalIntegration.findMany({ where: { provider: { in: ["shippo", "easypost"] }, status: "connected" } }),
-    prisma.carrierTracking.findMany({
-      where: { status: { notIn: ["delivered", "returned"] }, updatedAt: { lt: staleBefore } },
-      orderBy: { updatedAt: "asc" },
-      take: 50,
-    }),
-  ]);
+  const integrations = await prisma.externalIntegration.findMany({
+    where: { provider: { in: ["shippo", "easypost"] }, status: "connected" },
+  });
+  if (!integrations.length) return { considered: 0, refreshed: 0, failed: 0, skipped: 0 };
+  const records = await prisma.carrierTracking.findMany({
+    where: {
+      OR: integrations.map((item) => ({ shop: item.shop, provider: item.provider })),
+      status: { notIn: ["delivered", "returned", "Delivered", "Returned", "DELIVERED", "RETURNED"] },
+      updatedAt: { lt: staleBefore },
+    },
+    orderBy: { updatedAt: "asc" },
+    take: 50,
+  });
   const credentials = new Map(integrations.map((item) => [item.shop + ":" + item.provider, item]));
   let refreshed = 0;
   let failed = 0;
