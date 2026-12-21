@@ -118,10 +118,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const secret = decryptIntegrationSecret(integration.encryptedSecret);
       let response: Response; let body: any;
       if (provider === "shippo") {
-        response = await fetch("https://api.goshippo.com/tracks/", { method: "POST", headers: { Authorization: `ShippoToken ${secret}`, "content-type": "application/json" }, body: JSON.stringify({ carrier, tracking_number: trackingCode }) });
+        response = await fetch("https://api.goshippo.com/tracks/", { method: "POST", headers: { Authorization: `ShippoToken ${secret}`, "content-type": "application/json" }, body: JSON.stringify({ carrier, tracking_number: trackingCode }), signal: AbortSignal.timeout(12_000) });
         body = await response.json();
       } else {
-        response = await fetch("https://api.easypost.com/v2/trackers", { method: "POST", headers: { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64"), "content-type": "application/json" }, body: JSON.stringify({ tracker: { tracking_code: trackingCode, ...(carrier ? { carrier } : {}) } }) });
+        response = await fetch("https://api.easypost.com/v2/trackers", { method: "POST", headers: { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64"), "content-type": "application/json" }, body: JSON.stringify({ tracker: { tracking_code: trackingCode, ...(carrier ? { carrier } : {}) } }), signal: AbortSignal.timeout(12_000) });
         body = await response.json();
       }
       if (!response.ok) throw new Error(body?.detail || body?.error?.message || `${provider} tracking lookup failed (${response.status}).`);
