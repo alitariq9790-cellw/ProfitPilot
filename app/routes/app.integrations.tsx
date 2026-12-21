@@ -102,7 +102,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const secret = decryptIntegrationSecret(integration.encryptedSecret);
       let response: Response;
       if (provider === "shippo") response = await fetch("https://api.goshippo.com/addresses/?results=1", { headers: { Authorization: `ShippoToken ${secret}` } });
-      else if (provider === "easypost") response = await fetch("https://api.easypost.com/v2/api_keys", { headers: { Authorization: "Basic " + btoa(secret + ":") } });
+      else if (provider === "easypost") response = await fetch("https://api.easypost.com/v2/api_keys", { headers: { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64") } });
       else if (provider === "stripe") response = await fetch("https://api.stripe.com/v1/account", { headers: { Authorization: `Bearer ${secret}` } });
       else throw new Error("Unknown provider.");
       const body: any = await response.json();
@@ -114,24 +114,34 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const provider = clean(form.get("provider"), 20); const carrier = clean(form.get("carrier"), 60).toLowerCase(); const trackingCode = clean(form.get("trackingCode"), 120);
       if (!["shippo", "easypost"].includes(provider) || !trackingCode || (provider === "shippo" && !carrier)) throw new Error("Choose a carrier provider, enter a tracking number and select a carrier for Shippo.");
       const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider } });
-      if (!integration) throw new Error(`Connect ${provider} first.`);
+      if (!integration || integration.status !== "connected") throw new Error(`Connect and test ${provider} first.`);
       const secret = decryptIntegrationSecret(integration.encryptedSecret);
       let response: Response; let body: any;
       if (provider === "shippo") {
         response = await fetch("https://api.goshippo.com/tracks/", { method: "POST", headers: { Authorization: `ShippoToken ${secret}`, "content-type": "application/json" }, body: JSON.stringify({ carrier, tracking_number: trackingCode }) });
         body = await response.json();
       } else {
-        response = await fetch("https://api.easypost.com/v2/trackers", { method: "POST", headers: { Authorization: "Basic " + btoa(secret + ":"), "content-type": "application/json" }, body: JSON.stringify({ tracker: { tracking_code: trackingCode, ...(carrier ? { carrier } : {}) } }) });
+        response = await fetch("https://api.easypost.com/v2/trackers", { method: "POST", headers: { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64"), "content-type": "application/json" }, body: JSON.stringify({ tracker: { tracking_code: trackingCode, ...(carrier ? { carrier } : {}) } }) });
         body = await response.json();
       }
       if (!response.ok) throw new Error(body?.detail || body?.error?.message || `${provider} tracking lookup failed (${response.status}).`);
       const tracker = body.tracker || body;
-      const status = String(tracker.status || tracker.tracking_status?.status || "unknown");
+      const providerStatus = String(tracker.tracking_status?.status || tracker.status || "unknown").toLowerCase();
+      const status = providerStatus === "return_to_sender" || providerStatus === "returning" ? "returned" : providerStatus;
+      const statusDetail = tracker.tracking_status?.status_details || tracker.status_detail || tracker.status_details || null;
+      const etaValue = tracker.eta || tracker.est_delivery_date || tracker.tracking_status?.eta;
+      const etaDate = etaValue ? new Date(etaValue) : null;
+      const events = tracker.tracking_history || tracker.tracking_details || [];
+      const eventDates = events.map((event: any) => new Date(event.status_date || event.datetime || event.event_timestamp))
+        .filter((date: Date) => Number.isFinite(date.getTime()));
+      const lastEventAt = eventDates.length ? new Date(Math.max(...eventDates.map((date: Date) => date.getTime()))) : null;
+      const carrierName = carrier || String(tracker.carrier || "unknown");
       await prisma.carrierTracking.upsert({
         where: { shop_provider_trackingCode: { shop, provider, trackingCode } },
-        create: { shop, provider, carrier: carrier || String(tracker.carrier || "unknown"), trackingCode, externalId: tracker.object_id || tracker.object_id, status, statusDetail: tracker.status_details || tracker.tracking_status?.status_detail || null, estimatedDelivery: tracker.eta ? new Date(tracker.eta) : null, rawStatus: body },
-        update: { carrier: carrier || String(tracker.carrier || "unknown"), externalId: tracker.object_id || tracker.object_id, status, statusDetail: tracker.status_details || tracker.tracking_status?.status_detail || null, estimatedDelivery: tracker.eta ? new Date(tracker.eta) : null, rawStatus: body },
+        create: { shop, provider, carrier: carrierName, trackingCode, externalId: tracker.object_id || null, status, statusDetail: statusDetail ? String(statusDetail).slice(0, 500) : null, estimatedDelivery: etaDate && Number.isFinite(etaDate.getTime()) ? etaDate : null, lastEventAt, rawStatus: body },
+        update: { carrier: carrierName, externalId: tracker.object_id || null, status, statusDetail: statusDetail ? String(statusDetail).slice(0, 500) : null, estimatedDelivery: etaDate && Number.isFinite(etaDate.getTime()) ? etaDate : null, lastEventAt, rawStatus: body, updatedAt: new Date() },
       });
+      await prisma.externalIntegration.update({ where: { id: integration.id }, data: { lastSyncedAt: new Date(), lastError: null } });
       return { ok: true, message: `Tracking record updated: ${status}.` };
     }
     if (intent === "stripe-sync") {
