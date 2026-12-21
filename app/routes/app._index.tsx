@@ -73,6 +73,23 @@ export default function ProfitDashboard() {
         {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
       </s-section>
       <s-section heading="Product profit intelligence"><s-paragraph>{data.productProfitMethod} Meta advertising source: {data.adSpendSource}. Store margin comparison becomes available after at least two separate daily snapshots have been recorded for this reporting range.</s-paragraph></s-section>
+      <s-section heading="Order-level contribution profit">
+        <s-paragraph>{data.orderContributionMethod} General unlinked operating overhead is not included in this order-level view. Advertising and unlinked payment fees are allocated by each order's share of net product revenue.</s-paragraph>
+        {data.orderContributions.length === 0 ? <s-paragraph>No order contributions are available for this period.</s-paragraph> : <s-table>
+          <s-table-header-row><s-table-header listSlot="primary">Order</s-table-header><s-table-header>Net sales</s-table-header><s-table-header>COGS</s-table-header><s-table-header>Shipping cost</s-table-header><s-table-header>Ad allocation</s-table-header><s-table-header>Payment fees</s-table-header><s-table-header>Contribution</s-table-header><s-table-header>Margin</s-table-header></s-table-header-row>
+          <s-table-body>{data.orderContributions.slice(0, 30).map((order) => <s-table-row key={order.id}>
+            <s-table-cell><s-stack direction="block" gap="none"><s-text>{order.name}</s-text><s-text color="subdued">{new Date(order.createdAt).toLocaleDateString()}</s-text></s-stack></s-table-cell>
+            <s-table-cell>{money(order.revenue + order.shippingRevenue, data.currency)}</s-table-cell>
+            <s-table-cell>{order.costComplete ? money(order.cogs, data.currency) : `Incomplete · ${order.missingCostUnits} units`}</s-table-cell>
+            <s-table-cell>{money(order.linkedShippingCost, data.currency)}</s-table-cell>
+            <s-table-cell>{money(order.allocatedAdvertising, data.currency)}</s-table-cell>
+            <s-table-cell>{money(order.directPaymentFees + order.allocatedPaymentFees, data.currency)}</s-table-cell>
+            <s-table-cell>{money(order.contribution, data.currency)}</s-table-cell>
+            <s-table-cell>{order.margin == null ? "—" : `${order.margin.toFixed(1)}%`}</s-table-cell>
+          </s-table-row>)}</s-table-body>
+        </s-table>}
+        <s-paragraph>Orders are sorted by estimated contribution, highest first. The table includes the 30 highest-contribution orders in the selected date range; use the cost-completeness indicator before comparing orders.</s-paragraph>
+      </s-section>
       <s-section heading="Top products by sales">
         {data.products.length === 0 ? <s-paragraph>No orders found in the last 30 days.</s-paragraph> : <s-table>
           <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>Units</s-table-header><s-table-header>Sales</s-table-header><s-table-header>Gross profit</s-table-header><s-table-header>Allocated net profit</s-table-header><s-table-header>Net margin</s-table-header></s-table-header-row>
