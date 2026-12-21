@@ -59,11 +59,32 @@ async function readGraphQL(admin: any, query: string, variables: Record<string, 
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
-  const openPurchaseOrders = await prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received"] } }, select: { lines: { select: { variantId: true, quantity: true, receivedQuantity: true } } } });
+  const [openPurchaseOrders, historicalPurchaseOrders] = await Promise.all([
+    prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received"] } }, select: { lines: { select: { variantId: true, quantity: true, receivedQuantity: true } } } }),
+    prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received", "received"] } }, select: { orderedAt: true, lines: { select: { variantId: true, receipts: { select: { receivedAt: true } } } } } }),
+  ]);
   const incomingByVariant = new Map<string, number>();
   for (const po of openPurchaseOrders) for (const line of po.lines) {
     if (!line.variantId) continue;
     incomingByVariant.set(line.variantId, (incomingByVariant.get(line.variantId) ?? 0) + Math.max(0, line.quantity - line.receivedQuantity));
+  }
+  // Estimate replenishment lead time from actual first-receipt dates on prior purchase orders.
+  const leadTimeSamples = new Map<string, number[]>();
+  for (const po of historicalPurchaseOrders) for (const line of po.lines) {
+    if (!line.variantId || line.receipts.length === 0) continue;
+    const firstReceipt = line.receipts.reduce((earliest, receipt) => receipt.receivedAt < earliest ? receipt.receivedAt : earliest, line.receipts[0].receivedAt);
+    const days = (firstReceipt.getTime() - po.orderedAt.getTime()) / 86400000;
+    if (!Number.isFinite(days) || days < 0 || days > 365) continue;
+    const samples = leadTimeSamples.get(line.variantId) ?? [];
+    samples.push(days);
+    leadTimeSamples.set(line.variantId, samples);
+  }
+  const leadTimeByVariant = new Map<string, number>();
+  for (const [variantId, samples] of leadTimeSamples) {
+    samples.sort((a, b) => a - b);
+    const middle = Math.floor(samples.length / 2);
+    const median = samples.length % 2 ? samples[middle] : (samples[middle - 1] + samples[middle]) / 2;
+    leadTimeByVariant.set(variantId, Math.max(1, Math.min(90, Math.round(median))));
   }
   const since = new Date();
   since.setDate(since.getDate() - 365);
@@ -183,8 +204,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const incoming = incomingByVariant.get(variant.id) ?? 0;
       const inventoryPosition = available + incoming;
       const daysRemaining = forecastDailyDemand > 0 ? inventoryPosition / forecastDailyDemand : null;
+      const leadTimeDays = leadTimeByVariant.get(variant.id) ?? 30;
+      const reorderTargetDays = Math.max(30, leadTimeDays) + 7;
       const demandTrend = baseline > 0 ? (recent / baseline - 1) * 100 : null;
-      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * 37 - inventoryPosition)) : null;
+      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * reorderTargetDays - inventoryPosition)) : null;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
@@ -207,6 +230,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         forecastLower,
         forecastUpper,
         forecastDailyDemand,
+        leadTimeDays,
+        reorderTargetDays,
         dailyVelocity30d: baseline,
         dailyVelocity7d: unitsSold7d / 7,
         demandTrend,
@@ -266,7 +291,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         row.forecast30d = forecast30d;
         row.forecastDailyDemand = forecast30d / 30;
         row.daysRemaining = row.forecastDailyDemand > 0 ? row.inventoryPosition / row.forecastDailyDemand : null;
-        row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * 37 - row.inventoryPosition)) : null;
+        row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * row.reorderTargetDays - row.inventoryPosition)) : null;
         row.forecastLower = Math.max(0, forecast30d - lowerWidth * ratio);
         row.forecastUpper = forecast30d + upperWidth * ratio;
         aiRefinedVariants++;
@@ -304,7 +329,7 @@ export default function InventoryIntelligence() {
     <s-page heading="Inventory intelligence">
       <s-section>
         <s-banner tone="info" heading="Stock health from your Shopify data">
-          Inventory quantities and product costs come from Shopify. Forecasts use up to 365 days of Shopify order history, a damped demand trend, product-level weekday seasonality and store-level monthly/weekly seasonal indices. The 7-day and 30-day forecasts include an approximate planning range based on recent demand volatility. {data.aiForecasting ? data.aiForecastNote : data.aiForecastNote} Reorder suggestions target 37 days of forecast demand (30-day coverage plus a 7-day buffer), subtracting available stock and outstanding purchase-order quantities. Supplier-specific lead-time optimisation and historical stockout correction are not yet included; forecasts are planning estimates, not guarantees.
+          Inventory quantities and product costs come from Shopify. Forecasts use up to 365 days of Shopify order history, a damped demand trend, product-level weekday seasonality and store-level monthly/weekly seasonal indices. The 7-day and 30-day forecasts include an approximate planning range based on recent demand volatility. {data.aiForecastNote} Reorder targets use available stock plus outstanding purchase orders and a variant-specific median receipt lead time where history exists, with a 30-day default and a 7-day safety buffer. Historical stockout correction and promotion/marketing inputs are not yet included; forecasts are planning estimates, not guarantees.
         </s-banner>
         {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
         {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
@@ -330,6 +355,7 @@ export default function InventoryIntelligence() {
               <s-table-header>Planning range</s-table-header>
               <s-table-header>Demand trend</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
+              <s-table-header>Lead time</s-table-header>
               <s-table-header>Suggested reorder</s-table-header>
               <s-table-header>Unit cost</s-table-header>
               <s-table-header>Status</s-table-header>
@@ -348,6 +374,7 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.forecastLower.toFixed(1)}–{row.forecastUpper.toFixed(1)}</s-table-cell>
                   <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
+                  <s-table-cell>{leadTimeByVariant.has(row.id) ? `${row.leadTimeDays} days` : "30d default"}</s-table-cell>
                   <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitCost == null ? "Missing" : money(row.unitCost, data.currency)}</s-table-cell>
                   <s-table-cell>{row.status}</s-table-cell>
@@ -361,7 +388,7 @@ export default function InventoryIntelligence() {
         <s-paragraph><strong>{urgent.length}</strong> variants are out of stock or have five or fewer units / an estimated seven days or less of stock.</s-paragraph>
         <s-paragraph><strong>{watch.length}</strong> variants have an estimated 8–14 days of stock based on recent sales.</s-paragraph>
         <s-paragraph><strong>{noDemand.length}</strong> variants had no recorded sales in the 30-day demand window. Review these for slow-moving inventory; zero recent sales does not prove an item is obsolete.</s-paragraph>
-        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an 80% approximate interval based on recent residual volatility, not a statistical guarantee. Suggested reorder targets 37 days of forecast demand (30-day target plus 7-day buffer), less current stock and outstanding purchase-order quantities, rounded up. Supplier-specific lead-time optimisation is not yet included.</s-paragraph>
+        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an approximate interval based on recent residual volatility, not a statistical guarantee. Where receipt history exists, lead time is estimated from the median days between purchase-order creation and the first recorded receipt for that variant (bounded to 1–90 days). Reorder targets use the greater of 30 days or the estimated lead time, plus a 7-day buffer, less available stock and outstanding purchase-order quantities. Variants without receipt history use a 30-day default lead time.</s-paragraph>
         {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
         {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
         <s-paragraph>Scanned {data.scannedVariants.toLocaleString()} variants and {data.scannedOrders.toLocaleString()} orders. No inventory or purchase-order changes are made by this page.</s-paragraph>
