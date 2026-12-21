@@ -53,13 +53,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const expense = await prisma.expense.findFirst({ where: { id: expenseId, shop: session.shop, category: "Shipping", orderId: null } });
       if (!expense) throw new Error("This shipping charge is no longer available for matching.");
       const escapedName = orderName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      const response = await admin.graphql("#graphql query MatchOneShippingOrder($query: String!) { orders(first: 10, query: $query) { edges { node { id name } } } }", { variables: { query: \`name:"\${escapedName}"\` } });
+      const response = await admin.graphql("#graphql query MatchOneShippingOrder($query: String!) { orders(first: 10, query: $query) { edges { node { id name } } } }", { variables: { query: `name:"${escapedName}"` } });
       const body = await response.json();
       const matches = (body.data?.orders?.edges || []).map((edge: any) => edge.node).filter((order: any) => order.name === orderName);
       if (matches.length !== 1) throw new Error(matches.length ? "More than one exact order matched. Use the unique Shopify order name." : "No exact Shopify order name was found.");
       const result = await prisma.expense.updateMany({ where: { id: expenseId, shop: session.shop, orderId: null }, data: { orderId: String(matches[0].id), orderName: String(matches[0].name) } });
       if (!result.count) throw new Error("This shipping charge was matched by another request. Refresh and try again.");
-      return { ok: true, message: \`Shipping charge linked to \${orderName}.\` };
+      return { ok: true, message: `Shipping charge linked to ${orderName}.` };
     }
     if (intent === "import") {
       const file: any = form.get("file");
