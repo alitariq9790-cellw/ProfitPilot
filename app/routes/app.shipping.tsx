@@ -35,8 +35,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return {
     expenses,
     currency: shopResponse?.data?.shop?.currencyCode ?? "USD",
-    linkedCount: expenses.filter((expense) => expense.orderId || expense.orderName).length,
-    unlinkedCount: expenses.filter((expense) => !expense.orderId && !expense.orderName).length,
+    linkedCount: expenses.filter((expense) => Boolean(expense.orderId)).length,
+    unlinkedCount: expenses.filter((expense) => !expense.orderId).length,
   };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -44,6 +44,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "manual");
   try {
+    if (intent === "link") {
+      const expenseId = String(form.get("expenseId") ?? "");
+      const orderName = String(form.get("orderName") ?? "").trim().slice(0, 80);
+      if (!expenseId || !orderName) throw new Error("Select a shipping charge and enter a Shopify order name.");
+      const expense = await prisma.expense.findFirst({ where: { id: expenseId, shop: session.shop, category: "Shipping", orderId: null } });
+      if (!expense) throw new Error("This shipping charge is no longer available for matching.");
+      const escapedName = orderName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const response = await admin.graphql("#graphql query MatchOneShippingOrder($query: String!) { orders(first: 10, query: $query) { edges { node { id name } } } }", { variables: { query: \`name:"\${escapedName}"\` } });
+      const body = await response.json();
+      const matches = (body.data?.orders?.edges || []).map((edge: any) => edge.node).filter((order: any) => order.name === orderName);
+      if (matches.length !== 1) throw new Error(matches.length ? "More than one exact order matched. Use the unique Shopify order name." : "No exact Shopify order name was found.");
+      const result = await prisma.expense.updateMany({ where: { id: expenseId, shop: session.shop, orderId: null }, data: { orderId: String(matches[0].id), orderName: String(matches[0].name) } });
+      if (!result.count) throw new Error("This shipping charge was matched by another request. Refresh and try again.");
+      return { ok: true, message: \`Shipping charge linked to \${orderName}.\` };
+    }
     if (intent === "import") {
       const file: any = form.get("file");
       if (!file || typeof file.text !== "function" || !String(file.name ?? "").toLowerCase().endsWith(".csv")) throw new Error("Choose a carrier invoice CSV file.");
@@ -120,8 +135,8 @@ export default function ShippingCosts() {
     <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Recorded shipping costs"><s-heading>{money(total,d.currency)}</s-heading><s-text>Store-currency total · {foreignCurrencyCount} foreign-currency rows excluded</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Imported / recorded rows"><s-heading>{d.expenses.length}</s-heading><s-text>{d.linkedCount} matched to Shopify orders</s-text></s-section></s-grid-item></s-grid>
     <s-section heading="Import carrier invoice CSV"><Form method="post" encType="multipart/form-data"><input type="hidden" name="intent" value="import"/><s-stack direction="block" gap="base"><input type="file" name="file" accept=".csv,text/csv" required/><s-button submit variant="primary">Import shipping costs</s-button></s-stack></Form><s-paragraph>Supported columns: date, description, order name / order number, tracking number, external reference, currency and amount. Include an Order Name column to match charges to Shopify orders. External references or tracking numbers are used to skip repeat imports. Foreign currencies are stored separately and are not converted automatically.</s-paragraph></s-section>
     <s-section heading="Add a shipping charge manually"><Form method="post"><input type="hidden" name="intent" value="manual"/><s-stack direction="block" gap="base"><s-text-field label="Carrier / shipment description" name="description" required/><s-number-field label={`Cost (${d.currency})`} name="amount" min="0.01" step="0.01" required/><s-date-field label="Charge date" name="date"/><s-button submit variant="primary">Save shipping cost</s-button></s-stack></Form></s-section>
-    <s-section heading="Shipping cost history">{d.expenses.length ? <s-table><s-table-header-row><s-table-header>Description</s-table-header><s-table-header>Shopify order</s-table-header><s-table-header>Tracking</s-table-header><s-table-header>Date</s-table-header><s-table-header>Cost</s-table-header></s-table-header-row><s-table-body>{d.expenses.map(e=><s-table-row key={e.id}><s-table-cell>{e.description}</s-table-cell><s-table-cell>{e.orderName || "Unmatched"}</s-table-cell><s-table-cell>{e.trackingCode || "—"}</s-table-cell><s-table-cell>{new Date(e.incurredAt).toLocaleDateString()}</s-table-cell><s-table-cell>{money(e.amount,e.currencyCode || d.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table> : <s-paragraph>No shipping costs recorded yet.</s-paragraph>}</s-section>
-    <s-section slot="aside" heading="Important"><s-paragraph>Carrier invoice charges are included in expense reporting. Order names are matched against Shopify where possible; unmatched rows remain visible for review. Foreign currencies are stored separately and are not converted automatically.</s-paragraph></s-section>
+    <s-section heading="Shipping cost history">{d.expenses.length ? <s-table><s-table-header-row><s-table-header>Description</s-table-header><s-table-header>Shopify order</s-table-header><s-table-header>Tracking</s-table-header><s-table-header>Date</s-table-header><s-table-header>Cost</s-table-header></s-table-header-row><s-table-body>{d.expenses.map(e=><s-table-row key={e.id}><s-table-cell>{e.description}</s-table-cell><s-table-cell>{e.orderId ? (e.orderName || "Matched") : <Form method="post"><input type="hidden" name="intent" value="link"/><input type="hidden" name="expenseId" value={e.id}/><s-stack direction="inline" gap="small"><s-text-field label="Shopify order name" name="orderName" defaultValue={e.orderName || ""} required/><s-button submit variant="secondary">Match</s-button></s-stack></Form>}</s-table-cell><s-table-cell>{e.trackingCode || "—"}</s-table-cell><s-table-cell>{new Date(e.incurredAt).toLocaleDateString()}</s-table-cell><s-table-cell>{money(e.amount,e.currencyCode || d.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table> : <s-paragraph>No shipping costs recorded yet.</s-paragraph>}</s-section>
+    <s-section slot="aside" heading="Important"><s-paragraph>Carrier invoice charges are included in expense reporting. Order names are matched against Shopify where possible; unmatched rows can be linked manually using an exact Shopify order name. Foreign currencies are stored separately and are not converted automatically.</s-paragraph></s-section>
   </s-page>;
 }
 export const headers: HeadersFunction = (args) => boundary.headers(args);
