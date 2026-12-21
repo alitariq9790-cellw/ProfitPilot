@@ -87,10 +87,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const orderId = row.orderName ? orderIds.get(row.orderName) || null : null;
         if (orderId) matched++;
         if (row.externalRef) {
-          const existing = await prisma.expense.findFirst({ where: { shop: session.shop, externalRef: row.externalRef } });
+          const where = { shop_externalRef: { shop: session.shop, externalRef: row.externalRef } };
+          const existing = await prisma.expense.findUnique({ where });
           if (existing) { duplicates++; continue; }
+          await prisma.expense.upsert({ where, create: { ...row, orderId }, update: {} });
+        } else {
+          await prisma.expense.create({ data: { ...row, orderId } });
         }
-        await prisma.expense.create({ data: { ...row, orderId } });
         imported++;
       }
       return { ok: true, message: `Imported ${imported} shipping charges; ${matched} matched to Shopify orders, ${rawRows.length - matched} not matched${duplicates ? `, ${duplicates} duplicate references skipped` : ""}.` };
