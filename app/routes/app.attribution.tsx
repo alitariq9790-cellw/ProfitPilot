@@ -23,7 +23,7 @@ const ORDERS_QUERY = `#graphql
 `;
 
 type CampaignRow = { key: string; channel: string; campaign: string; orders: number; revenue: number; customers: Set<string>; spend: number };
-type MultiTouchRow = { key: string; channel: string; campaign: string; firstTouchRevenue: number; lastTouchRevenue: number; linearRevenue: number; attributedOrders: number; touchpoints: number };
+type MultiTouchRow = { key: string; channel: string; campaign: string; firstTouchRevenue: number; lastTouchRevenue: number; linearRevenue: number; attributedOrders: number; weightedOrders: number; touchpoints: number };
 function readParams(value: string | null) {
   if (!value) return new URLSearchParams();
   try { return new URL(value).searchParams; } catch { return new URLSearchParams(value.startsWith("?") ? value.slice(1) : ""); }
@@ -115,10 +115,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   for (const order of orderRefs) {
     // Only credit consented touchpoints that happened before the order and inside the 90-day lookback.
     const lookbackStart = new Date(order.createdAt.getTime() - 90 * 86400000);
-    const journey = (touchpointsByOrder.get(order.id) ?? []).filter((touch) => touch.occurredAt >= lookbackStart && touch.occurredAt <= order.createdAt);
+    const journey = (touchpointsByOrder.get(order.id) ?? []).filter((touch) => touch.occurredAt >= lookbackStart && touch.occurredAt <= order.createdAt && touch.eventName !== "checkout_completed");
     const distinct = new Map<string, { channel: string; campaign: string }>();
     for (const touch of journey) {
-      if (["checkout_completed"].includes(touch.eventName)) continue;
+      
       const channel = classify(touch.utmSource ?? "", touch.utmMedium ?? "", touch.referrer ?? "");
       const campaign = touch.utmCampaign || (touch.utmSource ? `${touch.utmSource} (no campaign)` : channel === "Unattributed" ? "Direct / unattributed" : touch.referrer || channel);
       const key = `${channel.toLowerCase()}::${campaign.toLowerCase()}`;
@@ -135,14 +135,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     journeyOrderCount += 1; totalJourneyDays += conversionDays; totalJourneyTouches += journey.length;
     const credit = order.revenue / touches.length;
     touches.forEach(([key, item], index) => {
-      const row = multiTouchMap.get(key) ?? { key, channel: item.channel, campaign: item.campaign, firstTouchRevenue: 0, lastTouchRevenue: 0, linearRevenue: 0, weightedRevenue: 0, attributedOrders: 0, touchpoints: 0 };
+      const row = multiTouchMap.get(key) ?? { key, channel: item.channel, campaign: item.campaign, firstTouchRevenue: 0, lastTouchRevenue: 0, linearRevenue: 0, weightedRevenue: 0, attributedOrders: 0, weightedOrders: 0, touchpoints: 0 };
       if (index === 0) row.firstTouchRevenue += order.revenue;
       if (index === touches.length - 1) row.lastTouchRevenue += order.revenue;
       row.linearRevenue += credit;
       const positionalWeights = touches.length === 1 ? [100] : touches.length === 2 ? [weights.first, weights.last] : [weights.first, ...Array(touches.length - 2).fill(weights.middle / (touches.length - 2)), weights.last];
       const weightTotal = positionalWeights.reduce((sum, value) => sum + value, 0);
-      row.weightedRevenue += weightTotal > 0 ? order.revenue * (positionalWeights[index] / weightTotal) : credit;
-      row.attributedOrders += 1;
+      const weightedShare = weightTotal > 0 ? positionalWeights[index] / weightTotal : 1 / touches.length;
+      row.weightedRevenue += order.revenue * weightedShare;
+      row.attributedOrders += 1 / touches.length;
+      row.weightedOrders += weightedShare;
       row.touchpoints += journey.length;
       multiTouchMap.set(key, row);
     });
@@ -202,7 +204,7 @@ export default function AttributionReport() {
     <s-section heading="Multi-touch attribution models">
       <s-paragraph>Based on consented Shopify storefront pixel events linked to completed orders. First-touch credits all revenue to the first distinct campaign in the observed journey; last-touch credits it to the last; linear divides revenue equally across distinct campaigns. Orders without a linked pixel journey are excluded from these model totals.</s-paragraph>
       {!d.pixelInstalled ? <s-banner tone="warning">Install the storefront tracking pixel to start collecting journeys. No multi-touch results are available until it is installed and receives consented events.</s-banner> : <s-text>{d.touchpointCount.toLocaleString()} touchpoints captured in this period.</s-text>}
-      {d.multiTouch.length === 0 ? <s-paragraph>No completed orders with linked touchpoints in this period yet.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Channel / campaign</s-table-header><s-table-header>First-touch revenue</s-table-header><s-table-header>Last-touch revenue</s-table-header><s-table-header>Linear revenue</s-table-header><s-table-header>Weighted revenue</s-table-header><s-table-header>Orders credited</s-table-header></s-table-header-row><s-table-body>{d.multiTouch.map((r) => <s-table-row key={r.key}><s-table-cell>{r.channel} · {r.campaign}</s-table-cell><s-table-cell>{money(r.firstTouchRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.lastTouchRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.linearRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.weightedRevenue,d.currency)}</s-table-cell><s-table-cell>{r.attributedOrders}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+      {d.multiTouch.length === 0 ? <s-paragraph>No completed orders with linked touchpoints in this period yet.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Channel / campaign</s-table-header><s-table-header>First-touch revenue</s-table-header><s-table-header>Last-touch revenue</s-table-header><s-table-header>Linear revenue</s-table-header><s-table-header>Weighted revenue</s-table-header><s-table-header>Linear order credit</s-table-header><s-table-header>Weighted order credit</s-table-header></s-table-header-row><s-table-body>{d.multiTouch.map((r) => <s-table-row key={r.key}><s-table-cell>{r.channel} · {r.campaign}</s-table-cell><s-table-cell>{money(r.firstTouchRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.lastTouchRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.linearRevenue,d.currency)}</s-table-cell><s-table-cell>{money(r.weightedRevenue,d.currency)}</s-table-cell><s-table-cell>{r.attributedOrders.toFixed(2)}</s-table-cell><s-table-cell>{r.weightedOrders.toFixed(2)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
       <s-button href="/app/pixel">Configure storefront tracking</s-button>
     </s-section>
     <s-section heading="Customer journey path analysis">
