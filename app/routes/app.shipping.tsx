@@ -37,8 +37,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     currency: shopResponse?.data?.shop?.currencyCode ?? "USD",
     linkedCount: expenses.filter((expense) => Boolean(expense.orderId)).length,
     unlinkedCount: expenses.filter((expense) => !expense.orderId).length,
-    linkedTotal: expenses.filter((expense) => Boolean(expense.orderId)).reduce((sum, expense) => sum + expense.amount, 0),
-    unlinkedTotal: expenses.filter((expense) => !expense.orderId).reduce((sum, expense) => sum + expense.amount, 0),
+    linkedTotal: expenses.filter((expense) => Boolean(expense.orderId) && (!expense.currencyCode || expense.currencyCode === (shopResponse?.data?.shop?.currencyCode ?? "USD"))).reduce((sum, expense) => sum + expense.amount, 0),
+    unlinkedTotal: expenses.filter((expense) => !expense.orderId && (!expense.currencyCode || expense.currencyCode === (shopResponse?.data?.shop?.currencyCode ?? "USD"))).reduce((sum, expense) => sum + expense.amount, 0),
   };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
