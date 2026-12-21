@@ -81,9 +81,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         const active = cohort.activeByMonth.get(offset)?.size ?? 0;
         return { offset, active, rate: size ? active / size * 100 : 0, observed: observedMonths >= offset };
       });
-      return { month: cohortDate.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }), size, revenue: cohort.revenueByMonth.get(0) ?? 0, retention };
+      return { month: cohortDate.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }), sortKey: index, size, revenue: cohort.revenueByMonth.get(0) ?? 0, retention };
     })
-    .sort((a, b) => new Date(b.month).getTime() - new Date(a.month).getTime())
+    .sort((a, b) => b.sortKey - a.sortKey)
     .slice(0, 12);
   const firstTime = customers.filter(c => c.orderCountLifetime <= 1).length;
   const repeat = customers.length - firstTime;
