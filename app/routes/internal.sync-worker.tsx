@@ -52,12 +52,13 @@ async function refreshCarrierTracking() {
         : "https://api.easypost.com/v2/trackers/" + encodeURIComponent(record.externalId!);
       const headers = record.provider === "shippo"
         ? { Authorization: "ShippoToken " + secret }
-        : { Authorization: "Basic " + btoa(secret + ":") };
+        : { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64") };
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(12_000) });
       const body: any = await response.json();
       if (!response.ok) throw new Error(body?.detail || body?.error?.message || "Carrier API returned HTTP " + response.status);
       const tracker = body.tracking_status ? body : body.tracker || body;
-      const status = String(tracker.tracking_status?.status || tracker.status || "unknown").toLowerCase();
+      const providerStatus = String(tracker.tracking_status?.status || tracker.status || "unknown").toLowerCase();
+      const status = providerStatus === "return_to_sender" || providerStatus === "returning" ? "returned" : providerStatus;
       const detail = tracker.tracking_status?.status_details || tracker.status_detail || tracker.status_details || null;
       const etaValue = tracker.eta || tracker.est_delivery_date || tracker.tracking_status?.eta;
       const eta = etaValue ? new Date(etaValue) : null;
@@ -74,7 +75,12 @@ async function refreshCarrierTracking() {
           lastEventAt,
           externalId: tracker.object_id || record.externalId,
           rawStatus: body,
+          updatedAt: new Date(),
         },
+      });
+      await prisma.externalIntegration.updateMany({
+        where: { id: integration.id, shop: record.shop },
+        data: { lastSyncedAt: new Date(), lastError: null },
       });
       refreshed++;
     } catch (error) {
@@ -84,7 +90,11 @@ async function refreshCarrierTracking() {
       // Advance updatedAt so one provider outage cannot monopolize every worker run.
       await prisma.carrierTracking.updateMany({
         where: { id: record.id, shop: record.shop },
-        data: { statusDetail: ("Refresh failed: " + message).slice(0, 500) },
+        data: { statusDetail: ("Refresh failed: " + message).slice(0, 500), updatedAt: new Date() },
+      });
+      await prisma.externalIntegration.updateMany({
+        where: { id: integration.id, shop: record.shop },
+        data: { lastError: message.slice(0, 500) },
       });
     }
   }
