@@ -282,9 +282,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       ]);
       if (!bank || !payout) throw new Error("Choose an unmatched bank transaction and a payout from this store.");
       if (bank.currency !== payout.currency) throw new Error("Currency mismatch. Convert and reconcile this transaction separately.");
+      const payoutRef = payout.channel + "::" + payout.externalRef;
+      const existingLink = await prisma.bankTransaction.findFirst({
+        where: { shop, matchedPayoutRef: payoutRef, id: { not: bank.id } },
+        select: { id: true, externalId: true },
+      });
+      if (existingLink) throw new Error("This payout is already linked to bank transaction " + existingLink.externalId + ". Review that link before assigning another transaction.");
       const claimed = await prisma.bankTransaction.updateMany({
         where: { id: bank.id, shop, matchedPayoutRef: null },
-        data: { matchedPayoutRef: payout.channel + "::" + payout.externalRef },
+        data: { matchedPayoutRef: payoutRef },
       });
       if (!claimed.count) throw new Error("This bank transaction was matched in another request. Refresh and try again.");
       const exact = Math.abs(bank.amount - payout.receivedAmount) < 0.01;
