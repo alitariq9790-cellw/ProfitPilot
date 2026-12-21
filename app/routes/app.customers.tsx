@@ -77,11 +77,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const cohortDate = new Date(Date.UTC(Math.floor(index / 12), index % 12, 1));
       const size = cohort.ids.size;
       const observedMonths = Math.max(0, monthIndex(new Date()) - index);
+      const baselineRevenue = cohort.revenueByMonth.get(0) ?? 0;
       const retention = [1, 2, 3].map((offset) => {
         const active = cohort.activeByMonth.get(offset)?.size ?? 0;
-        return { offset, active, rate: size ? active / size * 100 : 0, observed: observedMonths >= offset };
+        const periodRevenue = cohort.revenueByMonth.get(offset) ?? 0;
+        return {
+          offset,
+          active,
+          rate: size ? active / size * 100 : 0,
+          periodRevenue,
+          revenueRate: baselineRevenue > 0 ? periodRevenue / baselineRevenue * 100 : 0,
+          observed: observedMonths >= offset,
+        };
       });
-      return { month: cohortDate.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }), sortKey: index, size, revenue: cohort.revenueByMonth.get(0) ?? 0, retention };
+      return { month: cohortDate.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }), sortKey: index, size, revenue: baselineRevenue, retention };
     })
     .sort((a, b) => b.sortKey - a.sortKey)
     .slice(0, 12);
@@ -115,12 +124,12 @@ export default function CustomerIntelligence() {
     </s-grid>
     <s-section heading="Retention segments"><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Recently active"><s-heading>{d.segments.active}</s-heading><s-text>Last order within 30 days</s-text></s-section></s-grid-item><s-grid-item><s-section heading="At risk"><s-heading>{d.segments.atRisk}</s-heading><s-text>31–60 days since latest observed order · lifetime spend {money(d.atRiskValue,d.currency)}</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Lapsed"><s-heading>{d.segments.lapsed}</s-heading><s-text>Over 60 days · lifetime spend {money(d.lapsedValue,d.currency)}</s-text></s-section></s-grid-item><s-grid-item><s-section heading="VIP repeat customers"><s-heading>{d.segments.vip}</s-heading><s-text>Repeat buyers at/above 75th percentile lifetime spend ({money(d.vipThreshold,d.currency)})</s-text></s-section></s-grid-item></s-grid><s-paragraph>Use these segments to plan win-back and loyalty campaigns. No messages are sent automatically; segments are limited to customers seen in the selected reporting period.</s-paragraph></s-section>
     <s-section heading="Monthly customer cohorts">
-      <s-paragraph>Customers are grouped by their first order observed in this selected reporting window. M1–M3 show the share who placed another order in each subsequent calendar month. Recent cohorts may not have a complete observation period.</s-paragraph>
+      <s-paragraph>Customers are grouped by their first order observed in this selected reporting window. Customer retention shows the share who ordered again in each subsequent calendar month. Revenue retention compares each later month's cohort revenue with its starting-month revenue; it can exceed 100%. Recent cohorts may not have a complete observation period.</s-paragraph>
       {d.cohorts.length ? <s-table>
-        <s-table-header-row><s-table-header>First observed order</s-table-header><s-table-header>Customers</s-table-header><s-table-header>Revenue in cohort month</s-table-header><s-table-header>M1 retained</s-table-header><s-table-header>M2 retained</s-table-header><s-table-header>M3 retained</s-table-header></s-table-header-row>
+        <s-table-header-row><s-table-header>First observed order</s-table-header><s-table-header>Customers</s-table-header><s-table-header>Revenue in cohort month</s-table-header><s-table-header>M1 customer retention</s-table-header><s-table-header>M1 revenue retention</s-table-header><s-table-header>M2 customer retention</s-table-header><s-table-header>M2 revenue retention</s-table-header><s-table-header>M3 customer retention</s-table-header><s-table-header>M3 revenue retention</s-table-header></s-table-header-row>
         <s-table-body>{d.cohorts.map((cohort) => <s-table-row key={cohort.month}>
           <s-table-cell>{cohort.month}</s-table-cell><s-table-cell>{cohort.size.toLocaleString()}</s-table-cell><s-table-cell>{money(cohort.revenue,d.currency)}</s-table-cell>
-          {cohort.retention.map((period) => <s-table-cell key={period.offset}>{period.observed ? `${period.rate.toFixed(1)}% (${period.active})` : "Not mature"}</s-table-cell>)}
+          {cohort.retention.map((period) => <s-fragment key={period.offset}><s-table-cell>{period.observed ? `${period.rate.toFixed(1)}% (${period.active})` : "Not mature"}</s-table-cell><s-table-cell>{period.observed ? `${period.revenueRate.toFixed(1)}% · ${money(period.periodRevenue,d.currency)}` : "Not mature"}</s-table-cell></s-fragment>)}
         </s-table-row>)}</s-table-body>
       </s-table> : <s-paragraph>Not enough identified customer orders to build monthly cohorts.</s-paragraph>}
     </s-section>
