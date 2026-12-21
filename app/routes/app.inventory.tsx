@@ -58,8 +58,7 @@ async function readGraphQL(admin: any, query: string, variables: Record<string, 
 }
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const openPurchaseOrders = await prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received"] } }, select: { lines: { select: { variantId: true, quantity: true, receivedQuantity: true } } } });
   const incomingByVariant = new Map<string, number>();
   for (const po of openPurchaseOrders) for (const line of po.lines) {
@@ -223,6 +222,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
 
   let aiForecasting = false;
+  let aiRefinedVariants = 0;
   let aiForecastNote = "Seasonality-aware statistical model active; configure GEMINI_API_KEY for AI refinement.";
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey && rows.some((row) => row.unitsSold > 0)) {
@@ -258,17 +258,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         // Clamp AI outputs to 50–200% of the independently calculated baseline to reduce hallucinated spikes.
         const forecast7d = Math.max(row.forecast7d * 0.5, Math.min(row.forecast7d * 2, next7));
         const forecast30d = Math.max(row.forecast30d * 0.5, Math.min(row.forecast30d * 2, next30));
-        const ratio = row.forecast30d > 0 ? forecast30d / row.forecast30d : 1;
+        const baseline30d = row.forecast30d;
+        const lowerWidth = Math.max(0, baseline30d - row.forecastLower);
+        const upperWidth = Math.max(0, row.forecastUpper - baseline30d);
+        const ratio = baseline30d > 0 ? forecast30d / baseline30d : 1;
         row.forecast7d = forecast7d;
         row.forecast30d = forecast30d;
         row.forecastDailyDemand = forecast30d / 30;
         row.daysRemaining = row.forecastDailyDemand > 0 ? row.inventoryPosition / row.forecastDailyDemand : null;
         row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * 37 - row.inventoryPosition)) : null;
-        row.forecastLower = Math.max(0, forecast30d - (row.forecast30d - row.forecastLower) * ratio);
-        row.forecastUpper = forecast30d + (row.forecastUpper - row.forecast30d) * ratio;
+        row.forecastLower = Math.max(0, forecast30d - lowerWidth * ratio);
+        row.forecastUpper = forecast30d + upperWidth * ratio;
+        aiRefinedVariants++;
       }
-      aiForecasting = predictions.size > 0;
-      if (aiForecasting) aiForecastNote = "Gemini AI refined forecasts for up to 12 top-selling variants using daily history and seasonality. Outputs are constrained to 50–200% of the independently calculated baseline.";
+      aiForecasting = aiRefinedVariants > 0;
+      if (aiForecasting) aiForecastNote = `Gemini AI refined forecasts for ${aiRefinedVariants} top-selling variants using daily history and seasonality. Outputs are constrained to 50–200% of the independently calculated baseline.`;
     } catch {
       aiForecastNote = "AI refinement was unavailable for this refresh; the seasonality-aware statistical forecast remains active.";
     }
@@ -277,6 +281,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     rows,
     currency,
     aiForecasting,
+    aiRefinedVariants,
     aiForecastNote,
     scannedOrders,
     scannedVariants: variants.length,
@@ -299,8 +304,10 @@ export default function InventoryIntelligence() {
     <s-page heading="Inventory intelligence">
       <s-section>
         <s-banner tone="info" heading="Stock health from your Shopify data">
-          Inventory quantities and product costs come from Shopify. Forecast uses 365 days of Shopify order history, damped demand trend, product-level weekday seasonality and store-level monthly/weekly seasonal indices. It returns a 7-day and 30-day forecast with an 80% planning range. This is a seasonality-aware time-series model; it is not a guarantee and it does not yet use an external AI model. Reorder suggestions also consider current stock only; open purchase orders and supplier lead times are not yet deducted.
+          Inventory quantities and product costs come from Shopify. Forecasts use up to 365 days of Shopify order history, a damped demand trend, product-level weekday seasonality and store-level monthly/weekly seasonal indices. The 7-day and 30-day forecasts include an approximate planning range based on recent demand volatility. {data.aiForecasting ? data.aiForecastNote : data.aiForecastNote} Reorder suggestions target 37 days of forecast demand (30-day coverage plus a 7-day buffer), subtracting available stock and outstanding purchase-order quantities. Supplier-specific lead-time optimisation and historical stockout correction are not yet included; forecasts are planning estimates, not guarantees.
         </s-banner>
+        {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
+        {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
       </s-section>
       <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
         <s-grid-item><s-section heading="Tracked variants"><s-heading>{data.rows.length.toLocaleString()}</s-heading></s-section></s-grid-item>
