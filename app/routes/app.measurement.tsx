@@ -85,13 +85,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const now = new Date();
   const today = dayKey(now);
-  const defaultStart = new Date(now); defaultStart.setUTCDate(defaultStart.getUTCDate() - 28);
+  const defaultStart = new Date(now.getTime()); defaultStart.setUTCDate(defaultStart.getUTCDate() - 28);
   const postStart = parseDate(url.searchParams.get("postStart"), defaultStart);
   const postEnd = parseDate(url.searchParams.get("postEnd"), now);
   const preDays = Math.min(90, Math.max(14, Number(url.searchParams.get("preDays")) || 28));
   const treatment = splitRegions(url.searchParams.get("treatment"));
   const control = splitRegions(url.searchParams.get("control"));
-  const since = new Date(now); since.setUTCDate(since.getUTCDate() - 365);
+  const since = new Date(now.getTime()); since.setUTCDate(since.getUTCDate() - 365);
   const query = `created_at:>=${since.toISOString()}`;
   const orders: DailyOrder[] = [];
   let after: string | null = null, hasNext = true, scanned = 0, currency = "USD";
@@ -138,7 +138,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const revenueByDate = new Map<string, number>();
   for (const order of orders) revenueByDate.set(order.date, (revenueByDate.get(order.date) ?? 0) + order.revenue);
   const allDates: string[] = [];
-  for (let offset = 364; offset >= 0; offset--) { const date = new Date(now); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
+  for (let offset = 364; offset >= 0; offset--) { const date = new Date(now.getTime()); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
   const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
   const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.spend > 0).length >= 14).slice(0, 6);
   const spendLookup = new Map(spendPoints.map((point) => [`${point.date}::${point.channel}`, point.spend]));
@@ -182,7 +182,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; note: string } = null;
   if (treatment.length && control.length) {
-    const preStart = new Date(postStart); preStart.setUTCDate(preStart.getUTCDate() - preDays);
+    const preStart = new Date(postStart.getTime()); preStart.setUTCDate(preStart.getUTCDate() - preDays);
     const geoTotals = new Map<string, number>();
     for (const order of orders) if (order.region) {
       const period = order.date >= dayKey(preStart) && order.date < dayKey(postStart) ? "pre" : order.date >= dayKey(postStart) && order.date <= dayKey(postEnd) ? "post" : "";
