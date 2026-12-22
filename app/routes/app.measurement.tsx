@@ -234,24 +234,43 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const annualPhase = 2 * Math.PI * index / 365.25;
     return [1, trend, Math.sin(annualPhase), Math.cos(annualPhase), ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transforms.get(channel)?.[index] ?? 0)];
   });
-  // Coordinate-descent selection allows each channel to have its own carryover rate.
-  // Every candidate is evaluated on the same chronological validation segment inside
-  // the training window; the final 20% holdout is not used for parameter selection.
+  // Use expanding-window rolling-origin folds wholly inside the 80% training period.
+  // Each fold learns spend scaling and coefficients from its past only, then scores
+  // the next 14 days. The final 20% holdout is never used for tuning.
+  const validationDays = 14;
+  const latestOrigin = holdoutStart - validationDays;
+  const foldOrigins = [latestOrigin - 2 * validationDays, latestOrigin - validationDays, latestOrigin]
+    .filter((origin) => origin >= 90);
+  const rollingFolds = foldOrigins.map((trainEnd) => ({
+    trainEnd,
+    validationEnd: Math.min(holdoutStart, trainEnd + validationDays),
+  })).filter((fold) => fold.validationEnd > fold.trainEnd);
   const selectedAdstockByChannel = new Map(modelChannels.map((channel) => [channel, 0.5]));
   const validationScore = (decays: Map<string, number>) => {
-    const candidateTransforms = new Map(modelChannels.map((channel) => [channel, transformChannel(channel, decays.get(channel) ?? 0.5, innerTrainEnd)]));
-    const candidateRows = makeFeatureRows(candidateTransforms);
-    const candidateFit = fitBayesianRidge(candidateRows.slice(0, innerTrainEnd), target.slice(0, innerTrainEnd));
-    if (!candidateFit) return null;
-    const validationActual = target.slice(innerTrainEnd, holdoutStart);
-    const validationPredicted = candidateRows.slice(innerTrainEnd, holdoutStart).map((row) => row.reduce((sum, value, index) => sum + value * candidateFit.beta[index], 0));
-    const denominator = validationActual.reduce((sum, value) => sum + Math.abs(value), 0);
-    if (!validationActual.length || denominator <= 0) return null;
-    return validationActual.reduce((sum, value, index) => sum + Math.abs(value - validationPredicted[index]), 0) / denominator * 100;
+    let absoluteError = 0;
+    let absoluteActual = 0;
+    let scoredDays = 0;
+    for (const fold of rollingFolds) {
+      const foldTransforms = new Map(modelChannels.map((channel) => [
+        channel,
+        transformChannel(channel, decays.get(channel) ?? 0.5, fold.trainEnd),
+      ]));
+      const foldRows = makeFeatureRows(foldTransforms);
+      const foldFit = fitBayesianRidge(foldRows.slice(0, fold.trainEnd), target.slice(0, fold.trainEnd));
+      if (!foldFit) continue;
+      for (let index = fold.trainEnd; index < fold.validationEnd; index++) {
+        const actual = target[index] ?? 0;
+        const predicted = foldRows[index].reduce((sum, value, column) => sum + value * foldFit.beta[column], 0);
+        absoluteError += Math.abs(actual - predicted);
+        absoluteActual += Math.abs(actual);
+        scoredDays++;
+      }
+    }
+    return scoredDays && absoluteActual > 0 ? absoluteError / absoluteActual * 100 : null;
   };
   let adstockValidationWape = validationScore(selectedAdstockByChannel);
-  // Two deterministic passes reduce dependence on channel iteration order without
-  // using the final holdout or selecting a separate model per validation observation.
+  // Coordinate descent tunes one channel at a time against the pooled rolling-fold
+  // error. Two passes provide a deterministic refinement without holdout leakage.
   for (let pass = 0; pass < 2; pass++) {
     for (const channel of modelChannels) {
       let bestDecay = selectedAdstockByChannel.get(channel) ?? 0.5;
@@ -269,6 +288,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       adstockValidationWape = validationScore(selectedAdstockByChannel);
     }
   }
+  const adstockValidationFolds = rollingFolds.length;
   const transformed = new Map(modelChannels.map((channel) => [channel, transformChannel(channel, selectedAdstockByChannel.get(channel) ?? 0.5, holdoutStart)]));
   const selectedAdstock = modelChannels.length
     ? modelChannels.reduce((sum, channel) => sum + (selectedAdstockByChannel.get(channel) ?? 0.5), 0) / modelChannels.length
@@ -344,6 +364,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     posteriorDf: fit?.posteriorDf ?? null,
     adstockDecay: selectedAdstock,
     adstockValidationWape,
+    adstockValidationFolds,
     holdoutR2,
     holdoutWape,
     holdoutCoverage,
@@ -448,12 +469,12 @@ export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
-      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, channel-specific training-validated adstock decay rates, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
+      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, channel-specific adstock decay rates selected using expanding-window rolling validation, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
           <s-grid-item><s-section heading="Shopify revenue"><s-heading>{money(d.model.actualRevenue, d.currency)}</s-heading><s-text>365-day observed outcome</s-text></s-section></s-grid-item>
-          <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Average selected adstock"><s-heading>{(d.model.adstockDecay * 100).toFixed(0)}%</s-heading><s-text>Channel-specific rates · validation WAPE: {d.model.adstockValidationWape === null ? "Unavailable" : d.model.adstockValidationWape.toFixed(1) + "%"}</s-text></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Average selected adstock"><s-heading>{(d.model.adstockDecay * 100).toFixed(0)}%</s-heading><s-text>{d.model.adstockValidationFolds} rolling 14-day folds · WAPE: {d.model.adstockValidationWape === null ? "Unavailable" : d.model.adstockValidationWape.toFixed(1) + "%"}</s-text></s-section></s-grid-item>
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
