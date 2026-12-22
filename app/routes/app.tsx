@@ -32,6 +32,7 @@ export default function App() {
         <s-link href="/app/customers">Customer intelligence</s-link>
         <s-link href="/app/marketing">Marketing analytics</s-link>
         <s-link href="/app/attribution">Marketing attribution</s-link>
+        <s-link href="/app/measurement">MMM &amp; incrementality lab</s-link>
         <s-link href="/app/ads">Ad platform connections</s-link>
         <s-link href="/app/workbench">Advanced analytics workbench</s-link>
         <s-link href="/app/pixel">Storefront tracking</s-link>
