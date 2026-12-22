@@ -324,7 +324,7 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
       productMap.set(key, item);
     }
     const linkedShippingCost = expenses
-      .filter((expense) => expense.orderId === order.id && expense.category.trim().toLowerCase() === "shipping")
+      .filter((expense) => expense.orderId === order.id && isShippingExpenseCategory(expense.category))
       .reduce((sum, expense) => sum + expense.amount, 0);
     orderContributionRows.push({
       id: String(order.id), name: String(order.name ?? order.id), createdAt: String(order.createdAt),
@@ -377,12 +377,8 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
   const products = allocateProductProfit(Array.from(productMap.values()), {
     revenue, shippingRevenue, expenses: expenseTotal,
   });
-  const shippingFeeCategories = ["shipping", "fulfillment", "fulfilment"];
-  const categoryTotal = (items: typeof expenses, names: string[]) => items
-    .filter((item) => names.some((name) => item.category.trim().toLowerCase().includes(name)))
-    .reduce((sum, item) => sum + item.amount, 0);
-  const currentShippingFees = categoryTotal(expenses, shippingFeeCategories);
-  const previousShippingFees = categoryTotal(previousExpenses, shippingFeeCategories);
+  const currentShippingFees = expenses.filter((item) => isShippingExpenseCategory(item.category)).reduce((sum, item) => sum + item.amount, 0);
+  const previousShippingFees = previousExpenses.filter((item) => isShippingExpenseCategory(item.category)).reduce((sum, item) => sum + item.amount, 0);
   const currentPaymentFees = categoryTotal(expenses, paymentFeeCategories);
   const previousPaymentFees = categoryTotal(previousExpenses, paymentFeeCategories);
   const storeMargin = revenue > 0 ? estimatedProfit / revenue * 100 : 0;
@@ -545,6 +541,12 @@ function restoreSnapshotDates(payload: any) {
  * A database lease ensures only one request refreshes a cold/expired key.
  * Existing stale data is served while a refresh is in progress.
  */
+const isShippingExpenseCategory = (category: string) => {
+  const normalized = category.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  return ["shipping", "ship", "freight", "postage", "delivery", "carrier", "fulfillment", "fulfilment"]
+    .some((term) => normalized.includes(term));
+};
+
 export async function getProfitSnapshot(admin: any, shop: string, range: ProfitRange = "30") {
   const cacheKey = `${shop}:${range}`;
   const now = new Date();
