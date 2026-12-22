@@ -167,18 +167,26 @@ export function mergeDailySpend(
   let manualRowsOverridden = 0;
   const add = (rows: DailySpendInput[], provider: boolean) => {
     for (const row of rows) {
+      const parsedDate = new Date(`${row.date}T00:00:00.000Z`);
+      const channel = row.channel.trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
-          !row.channel.trim() || !Number.isFinite(row.amount) || row.amount < 0) {
+          !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== row.date ||
+          !channel || !Number.isFinite(row.amount) || row.amount < 0) {
         invalidRows++;
         continue;
       }
-      const key = `${row.date}::${row.channel}`;
+      const key = `${row.date}::${channel}`;
       if (!provider && providerKeys.has(key)) {
         manualRowsOverridden++;
         continue;
       }
+      const total = (providerTotals.get(key) ?? 0) + row.amount;
+      if (!Number.isFinite(total)) {
+        invalidRows++;
+        continue;
+      }
       if (provider) providerKeys.add(key);
-      providerTotals.set(key, (providerTotals.get(key) ?? 0) + row.amount);
+      providerTotals.set(key, total);
     }
   };
   add(providerRows, true);
