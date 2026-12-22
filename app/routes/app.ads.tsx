@@ -18,12 +18,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.metaAdAttributionDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, attributionWindow }, orderBy: { spendDate: "desc" } })
   ]);
   let shopifyTotalOrders = 0, shopifyTotalRevenue = 0, shopifyMetaOrders = 0, shopifyMetaRevenue = 0, shopCurrency = "USD";
+  const firstTimeCustomerIds = new Set<string>();
   let orderAfter: string | null = null, hasMoreOrders = true;
   while (hasMoreOrders && shopifyTotalOrders < 10000) {
     const response = await admin.graphql(`#graphql
       query MetaShopifyReconciliation($after: String, $query: String!) {
         orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
-          edges { cursor node { createdAt sourceName landingPageUrl referringSite currentTotalPriceSet { shopMoney { amount currencyCode } } } }
+          edges { cursor node { createdAt sourceName landingPageUrl referringSite customer { id numberOfOrders } currentTotalPriceSet { shopMoney { amount currencyCode } } } }
           pageInfo { hasNextPage endCursor }
         }
         shop { currencyCode }
@@ -38,6 +39,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const currency = order.currentTotalPriceSet?.shopMoney?.currencyCode || shopCurrency;
       if (currency === shopCurrency && Number.isFinite(amount)) shopifyTotalRevenue += amount;
       shopifyTotalOrders++;
+      if (order.customer?.id && Number(order.customer.numberOfOrders) === 1) firstTimeCustomerIds.add(String(order.customer.id));
       let source = String(order.sourceName || "").toLowerCase();
       let referrer = String(order.referringSite || "").toLowerCase();
       try { referrer = referrer ? new URL(referrer).hostname.toLowerCase() : ""; } catch {}
@@ -50,7 +52,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     orderAfter = connection?.pageInfo?.endCursor || null;
     if (!orderAfter && hasMoreOrders) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
-  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
+  const shopifyNewCustomers = firstTimeCustomerIds.size;
+  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -93,7 +96,7 @@ function money(value: number, currency: string) {
   catch { return value.toFixed(2) + " " + currency; }
 }
 export default function AdsConnections() {
-  const { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
+  const { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const metaConnections = connections.filter((item) => item.provider === "meta");
   const totalsByCurrency = new Map<string, { spend: number; purchases: number; value: number }>();
@@ -102,6 +105,9 @@ export default function AdsConnections() {
     total.spend += row.spend; total.purchases += row.purchases; total.value += row.purchaseValue;
     totalsByCurrency.set(row.currency, total);
   }
+  const storeCurrencyMetaSpend = metaAds.filter((row) => row.currency === shopCurrency).reduce((sum, row) => sum + row.spend, 0);
+  const blendedMer = storeCurrencyMetaSpend > 0 ? shopifyTotalRevenue / storeCurrencyMetaSpend : null;
+  const blendedNewCustomerCost = shopifyNewCustomers > 0 && storeCurrencyMetaSpend > 0 ? storeCurrencyMetaSpend / shopifyNewCustomers : null;
   const windowPurchases = metaAttribution.reduce((sum, row) => sum + row.purchases, 0);
   const windowRevenue = metaAttribution.reduce((sum, row) => sum + row.purchaseValue, 0);
   const daily = new Map<string, { spend: number; value: number; impressions: number; clicks: number }>();
@@ -264,12 +270,18 @@ export default function AdsConnections() {
         {["1d_click", "7d_click", "1d_view", "7d_view"].map((window) => <s-button key={window} href={"/app/ads?range=" + days + "&window=" + window} variant={attributionWindow === window ? "primary" : "secondary"}>{window.replace("_", " ")}</s-button>)}
       </s-stack>
       <s-paragraph>Selected Meta attribution window: {attributionWindow}. These results are separate from Shopify's own order attribution.</s-paragraph>
+      <s-grid gridTemplateColumns="repeat(3,minmax(0,1fr))" gap="base">
+        <s-grid-item><s-section heading="Blended MER"><s-heading>{blendedMer === null ? "—" : blendedMer.toFixed(2) + "x"}</s-heading><s-text>Shopify store revenue ÷ Meta spend in {shopCurrency}</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Blended spend per new customer"><s-heading>{blendedNewCustomerCost === null ? "—" : money(blendedNewCustomerCost, shopCurrency)}</s-heading><s-text>Meta spend ÷ first-time Shopify customers</s-text></s-section></s-grid-item>
+        <s-grid-item><s-section heading="First-time customers"><s-heading>{shopifyNewCustomers.toLocaleString()}</s-heading><s-text>Customers whose first order is in this period</s-text></s-section></s-grid-item>
+      </s-grid>
+      <s-paragraph>These are blended efficiency indicators, not causal Meta attribution. Meta spend is included only for the store currency; first-time customers may have come from organic, email or other channels.</s-paragraph>
       <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
         <s-grid-item><s-section heading="Meta-attributed purchases"><s-heading>{windowPurchases.toFixed(0)}</s-heading><s-text>{money(windowRevenue, metaAttribution[0]?.currency || "USD")} attributed value</s-text></s-section></s-grid-item>
         <s-grid-item><s-section heading="Shopify orders with Meta source signals"><s-heading>{shopifyMetaOrders.toLocaleString()}</s-heading><s-text>{money(shopifyMetaRevenue, shopCurrency)} Shopify order revenue</s-text></s-section></s-grid-item>
       </s-grid>
       <s-paragraph>Comparison only: Meta uses its selected click/view attribution window; Shopify source signals use order landing-page UTM, referrer and source fields. They are different attribution methods, not a one-to-one order match. Shopify orders scanned: {shopifyTotalOrders.toLocaleString()} · total Shopify revenue: {money(shopifyTotalRevenue, shopCurrency)}.</s-paragraph>
-      {reconciliationCapped && <s-banner tone="warning">Shopify comparison reached the 500-order safety limit; the Shopify totals shown are partial.</s-banner>}
+      {reconciliationCapped && <s-banner tone="warning">Shopify comparison reached the 10,000-order safety limit; the Shopify totals shown are partial.</s-banner>}
       {metaAds.length === 0 ? <s-banner tone="info">No Meta insights have been synced for this period yet.</s-banner> : <></>}
     </s-section>
     <s-section heading="Daily performance trends">
