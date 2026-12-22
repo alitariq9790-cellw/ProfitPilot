@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, netRevenueAfterRefunds, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -10,7 +10,7 @@ const ORDERS_QUERY = `#graphql
       edges { cursor node {
         id
         createdAt
-        currentTotalPriceSet { shopMoney { amount currencyCode } }
+        currentTotalPriceSet { shopMoney { amount currencyCode } }\n        totalRefundedSet { shopMoney { amount currencyCode } }
         shippingAddress { countryCodeV2 provinceCode }
       } }
       pageInfo { hasNextPage endCursor }
@@ -121,10 +121,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     currency = body.data?.shop?.currencyCode ?? currency;
     for (const edge of body.data?.orders?.edges ?? []) {
       const order = edge.node;
-      const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+      const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);\n      const refunded = Number(order.totalRefundedSet?.shopMoney?.amount ?? 0);\n      const netRevenue = netRevenueAfterRefunds(amount, refunded);
       const country = order.shippingAddress?.countryCodeV2 ?? "";
       const province = order.shippingAddress?.provinceCode ?? "";
-      orders.push({ date: dayKey(new Date(order.createdAt)), revenue: Number.isFinite(amount) ? amount : 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
+      orders.push({ date: dayKey(new Date(order.createdAt)), revenue: netRevenue ?? 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
       scanned++;
     }
     hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
@@ -161,7 +161,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
   const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.date < trainingEndDate && point.spend > 0).length >= 14).slice(0, 6);
   const spendLookup = new Map(spendPoints.map((point) => [`${point.date}::${point.channel}`, point.spend]));
-  const target = buildDailyRevenueSeries(allDates, orders);\n  if (!target) throw new Error("MMM daily revenue series contains invalid dates or values.");
+  const target = buildDailyRevenueSeries(allDates, orders);
+  if (!target) throw new Error("MMM daily revenue series contains invalid dates or values.");
   const innerTrainEnd = Math.max(90, Math.floor(holdoutStart * 0.8));
   const adstockCandidates = [0.1, 0.3, 0.5, 0.7, 0.9];
   const transformChannel = (channel: string, decay: number, scaleEnd: number) => {
@@ -487,7 +488,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     residualLagOne,
     residualLagSeven,
     residualBiasPercent,
-    diagnostics: [\n      ...dataQualityDiagnostics,
+    diagnostics: [
+      ...dataQualityDiagnostics,
       ...(holdoutCoverage !== null && (holdoutCoverage < 85 || holdoutCoverage > 99) ? ["Prediction intervals are poorly calibrated on the holdout period; review model assumptions and uncertainty."] : []),
       ...(residualLagOne !== null && Math.abs(residualLagOne) >= 0.3 ? ["Meaningful one-day residual autocorrelation detected; independent daily errors may be unsuitable."] : []),
       ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation detected; weekday controls may not capture the full seasonal pattern."] : []),
@@ -501,7 +503,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...channelCorrelations.map((pair) => `${pair.first} and ${pair.second} spend are highly correlated (r=${pair.correlation.toFixed(2)}); separate channel contribution estimates may be unstable.`),
       ...modelChannels.flatMap((channel, index) => channelVifs[index] !== null && channelVifs[index] >= 5 ? [`${channel} has a training-period variance inflation factor of ${channelVifs[index]!.toFixed(1)}; its contribution estimate may be unstable after accounting for other model controls.`] : []),
     ],
-    dataQuality: { revenueSpikes, spendSpikes },\n    holdoutDays: holdoutTarget.length,
+    dataQuality: { revenueSpikes, spendSpikes },
+    holdoutDays: holdoutTarget.length,
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
