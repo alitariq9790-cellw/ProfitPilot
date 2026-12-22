@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { evaluateMmmDecisionReadiness, fitBayesianRidge, solve } from "../lib/mmm.server";
+import { buildDailyRevenueSeries, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -154,8 +154,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     spendPoints.push({ date, channel, spend });
   }
 
-  const revenueByDate = new Map<string, number>();
-  for (const order of orders) revenueByDate.set(order.date, (revenueByDate.get(order.date) ?? 0) + order.revenue);
   const allDates: string[] = [];
   for (let offset = 364; offset >= 0; offset--) { const date = new Date(now.getTime()); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
   const holdoutStart = Math.floor(allDates.length * 0.8);
@@ -163,18 +161,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
   const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.date < trainingEndDate && point.spend > 0).length >= 14).slice(0, 6);
   const spendLookup = new Map(spendPoints.map((point) => [`${point.date}::${point.channel}`, point.spend]));
-  const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
+  const target = buildDailyRevenueSeries(allDates, orders);\n  if (!target) throw new Error("MMM daily revenue series contains invalid dates or values.");
   const innerTrainEnd = Math.max(90, Math.floor(holdoutStart * 0.8));
   const adstockCandidates = [0.1, 0.3, 0.5, 0.7, 0.9];
   const transformChannel = (channel: string, decay: number, scaleEnd: number) => {
-    let adstock = 0;
-    const values = allDates.map((date) => {
-      adstock = (spendLookup.get(`${date}::${channel}`) ?? 0) + decay * adstock;
-      return Math.log1p(adstock);
-    });
-    const sorted = values.slice(0, scaleEnd).sort((a, b) => a - b);
-    const scale = sorted[Math.floor(sorted.length * 0.9)] || 1;
-    return values.map((value) => value / scale);
+    const dailySpend = allDates.map((date) => spendLookup.get(`${date}::${channel}`) ?? 0);
+    return transformSpendWithAdstock(dailySpend, decay, scaleEnd) ?? [];
   };
   const baseline = new Map(channels.map((channel) => [channel, transformChannel(channel, 0.5, innerTrainEnd)]));
   const modelChannels = channels.filter((channel) => {
