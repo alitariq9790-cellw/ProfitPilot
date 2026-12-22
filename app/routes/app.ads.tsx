@@ -207,6 +207,11 @@ export default function AdsConnections() {
     return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
   const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
+  const campaignNameCounts = new Map<string, number>();
+  for (const row of metaAds) {
+    const key = (row.campaignName || "").trim().toLowerCase();
+    if (key) campaignNameCounts.set(key, (campaignNameCounts.get(key) || 0) + 1);
+  }
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
   const byAd = new Map<string, any>();
@@ -223,7 +228,8 @@ export default function AdsConnections() {
       item.spend += row.spend; item.impressions += row.impressions; item.clicks += row.clicks;
       item.linkClicks += row.linkClicks; item.purchases += row.purchases; item.purchaseValue += row.purchaseValue;
       if (map === byCampaign) {
-        const shopifyMatch = shopifyCampaignByName.get(String(name).toLowerCase());
+        const campaignNameKey = String(name).trim().toLowerCase();
+        const shopifyMatch = row.currency === shopCurrency && campaignNameCounts.get(campaignNameKey) === 1 ? shopifyCampaignByName.get(campaignNameKey) : undefined;
         if (shopifyMatch) Object.assign(item, { shopifyRevenue: shopifyMatch.revenue, shopifyOrders: shopifyMatch.orders, knownOrderCosts: shopifyMatch.knownCosts, ordersWithKnownCosts: shopifyMatch.ordersWithCost, estimatedContribution: shopifyMatch.revenue - shopifyMatch.knownCosts - item.spend, contributionRoas: item.spend > 0 ? (shopifyMatch.revenue - shopifyMatch.knownCosts - item.spend) / item.spend : null });
       }
       map.set(groupedKey, item);
