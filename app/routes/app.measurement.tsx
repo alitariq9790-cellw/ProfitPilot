@@ -489,8 +489,27 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const correlation = varianceA > 0 && varianceB > 0 ? covariance / Math.sqrt(varianceA * varianceB) : null;
     if (correlation !== null && Math.abs(correlation) >= 0.85) channelCorrelations.push({ first: modelChannels[first], second: modelChannels[second], correlation });
   }
+  const modelAvailable = Boolean(!hasNext && fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0);
+  const decisionReasons = [
+    ...(mmmBeatsBaseline !== true ? ["MMM must outperform the best simple holdout baseline before channel estimates are used for budget decisions."] : []),
+    ...(baselineImprovementPercent !== null && baselineImprovementPercent < 5 ? ["Predictive improvement over the best baseline is below the 5% minimum."] : []),
+    ...(holdoutWape === null || holdoutWape >= 50 ? ["Holdout WAPE is missing or at least 50%."] : []),
+    ...(holdoutCoverage === null || holdoutCoverage < 85 || holdoutCoverage > 99 ? ["Holdout predictive interval coverage is outside the acceptable 85–99% diagnostic band."] : []),
+    ...(residualLagOne !== null && Math.abs(residualLagOne) >= 0.3 ? ["One-day residual autocorrelation exceeds the reliability threshold."] : []),
+    ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation exceeds the reliability threshold."] : []),
+    ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Mean holdout bias exceeds 10% of actual revenue."] : []),
+    ...(unstableRankingChannels.length ? ["Channel rankings are unstable across historical training windows."] : []),
+    ...(bootstrapUncertainChannels.length ? ["One or more channel bootstrap ranges cross zero or have weak sign consistency."] : []),
+    ...(unstablePriorChannels.length ? ["One or more channel estimates are sensitive to the Bayesian prior."] : []),
+    ...(channelCorrelations.length ? ["Channel spend is highly correlated, making separate channel contributions difficult to distinguish."] : []),
+    ...(channelVifs.some((value) => value !== null && value >= 10) ? ["At least one channel has severe multicollinearity (VIF ≥ 10)."] : []),
+    ...(adstockValidationFolds < 2 || adstockValidationWape === null ? ["Insufficient rolling-origin validation to select adstock reliably."] : []),
+  ];
+  const decisionReady = modelAvailable && decisionReasons.length === 0;
   const model = {
-    available: Boolean(!hasNext && fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0),
+    available: modelAvailable,
+    decisionReady,
+    decisionReasons,
     days: allDates.length,
     orders: orders.length,
     r2: fit?.r2 ?? null,
@@ -614,6 +633,8 @@ export default function MeasurementLab() {
     <s-section heading="Marketing mix modeling (MMM)">
       <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, channel-specific adstock decay rates selected using expanding-window rolling validation, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
+        {!d.model.decisionReady && <s-banner tone="warning"><s-stack gap="tight"><s-text>Exploratory results only — do not use these channel rankings as automated budget recommendations.</s-text>{d.model.decisionReasons.map((reason: string) => <s-text key={reason}>{reason}</s-text>)}</s-stack></s-banner>}
+        {d.model.decisionReady && <s-banner tone="success">Reliability checks passed for this dataset. Channel estimates are suitable for further review, but remain observational and are not causal ROAS.</s-banner>}
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
           <s-grid-item><s-section heading="Shopify revenue"><s-heading>{money(d.model.actualRevenue, d.currency)}</s-heading><s-text>365-day observed outcome</s-text></s-section></s-grid-item>
@@ -627,7 +648,7 @@ export default function MeasurementLab() {
       </>}
       {d.model.bestBaselineWape !== null && <s-paragraph>Holdout benchmark — MMM WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%; weekly seasonal-naive: {d.model.weeklyNaiveWape?.toFixed(1) ?? "—"}%; training-mean: {d.model.trainingMeanWape?.toFixed(1) ?? "—"}%. {d.model.mmmBeatsBaseline ? "MMM outperformed" : "MMM did not outperform"} the best simple baseline{d.model.baselineImprovementPercent === null ? "" : " by " + d.model.baselineImprovementPercent.toFixed(1) + "%"}. This compares forecasts, not causal marketing impact.</s-paragraph>}
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>
-      {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="tight">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}}
+      {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="tight">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}
       <s-banner tone="info">Posterior predictive intervals include observation noise and coefficient uncertainty, but the model assumes conditionally independent Gaussian errors. Residual autocorrelation, promotions, pricing, stock availability, holidays, correlated spend and omitted variables can undermine calibration. This remains observational, not causal.</s-banner>
     </s-section>
     <s-section heading="Geo lift / incrementality study">
