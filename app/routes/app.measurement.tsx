@@ -1,0 +1,253 @@
+import type { LoaderFunctionArgs } from "react-router";
+import { Form, useLoaderData } from "react-router";
+import { authenticate } from "../shopify.server";
+import prisma from "../db.server";
+
+const ORDERS_QUERY = `#graphql
+  query MeasurementOrders($after: String, $query: String!) {
+    orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: false, query: $query) {
+      edges { cursor node {
+        id
+        createdAt
+        currentTotalPriceSet { shopMoney { amount currencyCode } }
+        shippingAddress { countryCodeV2 provinceCode }
+      } }
+      pageInfo { hasNextPage endCursor }
+    }
+    shop { currencyCode }
+  }
+`;
+
+type DailyOrder = { date: string; revenue: number; region: string };
+type SpendPoint = { date: string; channel: string; spend: number };
+
+function dayKey(date: Date) { return date.toISOString().slice(0, 10); }
+function parseDate(value: string | null, fallback: Date) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback;
+  const date = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(date.getTime()) ? date : fallback;
+}
+function canonicalChannel(value: string) {
+  const channel = value.toLowerCase().replace(/\\s+ads?$/i, "").trim();
+  if (channel.includes("facebook") || channel.includes("instagram") || channel === "meta") return "Meta";
+  if (channel.includes("google")) return "Google";
+  if (channel.includes("tiktok")) return "TikTok";
+  if (channel.includes("pinterest")) return "Pinterest";
+  if (channel.includes("snap")) return "Snapchat";
+  if (channel.includes("amazon")) return "Amazon";
+  return channel ? channel.charAt(0).toUpperCase() + channel.slice(1) : "Other";
+}
+function solve(matrix: number[][], vector: number[]) {
+  const n = vector.length;
+  const a = matrix.map((row, i) => [...row, vector[i]]);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < n; row++) if (Math.abs(a[row][col]) > Math.abs(a[pivot][col])) pivot = row;
+    if (Math.abs(a[pivot][col]) < 1e-10) return null;
+    [a[col], a[pivot]] = [a[pivot], a[col]];
+    const divisor = a[col][col];
+    for (let j = col; j <= n; j++) a[col][j] /= divisor;
+    for (let row = 0; row < n; row++) {
+      if (row === col) continue;
+      const factor = a[row][col];
+      for (let j = col; j <= n; j++) a[row][j] -= factor * a[col][j];
+    }
+  }
+  return a.map((row) => row[n]);
+}
+function fitRidge(features: number[][], target: number[], ridge = 8) {
+  const width = features[0]?.length ?? 0;
+  if (!width || target.length <= width + 14) return null;
+  const xtx = Array.from({ length: width }, () => Array(width).fill(0));
+  const xty = Array(width).fill(0);
+  for (let r = 0; r < features.length; r++) for (let i = 0; i < width; i++) {
+    xty[i] += features[r][i] * target[r];
+    for (let j = 0; j < width; j++) xtx[i][j] += features[r][i] * features[r][j];
+  }
+  for (let i = 1; i < width; i++) xtx[i][i] += ridge;
+  const beta = solve(xtx, xty);
+  if (!beta) return null;
+  const predictions = features.map((row) => row.reduce((sum, value, i) => sum + value * beta[i], 0));
+  const mean = target.reduce((sum, value) => sum + value, 0) / target.length;
+  const residual = target.reduce((sum, value, i) => sum + (value - predictions[i]) ** 2, 0);
+  const total = target.reduce((sum, value) => sum + (value - mean) ** 2, 0);
+  return { beta, predictions, r2: total > 0 ? 1 - residual / total : 0 };
+}
+function money(value: number, currency: string) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
+}
+function splitRegions(value: string | null) {
+  return [...new Set((value ?? "").split(",").map((item) => item.trim().toUpperCase()).filter((item) => /^[A-Z]{2}-[A-Z0-9-]{1,8}$/.test(item)))];
+}
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const now = new Date();
+  const today = dayKey(now);
+  const defaultStart = new Date(now); defaultStart.setUTCDate(defaultStart.getUTCDate() - 28);
+  const postStart = parseDate(url.searchParams.get("postStart"), defaultStart);
+  const postEnd = parseDate(url.searchParams.get("postEnd"), now);
+  const preDays = Math.min(90, Math.max(14, Number(url.searchParams.get("preDays")) || 28));
+  const treatment = splitRegions(url.searchParams.get("treatment"));
+  const control = splitRegions(url.searchParams.get("control"));
+  const since = new Date(now); since.setUTCDate(since.getUTCDate() - 365);
+  const query = `created_at:>=${since.toISOString()}`;
+  const orders: DailyOrder[] = [];
+  let after: string | null = null, hasNext = true, scanned = 0, currency = "USD";
+  while (hasNext && scanned < 10000) {
+    const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+    const body = await response.json();
+    if (body.errors?.length) throw new Error(body.errors.map((error: { message: string }) => error.message).join("; "));
+    currency = body.data?.shop?.currencyCode ?? currency;
+    for (const edge of body.data?.orders?.edges ?? []) {
+      const order = edge.node;
+      const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+      const country = order.shippingAddress?.countryCodeV2 ?? "";
+      const province = order.shippingAddress?.provinceCode ?? "";
+      orders.push({ date: dayKey(new Date(order.createdAt)), revenue: Number.isFinite(amount) ? amount : 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
+      scanned++;
+    }
+    hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
+    after = body.data?.orders?.pageInfo?.endCursor ?? null;
+    if (!after && hasNext) throw new Error("Shopify order pagination stopped unexpectedly.");
+  }
+
+  const [providerSpend, manualSpend] = await Promise.all([
+    prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
+    prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
+  ]);
+  const spendByKey = new Map<string, number>();
+  const providerKeys = new Set<string>();
+  const spendPoints: SpendPoint[] = [];
+  for (const item of providerSpend) {
+    const date = dayKey(item.spendDate), channel = canonicalChannel(item.provider), key = `${date}::${channel}`;
+    providerKeys.add(key);
+    spendByKey.set(key, (spendByKey.get(key) ?? 0) + item.spend);
+  }
+  for (const item of manualSpend) {
+    const date = dayKey(item.spendDate), channel = canonicalChannel(item.channel), key = `${date}::${channel}`;
+    if (providerKeys.has(key)) continue;
+    spendByKey.set(key, (spendByKey.get(key) ?? 0) + item.amount);
+  }
+  for (const [key, spend] of spendByKey) {
+    const [date, channel] = key.split("::");
+    spendPoints.push({ date, channel, spend });
+  }
+
+  const revenueByDate = new Map<string, number>();
+  for (const order of orders) revenueByDate.set(order.date, (revenueByDate.get(order.date) ?? 0) + order.revenue);
+  const allDates: string[] = [];
+  for (let offset = 364; offset >= 0; offset--) { const date = new Date(now); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
+  const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
+  const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.spend > 0).length >= 14).slice(0, 6);
+  const spendLookup = new Map(spendPoints.map((point) => [`${point.date}::${point.channel}`, point.spend]));
+  const transformed = new Map<string, number[]>();
+  for (const channel of channels) {
+    let adstock = 0;
+    const values = allDates.map((date) => {
+      adstock = (spendLookup.get(`${date}::${channel}`) ?? 0) + 0.5 * adstock;
+      return Math.log1p(adstock);
+    });
+    const sorted = [...values].sort((a, b) => a - b);
+    const scale = sorted[Math.floor(sorted.length * 0.9)] || 1;
+    transformed.set(channel, values.map((value) => value / scale));
+  }
+  const modelChannels = channels.filter((channel) => {
+    const values = transformed.get(channel) ?? [];
+    return values.filter((value) => value > 0).length >= 14 && Math.max(...values) > 0;
+  });
+  const featureRows = allDates.map((date, index) => {
+    const trend = index / Math.max(1, allDates.length - 1);
+    const weekday = new Date(date + "T00:00:00.000Z").getUTCDay();
+    return [1, trend, ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transformed.get(channel)?.[index] ?? 0)];
+  });
+  const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
+  const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
+  const channelResults = fit ? modelChannels.map((channel, index) => {
+    const contribution = fit.beta[8 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
+    const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
+    return { channel, contribution, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
+  }).sort((a, b) => b.contribution - a.contribution) : [];
+  const model = {
+    available: Boolean(fit && orders.length >= 90 && modelChannels.length > 0),
+    days: allDates.length,
+    orders: orders.length,
+    r2: fit?.r2 ?? null,
+    channels: channelResults,
+    predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
+    actualRevenue: target.reduce((sum, value) => sum + value, 0),
+    note: orders.length >= 90 && fit ? "Exploratory ridge-regression MMM with 50% weekly adstock, log saturation transform, linear trend and weekday controls. Directional estimates only." : "At least 90 days of Shopify orders and 14 active spend days per channel are needed before fitting the exploratory model.",
+  };
+
+  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; note: string } = null;
+  if (treatment.length && control.length) {
+    const preStart = new Date(postStart); preStart.setUTCDate(preStart.getUTCDate() - preDays);
+    const geoTotals = new Map<string, number>();
+    for (const order of orders) if (order.region) {
+      const period = order.date >= dayKey(preStart) && order.date < dayKey(postStart) ? "pre" : order.date >= dayKey(postStart) && order.date <= dayKey(postEnd) ? "post" : "";
+      if (period) {
+        const key = `${order.region}::${period}`;
+        geoTotals.set(key, (geoTotals.get(key) ?? 0) + order.revenue);
+      }
+    }
+    const average = (regions: string[], period: "pre" | "post", days: number) => regions.reduce((sum, region) => sum + (geoTotals.get(`${region}::${period}`) ?? 0), 0) / (regions.length * days);
+    const postDays = Math.max(1, Math.floor((postEnd.getTime() - postStart.getTime()) / 86400000) + 1);
+    const treatmentPre = average(treatment, "pre", preDays), treatmentPost = average(treatment, "post", postDays);
+    const controlPre = average(control, "pre", preDays), controlPost = average(control, "post", postDays);
+    const liftPerRegionDay = (treatmentPost - treatmentPre) - (controlPost - controlPre);
+    const liftPercent = treatmentPre > 0 ? liftPerRegionDay / treatmentPre * 100 : null;
+    const valid = treatment.length >= 2 && control.length >= 2 && postStart > preStart && postEnd >= postStart && postEnd <= now && !hasNext;
+    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, note: valid ? "Difference-in-differences estimate using Shopify shipping regions. This is a GeoLift-style directional study, not Meta's GeoLift package or a randomized causal test. Validate parallel pre-trends, region balance, promotions, stockouts and seasonality before acting." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
+  }
+  return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
+};
+
+export default function MeasurementLab() {
+  const d = useLoaderData<typeof loader>();
+  return <s-page heading="Marketing measurement lab">
+    <s-section heading="Marketing mix modeling (MMM)">
+      <s-paragraph>Estimates how channel spend relates to total Shopify revenue over time, beyond last-click or platform-reported conversions. This first model uses daily store revenue, connected-provider spend and manual spend, weekly adstock, saturation, trend and weekday controls.</s-paragraph>
+      {!d.model.available ? <s-banner tone="warning">{d.model.note} Connect ad accounts or enter historical marketing spend to build a usable time series.</s-banner> : <>
+        <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
+          <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample explanatory fit, not causal accuracy</s-text></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Shopify revenue"><s-heading>{money(d.model.actualRevenue, d.currency)}</s-heading><s-text>365-day observed outcome</s-text></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item>
+        </s-grid>
+        <s-table>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
+          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
+        </s-table>
+      </>}
+      <s-banner tone="info">MMM estimates are observational. Correlated spend, promotions, pricing, stock availability, holidays and channel mix can bias results. This is not a causal experiment, and model coefficients should not be treated as guaranteed incremental sales.</s-banner>
+    </s-section>
+    <s-section heading="Geo lift / incrementality study">
+      <s-paragraph>Compare revenue changes in selected treatment regions against control regions using a difference-in-differences estimator. Enter Shopify shipping-region codes such as US-CA, US-NY or GB-LND. Use comparable regions with similar pre-test trends.</s-paragraph>
+      <Form method="get">
+        <s-stack gap="base">
+          <label>Treatment regions (comma-separated) <input name="treatment" defaultValue={d.params.treatment} placeholder="US-CA, US-NY" /></label>
+          <label>Control regions (comma-separated) <input name="control" defaultValue={d.params.control} placeholder="US-TX, US-FL" /></label>
+          <label>Test start date <input name="postStart" type="date" defaultValue={d.params.postStart} required /></label>
+          <label>Test end date <input name="postEnd" type="date" defaultValue={d.params.postEnd} required /></label>
+          <label>Pre-test period (days) <input name="preDays" type="number" min="14" max="90" defaultValue={d.params.preDays} /></label>
+          <s-button variant="primary" submit>Run geo lift analysis</s-button>
+        </s-stack>
+      </Form>
+      {d.geo && <>
+        {!d.geo.available ? <s-banner tone="warning">{d.geo.note}</s-banner> : <>
+          <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
+            <s-grid-item><s-section heading="Estimated lift"><s-heading>{d.geo.liftPercent === null ? "—" : d.geo.liftPercent.toFixed(1) + "%"}</s-heading><s-text>Difference-in-differences vs treatment pre-period</s-text></s-section></s-grid-item>
+            <s-grid-item><s-section heading="Incremental revenue"><s-heading>{money(d.geo.incrementalRevenue, d.currency)}</s-heading><s-text>Estimated over treatment regions and test days</s-text></s-section></s-grid-item>
+            <s-grid-item><s-section heading="Daily lift / region"><s-heading>{money(d.geo.liftPerRegionDay, d.currency)}</s-heading><s-text>Adjusted for control-region change</s-text></s-section></s-grid-item>
+          </s-grid>
+          <s-table><s-table-header-row><s-table-header>Group</s-table-header><s-table-header>Pre-period daily revenue / region</s-table-header><s-table-header>Test-period daily revenue / region</s-table-header></s-table-header-row>
+            <s-table-body><s-table-row><s-table-cell>Treatment ({d.geo.treatment.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.treatmentPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.treatmentPost, d.currency)}</s-table-cell></s-table-row><s-table-row><s-table-cell>Control ({d.geo.control.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.controlPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.controlPost, d.currency)}</s-table-cell></s-table-row></s-table-body>
+          </s-table>
+        </>}
+        <s-banner tone="info">{d.geo.note}</s-banner>
+      </>}
+      {d.capped && <s-banner tone="warning">The Shopify order scan reached 10,000 orders. Geo results are disabled because the input data is incomplete.</s-banner>}
+    </s-section>
+    <s-section><s-paragraph>Data coverage: {d.scanned.toLocaleString()} Shopify orders scanned. Geo studies use shipping country/province codes and exclude orders without a valid shipping region. MMM uses one store currency and provider/manual daily spend.</s-paragraph></s-section>
+  </s-page>;
+}
