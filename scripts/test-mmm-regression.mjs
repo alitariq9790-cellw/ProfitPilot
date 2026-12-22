@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildDailyRevenueSeries, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
 
 const rows = [];
 const target = [];
@@ -124,3 +124,15 @@ assert.ok(adstock[3] > adstock[2], "new spend should increase transformed exposu
 assert.equal(transformSpendWithAdstock([10, -1, 2], 0.5, 2), null, "negative spend should be rejected");
 assert.equal(transformSpendWithAdstock([10, 2], 1, 2), null, "non-decaying unit persistence should be rejected");
 assert.equal(transformSpendWithAdstock([10, 2], 0.5, 3), null, "scale window beyond series should be rejected");
+
+
+// Abrupt changes are flagged for review, not silently removed: promotions and
+// campaign launches can be genuine effects, while imports can also create spikes.
+const spikeDates = Array.from({ length: 35 }, (_, index) => `2026-02-${String(index + 1).padStart(2, "0")}`);
+const stableThenBurst = Array(34).fill(100).concat([650]);
+const detectedSpikes = detectDailySpikes(spikeDates, stableThenBurst);
+assert.equal(detectedSpikes.length, 1, "a large one-day revenue/spend burst should be flagged");
+assert.equal(detectedSpikes[0].date, spikeDates[34], "spike diagnostic should identify the exact date");
+assert.equal(detectedSpikes[0].baseline, 100, "spike diagnostic should use prior-window median baseline");
+assert.equal(detectDailySpikes(spikeDates, Array(35).fill(100)).length, 0, "stable series should not create spike warnings");
+assert.equal(detectDailySpikes(spikeDates, Array(35).fill(-1)).length, 0, "invalid negative series should fail closed without spikes");
