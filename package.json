@@ -36,7 +36,8 @@
     "migrate:server-js": "node scripts/transpile-typescript-module.mjs app/lib/profit.server.ts app/lib/profit.server.js && node scripts/transpile-typescript-module.mjs app/lib/sync-queue.server.ts app/lib/sync-queue.server.js && node scripts/transpile-typescript-module.mjs app/lib/pdf.server.ts app/lib/pdf.server.js",
     "preview": "npm run build && vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "cf-typegen": "wrangler types && react-router typegen"
+    "cf-typegen": "wrangler types && react-router typegen",
+    "test:mmm": "node --experimental-strip-types scripts/test-mmm-regression.mjs"
   },
   "type": "module",
   "engines": {
