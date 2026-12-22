@@ -91,6 +91,14 @@ function posteriorPredictiveScale(row: number[], precision: number[][], variance
   const leverage = row.reduce((sum, value, index) => sum + value * solved[index], 0);
   return Math.sqrt(Math.max(0, varianceScale * (1 + leverage)));
 }
+function residualAutocorrelation(values: number[], lag: number) {
+  if (lag < 1 || values.length <= lag + 2) return null;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const denominator = values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
+  if (denominator <= 1e-12) return null;
+  const numerator = values.slice(lag).reduce((sum, value, index) => sum + (value - mean) * (values[index] - mean), 0);
+  return numerator / denominator;
+}
 function studentT95Critical(df: number) {
   // Cornish-Fisher expansion around the two-sided 97.5% normal quantile.
   const z = 1.959963984540054;
@@ -240,8 +248,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const holdoutResiduals = holdoutTarget.map((value, index) => value - (holdoutPredictions[index] ?? 0));
   const residualMean = holdoutResiduals.reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutResiduals.length);
   const residualVariance = holdoutResiduals.reduce((sum, value) => sum + (value - residualMean) ** 2, 0);
-  const residualLagOne = holdoutResiduals.length > 2 && residualVariance > 0 ? holdoutResiduals.slice(1).reduce((sum, value, index) => sum + (value - residualMean) * (holdoutResiduals[index] - residualMean), 0) / residualVariance : null;
+  const residualLagOne = residualAutocorrelation(holdoutResiduals, 1);
+  const residualLagSeven = residualAutocorrelation(holdoutResiduals, 7);
   const holdoutMean = holdoutTarget.reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutTarget.length);
+  const residualBiasPercent = holdoutMean > 0 ? residualMean / holdoutMean * 100 : null;
   const holdoutTotal = holdoutTarget.reduce((sum, value) => sum + (value - holdoutMean) ** 2, 0);
   const holdoutResidual = holdoutTarget.reduce((sum, value, index) => sum + (value - (holdoutPredictions[index] ?? 0)) ** 2, 0);
   const holdoutR2 = trainingFit && holdoutTotal > 0 ? 1 - holdoutResidual / holdoutTotal : null;
@@ -265,6 +275,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     holdoutCoverage,
     holdoutIntervalWidth,
     residualLagOne,
+    residualLagSeven,
+    residualBiasPercent,
+    diagnostics: [
+      ...(holdoutCoverage !== null && (holdoutCoverage < 85 || holdoutCoverage > 99) ? ["Prediction intervals are poorly calibrated on the holdout period; review model assumptions and uncertainty."] : []),
+      ...(residualLagOne !== null && Math.abs(residualLagOne) >= 0.3 ? ["Meaningful one-day residual autocorrelation detected; independent daily errors may be unsuitable."] : []),
+      ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation detected; weekday controls may not capture the full seasonal pattern."] : []),
+      ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Holdout predictions show material average bias relative to actual daily revenue."] : []),
+      ...(holdoutWape !== null && holdoutWape >= 50 ? ["Holdout WAPE is high; treat channel contribution estimates as low-confidence."] : []),
+    ],
     holdoutDays: holdoutTarget.length,
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
@@ -366,7 +385,8 @@ export default function MeasurementLab() {
           <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
-      {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 holdout residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)}. Strong residual autocorrelation suggests the independent-noise model is missing time structure. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>}
+      {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>
+      {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="tight">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}}
       <s-banner tone="info">Posterior predictive intervals include observation noise and coefficient uncertainty, but the model assumes conditionally independent Gaussian errors. Residual autocorrelation, promotions, pricing, stock availability, holidays, correlated spend and omitted variables can undermine calibration. This remains observational, not causal.</s-banner>
     </s-section>
     <s-section heading="Geo lift / incrementality study">
