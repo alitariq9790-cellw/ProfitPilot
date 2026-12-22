@@ -82,6 +82,25 @@ function fitRidge(features: number[][], target: number[], ridge = 8) {
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
 }
+function projectSimplex(values: number[]) {
+  const sorted = [...values].sort((a, b) => b - a);
+  let cumulative = 0, rho = 0;
+  for (let i = 0; i < sorted.length; i++) { cumulative += sorted[i]; if (sorted[i] - (cumulative - 1) / (i + 1) > 0) rho = i + 1; }
+  const theta = (sorted.slice(0, rho).reduce((sum, value) => sum + value, 0) - 1) / Math.max(1, rho);
+  return values.map((value) => Math.max(0, value - theta));
+}
+function fitSyntheticWeights(treated: number[], controls: number[][]) {
+  if (!controls.length || !treated.length || controls.some((series) => series.length !== treated.length)) return null;
+  let weights = controls.map(() => 1 / controls.length);
+  for (let iteration = 0; iteration < 1000; iteration++) {
+    const prediction = treated.map((_, day) => controls.reduce((sum, series, index) => sum + series[day] * weights[index], 0));
+    const gradient = controls.map((series) => 2 * series.reduce((sum, value, day) => sum + value * (prediction[day] - treated[day]), 0) / treated.length);
+    weights = projectSimplex(weights.map((weight, index) => weight - 0.00000001 * gradient[index]));
+  }
+  const fitted = treated.map((_, day) => controls.reduce((sum, series, index) => sum + series[day] * weights[index], 0));
+  const rmspe = Math.sqrt(treated.reduce((sum, value, day) => sum + (value - fitted[day]) ** 2, 0) / treated.length);
+  return { weights, rmspe };
+}
 function combinations<T>(items: T[], size: number): T[][] {
   const result: T[][] = [];
   const visit = (start: number, chosen: T[]) => {
@@ -198,15 +217,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory Bayesian-style ridge regression with approximate coefficient posterior intervals, 50% weekly adstock, log saturation, trend and weekday controls. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
-  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; note: string } = null;
+  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticWeights: number[]; note: string } = null;
   if (treatment.length && control.length) {
     const preStart = new Date(postStart.getTime()); preStart.setUTCDate(preStart.getUTCDate() - preDays);
     const geoTotals = new Map<string, number>();
+    const regionDaily = new Map<string, number>();
     for (const order of orders) if (order.region) {
       const period = order.date >= dayKey(preStart) && order.date < dayKey(postStart) ? "pre" : order.date >= dayKey(postStart) && order.date <= dayKey(postEnd) ? "post" : "";
       if (period) {
         const key = `${order.region}::${period}`;
         geoTotals.set(key, (geoTotals.get(key) ?? 0) + order.revenue);
+        const dailyKey = order.region + "::" + order.date;
+        regionDaily.set(dailyKey, (regionDaily.get(dailyKey) ?? 0) + order.revenue);
       }
     }
     const average = (regions: string[], period: "pre" | "post", days: number) => regions.reduce((sum, region) => sum + (geoTotals.get(`${region}::${period}`) ?? 0), 0) / (regions.length * days);
@@ -227,8 +249,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       if (Math.abs(placeboLift) >= Math.abs(liftPerRegionDay) - 1e-9) extreme++;
     }
     const permutationPValue = assignments.length ? (extreme + 1) / (assignments.length + 1) : null;
+    const preDates = Array.from({ length: preDays }, (_, index) => { const date = new Date(preStart); date.setUTCDate(date.getUTCDate() + index); return dayKey(date); });
+    const postDates = Array.from({ length: postDays }, (_, index) => { const date = new Date(postStart); date.setUTCDate(date.getUTCDate() + index); return dayKey(date); });
+    const treatedPreSeries = preDates.map((date) => treatment.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / treatment.length);
+    const synthetic = fitSyntheticWeights(treatedPreSeries, control.map((region) => preDates.map((date) => regionDaily.get(region + "::" + date) ?? 0)));
+    const syntheticPost = synthetic ? postDates.map((date) => control.reduce((sum, region, index) => sum + (regionDaily.get(region + "::" + date) ?? 0) * synthetic.weights[index], 0)) : [];
+    const treatedPost = postDates.map((date) => treatment.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / treatment.length);
+    const syntheticLift = synthetic && syntheticPost.length ? treatedPost.reduce((sum, value, index) => sum + value - syntheticPost[index], 0) / syntheticPost.length : null;
+    const syntheticIncremental = syntheticLift === null ? null : syntheticLift * treatment.length * postDays;
     const valid = treatment.length >= 2 && control.length >= 2 && postStart > preStart && postEnd >= postStart && postEnd <= now && !hasNext;
-    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This is exploratory; region assignment is not randomized and the test does not remove confounding or validate parallel trends." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
+    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and region-label permutation test. It remains observational; region assignment is not randomized and confounding may remain." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
   return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
