@@ -305,6 +305,8 @@ export default function MeasurementLab() {
             <s-table-body><s-table-row><s-table-cell>Treatment ({d.geo.treatment.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.treatmentPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.treatmentPost, d.currency)}</s-table-cell></s-table-row><s-table-row><s-table-cell>Control ({d.geo.control.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.controlPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.controlPost, d.currency)}</s-table-cell></s-table-row></s-table-body>
           </s-table>
         </>}
+        <s-paragraph>Synthetic-control lift per treatment region/day: {d.geo.syntheticLiftPerRegionDay === null ? "Unavailable" : money(d.geo.syntheticLiftPerRegionDay, d.currency)} · Incremental revenue: {d.geo.syntheticIncrementalRevenue === null ? "Unavailable" : money(d.geo.syntheticIncrementalRevenue, d.currency)} · Pre-period RMSPE: {d.geo.syntheticPreRmspe === null ? "Unavailable" : money(d.geo.syntheticPreRmspe, d.currency)}</s-paragraph>
+        <s-paragraph>Synthetic control weights: {d.geo.syntheticWeights.map((weight, index) => `${d.geo!.control[index]} ${(weight * 100).toFixed(1)}%`).join(" · ")}</s-paragraph>
         <s-banner tone="info">{d.geo.note}</s-banner>
       </>}
       {d.capped && <s-banner tone="warning">The Shopify order scan reached 10,000 orders. Geo results are disabled because the input data is incomplete.</s-banner>}
