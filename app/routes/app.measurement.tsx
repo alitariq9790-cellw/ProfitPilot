@@ -82,6 +82,15 @@ function fitRidge(features: number[][], target: number[], ridge = 8) {
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
 }
+function combinations<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+  const visit = (start: number, chosen: T[]) => {
+    if (chosen.length === size) { result.push([...chosen]); return; }
+    for (let i = start; i <= items.length - (size - chosen.length); i++) visit(i + 1, [...chosen, items[i]]);
+  };
+  visit(0, []);
+  return result;
+}
 function splitRegions(value: string | null) {
   return [...new Set((value ?? "").split(",").map((item) => item.trim().toUpperCase()).filter((item) => /^[A-Z]{2}-[A-Z0-9-]{1,8}$/.test(item)))];
 }
@@ -188,7 +197,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory Bayesian-style ridge regression with approximate coefficient posterior intervals, 50% weekly adstock, log saturation, trend and weekday controls. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
-  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; note: string } = null;
+  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; note: string } = null;
   if (treatment.length && control.length) {
     const preStart = new Date(postStart.getTime()); preStart.setUTCDate(preStart.getUTCDate() - preDays);
     const geoTotals = new Map<string, number>();
@@ -205,8 +214,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const controlPre = average(control, "pre", preDays), controlPost = average(control, "post", postDays);
     const liftPerRegionDay = (treatmentPost - treatmentPre) - (controlPost - controlPre);
     const liftPercent = treatmentPre > 0 ? liftPerRegionDay / treatmentPre * 100 : null;
+    const allRegions = [...new Set([...treatment, ...control])];
+    const assignments = allRegions.length <= 12 ? combinations(allRegions, treatment.length) : [];
+    let extreme = 0;
+    for (const assignedTreatment of assignments) {
+      const assignedSet = new Set(assignedTreatment);
+      const assignedControl = allRegions.filter((region) => !assignedSet.has(region));
+      const tPre = average(assignedTreatment, "pre", preDays), tPost = average(assignedTreatment, "post", postDays);
+      const cPre = average(assignedControl, "pre", preDays), cPost = average(assignedControl, "post", postDays);
+      const placeboLift = (tPost - tPre) - (cPost - cPre);
+      if (Math.abs(placeboLift) >= Math.abs(liftPerRegionDay) - 1e-9) extreme++;
+    }
+    const permutationPValue = assignments.length ? (extreme + 1) / (assignments.length + 1) : null;
     const valid = treatment.length >= 2 && control.length >= 2 && postStart > preStart && postEnd >= postStart && postEnd <= now && !hasNext;
-    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, note: valid ? "Difference-in-differences estimate using Shopify shipping regions. This is a GeoLift-style directional study, not Meta's GeoLift package or a randomized causal test. Validate parallel pre-trends, region balance, promotions, stockouts and seasonality before acting." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
+    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This is exploratory; region assignment is not randomized and the test does not remove confounding or validate parallel trends." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
   return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
@@ -246,7 +267,7 @@ export default function MeasurementLab() {
           <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
             <s-grid-item><s-section heading="Estimated lift"><s-heading>{d.geo.liftPercent === null ? "—" : d.geo.liftPercent.toFixed(1) + "%"}</s-heading><s-text>Difference-in-differences vs treatment pre-period</s-text></s-section></s-grid-item>
             <s-grid-item><s-section heading="Incremental revenue"><s-heading>{money(d.geo.incrementalRevenue, d.currency)}</s-heading><s-text>Estimated over treatment regions and test days</s-text></s-section></s-grid-item>
-            <s-grid-item><s-section heading="Daily lift / region"><s-heading>{money(d.geo.liftPerRegionDay, d.currency)}</s-heading><s-text>Adjusted for control-region change</s-text></s-section></s-grid-item>
+            <s-grid-item><s-section heading="Daily lift / region"><s-heading>{money(d.geo.liftPerRegionDay, d.currency)}</s-heading><s-text>Adjusted for control-region change</s-text></s-section></s-grid-item>\n            <s-grid-item><s-section heading="Permutation p-value"><s-heading>{d.geo.permutationPValue === null ? "Unavailable" : d.geo.permutationPValue.toFixed(3)}</s-heading><s-text>{d.geo.assignmentsTested.toLocaleString()} region assignments; exploratory only</s-text></s-section></s-grid-item>
           </s-grid>
           <s-table><s-table-header-row><s-table-header>Group</s-table-header><s-table-header>Pre-period daily revenue / region</s-table-header><s-table-header>Test-period daily revenue / region</s-table-header></s-table-header-row>
             <s-table-body><s-table-row><s-table-cell>Treatment ({d.geo.treatment.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.treatmentPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.treatmentPost, d.currency)}</s-table-cell></s-table-row><s-table-row><s-table-cell>Control ({d.geo.control.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.controlPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.controlPost, d.currency)}</s-table-cell></s-table-row></s-table-body>
