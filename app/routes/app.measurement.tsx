@@ -94,10 +94,13 @@ function fitSyntheticWeights(treated: number[], controls: number[][]) {
   let weights = controls.map(() => 1 / controls.length);
   const lipschitzBound = 2 * controls.reduce((sum, series) => sum + series.reduce((inner, value) => inner + value * value, 0) / treated.length, 0);
   const stepSize = 1 / Math.max(1, lipschitzBound);
-  for (let iteration = 0; iteration < 1500; iteration++) {
+  for (let iteration = 0; iteration < 3000; iteration++) {
     const prediction = treated.map((_, day) => controls.reduce((sum, series, index) => sum + series[day] * weights[index], 0));
     const gradient = controls.map((series) => 2 * series.reduce((sum, value, day) => sum + value * (prediction[day] - treated[day]), 0) / treated.length);
-    weights = projectSimplex(weights.map((weight, index) => weight - stepSize * gradient[index]));
+    const nextWeights = projectSimplex(weights.map((weight, index) => weight - stepSize * gradient[index]));
+    const movement = Math.sqrt(nextWeights.reduce((sum, weight, index) => sum + (weight - weights[index]) ** 2, 0));
+    weights = nextWeights;
+    if (movement < 1e-9) break;
   }
   const fitted = treated.map((_, day) => controls.reduce((sum, series, index) => sum + series[day] * weights[index], 0));
   const rmspe = Math.sqrt(treated.reduce((sum, value, day) => sum + (value - fitted[day]) ** 2, 0) / treated.length);
@@ -264,7 +267,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const placeboLift = (tPost - tPre) - (cPost - cPre);
       if (Math.abs(placeboLift) >= Math.abs(liftPerRegionDay) - 1e-9) extreme++;
     }
-    const permutationPValue = assignments.length ? (extreme + 1) / (assignments.length + 1) : null;
+    // Every eligible region-label assignment is enumerated, so use the exact finite-sample proportion.
+    const permutationPValue = assignments.length ? extreme / assignments.length : null;
     const preDates = Array.from({ length: preDays }, (_, index) => { const date = new Date(preStart); date.setUTCDate(date.getUTCDate() + index); return dayKey(date); });
     const postDates = Array.from({ length: postDays }, (_, index) => { const date = new Date(postStart); date.setUTCDate(date.getUTCDate() + index); return dayKey(date); });
     const treatedPreSeries = preDates.map((date) => treatment.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / treatment.length);
@@ -298,13 +302,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
     const syntheticPlaceboPValue = syntheticPlacebosTested ? (syntheticPlaceboExtreme + 1) / (syntheticPlacebosTested + 1) : null;
     const preGapSeries = treatedPreSeries.map((value, index) => value - controlPreSeries[index]);
-    const preGapMean = preGapSeries.reduce((sum, value) => sum + value, 0) / Math.max(1, preGapSeries.length);
     const preGapSd = preGapSeries.length > 1 ? Math.sqrt(preGapSeries.reduce((sum, value) => sum + (value - preGapMean) ** 2, 0) / (preGapSeries.length - 1)) : null;
     const minimumDetectableLift = preGapSd === null ? null : (1.96 + 0.84) * preGapSd * Math.sqrt(1 / Math.max(1, preDays) + 1 / Math.max(1, postDays));
     const minimumDetectableLiftPercent = minimumDetectableLift !== null && treatmentPre > 0 ? minimumDetectableLift / treatmentPre * 100 : null;
     const disjointGroups = treatment.every((region) => !control.includes(region));
     const valid = treatment.length >= 2 && control.length >= 2 && disjointGroups && postStart > preStart && postEnd >= postStart && postStart <= now && postEnd <= now && preStart >= since && !hasNext;
-    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticPlaceboPValue, syntheticPlacebosTested, syntheticPostPreRatio, minimumDetectableLift, minimumDetectableLiftPercent, preTrendGap, treatedPreTrend, controlPreTrend, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and region-label permutation test. It remains observational; region assignment is not randomized and confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two distinct treatment and two control regions, dates within the 365-day data window, past test dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
+    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticPlaceboPValue, syntheticPlacebosTested, syntheticPostPreRatio, minimumDetectableLift, minimumDetectableLiftPercent, preTrendGap, treatedPreTrend, controlPreTrend, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and an exhaustive region-label permutation diagnostic. The assignment was not randomized, so its p-value is not a randomized-trial causal p-value; confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two distinct treatment and two control regions, dates within the 365-day data window, past test dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
   return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
@@ -347,7 +350,7 @@ export default function MeasurementLab() {
             <s-grid-item><s-section heading="Estimated lift"><s-heading>{d.geo.liftPercent === null ? "—" : d.geo.liftPercent.toFixed(1) + "%"}</s-heading><s-text>Difference-in-differences vs treatment pre-period</s-text></s-section></s-grid-item>
             <s-grid-item><s-section heading="Incremental revenue"><s-heading>{money(d.geo.incrementalRevenue, d.currency)}</s-heading><s-text>Estimated over treatment regions and test days</s-text></s-section></s-grid-item>
             <s-grid-item><s-section heading="Daily lift / region"><s-heading>{money(d.geo.liftPerRegionDay, d.currency)}</s-heading><s-text>Adjusted for control-region change</s-text></s-section></s-grid-item>
-            <s-grid-item><s-section heading="Permutation p-value"><s-heading>{d.geo.permutationPValue === null ? "Unavailable" : d.geo.permutationPValue.toFixed(3)}</s-heading><s-text>{d.geo.assignmentsTested.toLocaleString()} region assignments; exploratory only</s-text></s-section></s-grid-item>
+            <s-grid-item><s-section heading="Permutation p-value"><s-heading>{d.geo.permutationPValue === null ? "Unavailable" : d.geo.permutationPValue.toFixed(3)}</s-heading><s-text>{d.geo.assignmentsTested.toLocaleString()} exhaustive assignments; observational diagnostic</s-text></s-section></s-grid-item>
           </s-grid>
           <s-table><s-table-header-row><s-table-header>Group</s-table-header><s-table-header>Pre-period daily revenue / region</s-table-header><s-table-header>Test-period daily revenue / region</s-table-header></s-table-header-row>
             <s-table-body><s-table-row><s-table-cell>Treatment ({d.geo.treatment.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.treatmentPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.treatmentPost, d.currency)}</s-table-cell></s-table-row><s-table-row><s-table-cell>Control ({d.geo.control.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.controlPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.controlPost, d.currency)}</s-table-cell></s-table-row></s-table-body>
