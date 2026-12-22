@@ -410,7 +410,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     .map((fraction) => Math.floor(allDates.length * fraction))
     .filter((cutoff) => cutoff >= 90 && cutoff < holdoutStart))].sort((a, b) => a - b);
   const fullTrainingRanks = new Map([...modelChannels]
-    .sort((a, b) => (trainingFit?.beta[10 + modelChannels.indexOf(b)] ?? 0) - (trainingFit?.beta[10 + modelChannels.indexOf(a)] ?? 0))
+    .sort((a, b) => {
+      const exposureA = (transformed.get(a) ?? []).slice(0, holdoutStart).reduce((sum, value) => sum + value, 0);
+      const exposureB = (transformed.get(b) ?? []).slice(0, holdoutStart).reduce((sum, value) => sum + value, 0);
+      return (trainingFit?.beta[10 + modelChannels.indexOf(b)] ?? 0) * exposureB - (trainingFit?.beta[10 + modelChannels.indexOf(a)] ?? 0) * exposureA;
+    })
     .map((channel, index) => [channel, index + 1]));
   const stabilityRanks = new Map(modelChannels.map((channel) => [channel, [] as number[]]));
   const stabilityChanges = new Map(modelChannels.map((channel) => [channel, [] as number[]]));
