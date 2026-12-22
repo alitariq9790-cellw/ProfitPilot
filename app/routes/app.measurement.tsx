@@ -71,7 +71,13 @@ function fitRidge(features: number[][], target: number[], ridge = 8) {
   const mean = target.reduce((sum, value) => sum + value, 0) / target.length;
   const residual = target.reduce((sum, value, i) => sum + (value - predictions[i]) ** 2, 0);
   const total = target.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-  return { beta, predictions, r2: total > 0 ? 1 - residual / total : 0 };
+  const residualVariance = residual / Math.max(1, target.length - width);
+  const betaStd = beta.map((_, index) => {
+    const unit = Array.from({ length: width }, (_, i) => i === index ? 1 : 0);
+    const column = solve(xtx, unit);
+    return Math.sqrt(Math.max(0, residualVariance * (column?.[index] ?? 0)));
+  });
+  return { beta, betaStd, predictions, r2: total > 0 ? 1 - residual / total : 0 };
 }
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
@@ -167,7 +173,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const channelResults = fit ? modelChannels.map((channel, index) => {
     const contribution = fit.beta[8 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
-    return { channel, contribution, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
+    const exposure = (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
+    const uncertainty = 1.96 * (fit.betaStd[8 + index] ?? 0) * exposure;
+    return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const model = {
     available: Boolean(fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0),
@@ -177,7 +185,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge-regression MMM with 50% weekly adstock, log saturation transform, linear trend and weekday controls. Directional estimates only." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory Bayesian-style ridge regression with approximate coefficient posterior intervals, 50% weekly adstock, log saturation, trend and weekday controls. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; note: string } = null;
@@ -215,8 +223,8 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
-          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% interval</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
+          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
       <s-banner tone="info">MMM estimates are observational. Correlated spend, promotions, pricing, stock availability, holidays and channel mix can bias results. This is not a causal experiment, and model coefficients should not be treated as guaranteed incremental sales.</s-banner>
