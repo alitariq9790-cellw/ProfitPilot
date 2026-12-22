@@ -210,30 +210,51 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
   const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.date < trainingEndDate && point.spend > 0).length >= 14).slice(0, 6);
   const spendLookup = new Map(spendPoints.map((point) => [`${point.date}::${point.channel}`, point.spend]));
-  const transformed = new Map<string, number[]>();
-  for (const channel of channels) {
+  const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
+  const innerTrainEnd = Math.max(90, Math.floor(holdoutStart * 0.8));
+  const adstockCandidates = [0.1, 0.3, 0.5, 0.7, 0.9];
+  const transformChannel = (channel: string, decay: number, scaleEnd: number) => {
     let adstock = 0;
     const values = allDates.map((date) => {
-      adstock = (spendLookup.get(`${date}::${channel}`) ?? 0) + 0.5 * adstock;
+      adstock = (spendLookup.get(`${date}::${channel}`) ?? 0) + decay * adstock;
       return Math.log1p(adstock);
     });
-    const sorted = values.slice(0, holdoutStart).sort((a, b) => a - b);
+    const sorted = values.slice(0, scaleEnd).sort((a, b) => a - b);
     const scale = sorted[Math.floor(sorted.length * 0.9)] || 1;
-    transformed.set(channel, values.map((value) => value / scale));
-  }
+    return values.map((value) => value / scale);
+  };
+  const baseline = new Map(channels.map((channel) => [channel, transformChannel(channel, 0.5, innerTrainEnd)]));
   const modelChannels = channels.filter((channel) => {
-    const values = transformed.get(channel) ?? [];
+    const values = baseline.get(channel) ?? [];
     return values.slice(0, holdoutStart).filter((value) => value > 0).length >= 14 && Math.max(...values.slice(0, holdoutStart)) > 0;
   });
-  const featureRows = allDates.map((date, index) => {
+  const makeFeatureRows = (transforms: Map<string, number[]>) => allDates.map((date, index) => {
     const trend = index / Math.max(1, allDates.length - 1);
     const weekday = new Date(date + "T00:00:00.000Z").getUTCDay();
     const annualPhase = 2 * Math.PI * index / 365.25;
-    const annualSin = Math.sin(annualPhase);
-    const annualCos = Math.cos(annualPhase);
-    return [1, trend, annualSin, annualCos, ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transformed.get(channel)?.[index] ?? 0)];
+    return [1, trend, Math.sin(annualPhase), Math.cos(annualPhase), ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transforms.get(channel)?.[index] ?? 0)];
   });
-  const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
+  // Choose a single, interpretable carryover rate using a rolling-origin validation
+  // segment wholly inside the training window. The final holdout remains untouched.
+  let selectedAdstock = 0.5;
+  let adstockValidationWape: number | null = null;
+  for (const decay of adstockCandidates) {
+    const candidateTransforms = new Map(modelChannels.map((channel) => [channel, transformChannel(channel, decay, innerTrainEnd)]));
+    const candidateRows = makeFeatureRows(candidateTransforms);
+    const candidateFit = fitBayesianRidge(candidateRows.slice(0, innerTrainEnd), target.slice(0, innerTrainEnd));
+    if (!candidateFit) continue;
+    const validationActual = target.slice(innerTrainEnd, holdoutStart);
+    const validationPredicted = candidateRows.slice(innerTrainEnd, holdoutStart).map((row) => row.reduce((sum, value, index) => sum + value * candidateFit.beta[index], 0));
+    const denominator = validationActual.reduce((sum, value) => sum + Math.abs(value), 0);
+    if (!validationActual.length || denominator <= 0) continue;
+    const score = validationActual.reduce((sum, value, index) => sum + Math.abs(value - validationPredicted[index]), 0) / denominator * 100;
+    if (adstockValidationWape === null || score < adstockValidationWape) {
+      adstockValidationWape = score;
+      selectedAdstock = decay;
+    }
+  }
+  const transformed = new Map(modelChannels.map((channel) => [channel, transformChannel(channel, selectedAdstock, holdoutStart)]));
+  const featureRows = makeFeatureRows(transformed);
   const revenueDays = target.filter((value) => value > 0).length;
   const fit = modelChannels.length ? fitBayesianRidge(featureRows, target) : null;
   const trainingFit = modelChannels.length ? fitBayesianRidge(featureRows.slice(0, holdoutStart), target.slice(0, holdoutStart)) : null;
@@ -302,6 +323,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     orders: orders.length,
     r2: fit?.r2 ?? null,
     posteriorDf: fit?.posteriorDf ?? null,
+    adstockDecay: selectedAdstock,
+    adstockValidationWape,
     holdoutR2,
     holdoutWape,
     holdoutCoverage,
@@ -406,12 +429,12 @@ export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
-      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, linear trend, weekday effects and smooth annual seasonal controls. Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
+      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, a training-validated shared adstock decay, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
           <s-grid-item><s-section heading="Shopify revenue"><s-heading>{money(d.model.actualRevenue, d.currency)}</s-heading><s-text>365-day observed outcome</s-text></s-section></s-grid-item>
-          <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Selected adstock decay"><s-heading>{(d.model.adstockDecay * 100).toFixed(0)}%</s-heading><s-text>Inner training validation WAPE: {d.model.adstockValidationWape === null ? "Unavailable" : d.model.adstockValidationWape.toFixed(1) + "%"}</s-text></s-section></s-grid-item>
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
