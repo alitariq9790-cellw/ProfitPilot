@@ -141,3 +141,8 @@ export function detectDailySpikes(
   }
   return spikes;
 }
+
+export function netRevenueAfterRefunds(orderTotal: number, refundedTotal: number) {
+  if (!Number.isFinite(orderTotal) || !Number.isFinite(refundedTotal) || orderTotal < 0 || refundedTotal < 0) return null;
+  return Math.max(0, orderTotal - refundedTotal);
+}
