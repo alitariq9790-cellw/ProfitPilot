@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { fitBayesianRidge, solve } from "../lib/mmm.server";
+import { evaluateMmmDecisionReadiness, fitBayesianRidge, solve } from "../lib/mmm.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -446,22 +446,23 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (correlation !== null && Math.abs(correlation) >= 0.85) channelCorrelations.push({ first: modelChannels[first], second: modelChannels[second], correlation });
   }
   const modelAvailable = Boolean(!hasNext && fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0);
-  const decisionReasons = [
-    ...(mmmBeatsBaseline !== true ? ["MMM must outperform the best simple holdout baseline before channel estimates are used for budget decisions."] : []),
-    ...(baselineImprovementPercent !== null && baselineImprovementPercent < 5 ? ["Predictive improvement over the best baseline is below the 5% minimum."] : []),
-    ...(holdoutWape === null || holdoutWape >= 50 ? ["Holdout WAPE is missing or at least 50%."] : []),
-    ...(holdoutCoverage === null || holdoutCoverage < 85 || holdoutCoverage > 99 ? ["Holdout predictive interval coverage is outside the acceptable 85–99% diagnostic band."] : []),
-    ...(residualLagOne !== null && Math.abs(residualLagOne) >= 0.3 ? ["One-day residual autocorrelation exceeds the reliability threshold."] : []),
-    ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation exceeds the reliability threshold."] : []),
-    ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Mean holdout bias exceeds 10% of actual revenue."] : []),
-    ...(unstableRankingChannels.length ? ["Channel rankings are unstable across historical training windows."] : []),
-    ...(bootstrapUncertainChannels.length ? ["One or more channel bootstrap ranges cross zero or have weak sign consistency."] : []),
-    ...(unstablePriorChannels.length ? ["One or more channel estimates are sensitive to the Bayesian prior."] : []),
-    ...(channelCorrelations.length ? ["Channel spend is highly correlated, making separate channel contributions difficult to distinguish."] : []),
-    ...(channelVifs.some((value) => value !== null && value >= 10) ? ["At least one channel has severe multicollinearity (VIF ≥ 10)."] : []),
-    ...(adstockValidationFolds < 2 || adstockValidationWape === null ? ["Insufficient rolling-origin validation to select adstock reliably."] : []),
-  ];
-  const decisionReady = modelAvailable && decisionReasons.length === 0;
+  const { decisionReady, reasons: decisionReasons } = evaluateMmmDecisionReadiness({
+    modelAvailable,
+    mmmBeatsBaseline,
+    baselineImprovementPercent,
+    holdoutWape,
+    holdoutCoverage,
+    residualLagOne,
+    residualLagSeven,
+    residualBiasPercent,
+    unstableRankingCount: unstableRankingChannels.length,
+    bootstrapUncertainCount: bootstrapUncertainChannels.length,
+    unstablePriorCount: unstablePriorChannels.length,
+    highCorrelationCount: channelCorrelations.length,
+    severeVifCount: channelVifs.filter((value) => value !== null && value >= 10).length,
+    adstockValidationFolds,
+    adstockValidationWape,
+  });
   const model = {
     available: modelAvailable,
     decisionReady,
