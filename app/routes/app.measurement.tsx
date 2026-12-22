@@ -263,8 +263,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const uncertainty = critical * (fit.betaScale[8 + index] ?? 0) * exposure;
     return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
   }).sort((a, b) => b.contribution - a.contribution) : [];
+  const channelCorrelations: { first: string; second: string; correlation: number }[] = [];
+  for (let first = 0; first < modelChannels.length; first++) for (let second = first + 1; second < modelChannels.length; second++) {
+    const a = (transformed.get(modelChannels[first]) ?? []).slice(0, holdoutStart);
+    const b = (transformed.get(modelChannels[second]) ?? []).slice(0, holdoutStart);
+    const meanA = a.reduce((sum, value) => sum + value, 0) / Math.max(1, a.length);
+    const meanB = b.reduce((sum, value) => sum + value, 0) / Math.max(1, b.length);
+    const covariance = a.reduce((sum, value, index) => sum + (value - meanA) * (b[index] - meanB), 0);
+    const varianceA = a.reduce((sum, value) => sum + (value - meanA) ** 2, 0);
+    const varianceB = b.reduce((sum, value) => sum + (value - meanB) ** 2, 0);
+    const correlation = varianceA > 0 && varianceB > 0 ? covariance / Math.sqrt(varianceA * varianceB) : null;
+    if (correlation !== null && Math.abs(correlation) >= 0.85) channelCorrelations.push({ first: modelChannels[first], second: modelChannels[second], correlation });
+  }
   const model = {
-    available: Boolean(fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0),
+    available: Boolean(!hasNext && fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0),
     days: allDates.length,
     orders: orders.length,
     r2: fit?.r2 ?? null,
@@ -282,12 +294,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation detected; weekday controls may not capture the full seasonal pattern."] : []),
       ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Holdout predictions show material average bias relative to actual daily revenue."] : []),
       ...(holdoutWape !== null && holdoutWape >= 50 ? ["Holdout WAPE is high; treat channel contribution estimates as low-confidence."] : []),
+      ...channelCorrelations.map((pair) => `${pair.first} and ${pair.second} spend are highly correlated (r=${pair.correlation.toFixed(2)}); separate channel contribution estimates may be unstable.`),
     ],
     holdoutDays: holdoutTarget.length,
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Marginal 95% coefficient credible intervals use a Student-t critical value (Cornish-Fisher approximation) and are conditional on the specified model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: hasNext ? "The Shopify order scan reached 10,000 orders. MMM estimates are hidden because the revenue input is incomplete; narrow the reporting window or use a store with fewer orders." : orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Marginal 95% coefficient credible intervals use a Student-t critical value (Cornish-Fisher approximation) and are conditional on the specified model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticPlaceboPValue: number | null; syntheticPlacebosTested: number; syntheticPostPreRatio: number | null; minimumDetectableLift: number | null; minimumDetectableLiftPercent: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
@@ -372,7 +385,7 @@ export default function MeasurementLab() {
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
       <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, trend and weekday controls. The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
-      {!d.model.available ? <s-banner tone="warning">{d.model.note} Connect ad accounts or enter historical marketing spend to build a usable time series.</s-banner> : <>
+      {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
           <s-grid-item><s-section heading="Shopify revenue"><s-heading>{money(d.model.actualRevenue, d.currency)}</s-heading><s-text>365-day observed outcome</s-text></s-section></s-grid-item>
