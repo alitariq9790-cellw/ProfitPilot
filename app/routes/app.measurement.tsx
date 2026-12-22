@@ -451,6 +451,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     return { channel, fullRank, rankRange, rankMatch, contributionRangePercent, windows: ranks.length };
   });
   const unstableRankingChannels = stabilitySummary.filter((item) => item.rankRange !== null && item.rankRange >= 2);
+  const bootstrapUncertainChannels = bootstrapSummary.filter((item) => {
+    if (item.positiveShare === null || item.low === null || item.high === null) return false;
+    const crossesZero = item.low <= 0 && item.high >= 0;
+    const weakSign = item.positiveShare >= 30 && item.positiveShare <= 70;
+    return crossesZero || weakSign;
+  });
   const channelResults = fit ? modelChannels.map((channel, index) => {
     const contribution = fit.beta[10 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
@@ -494,6 +500,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Holdout predictions show material average bias relative to actual daily revenue."] : []),
       ...(holdoutWape !== null && holdoutWape >= 50 ? ["Holdout WAPE is high; treat channel contribution estimates as low-confidence."] : []),
       ...(unstableRankingChannels.length ? [`Channel contribution rankings shift by at least two positions across training windows: ${unstableRankingChannels.map((item) => item.channel).join(", ")}. Treat channel ordering as unstable.`] : []),
+      ...(bootstrapUncertainChannels.length ? [`Block-bootstrap estimates frequently cross zero or have weak sign consistency for: ${bootstrapUncertainChannels.map((item) => item.channel).join(", ")}. Avoid interpreting these channel contributions as reliably positive or negative.`] : []),
       ...(unstablePriorChannels.length ? [`Channel contribution estimates change by at least 25% across prior precision settings: ${unstablePriorChannels.map((item) => item.channel).join(", ")}. Treat these estimates as prior-sensitive.`] : []),
       ...channelCorrelations.map((pair) => `${pair.first} and ${pair.second} spend are highly correlated (r=${pair.correlation.toFixed(2)}); separate channel contribution estimates may be unstable.`),
       ...modelChannels.flatMap((channel, index) => channelVifs[index] !== null && channelVifs[index] >= 5 ? [`${channel} has a training-period variance inflation factor of ${channelVifs[index]!.toFixed(1)}; its contribution estimate may be unstable after accounting for other model controls.`] : []),
