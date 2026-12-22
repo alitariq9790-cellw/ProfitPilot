@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { evaluateMmmDecisionReadiness, fitBayesianRidge, solve } from "../app/lib/mmm.server.ts";
+import { buildDailyRevenueSeries, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
 
 const rows = [];
 const target = [];
@@ -100,3 +100,27 @@ assert.equal(rejected.decisionReady, false, "unreliable synthetic MMM must fail 
 assert.ok(rejected.reasons.length >= 10, "failed gate should explain multiple reliability failures");
 
 console.log("MMM end-to-end tests passed: training/holdout separation, baseline comparison, and decision-readiness gates.");
+
+
+// Production daily-series and adstock helpers: aggregate duplicate order dates,
+// fill missing dates with zero, ignore out-of-window orders, and reject invalid input.
+const dailySeries = buildDailyRevenueSeries(
+  ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"],
+  [
+    { date: "2026-01-01", revenue: 100 },
+    { date: "2026-01-01", revenue: -20 }, // net adjustment/refund representation
+    { date: "2026-01-03", revenue: 55 },
+    { date: "2025-12-31", revenue: 999 }, // outside selected window
+  ],
+);
+assert.deepEqual(dailySeries, [80, 0, 55, 0], "daily series should aggregate, retain net adjustments, and zero-fill missing dates");
+assert.equal(buildDailyRevenueSeries(["2026-01-01"], [{ date: "bad-date", revenue: 1 }]), null, "invalid order dates should fail closed");
+assert.equal(buildDailyRevenueSeries(["2026-01-01"], [{ date: "2026-01-01", revenue: Number.NaN }]), null, "invalid revenue should fail closed");
+
+const adstock = transformSpendWithAdstock([10, 0, 0, 20, 0], 0.5, 4);
+assert.ok(adstock && adstock.length === 5, "adstock should preserve every calendar day");
+assert.ok(adstock[1] > 0 && adstock[2] > 0, "adstock should carry prior spend into subsequent days");
+assert.ok(adstock[3] > adstock[2], "new spend should increase transformed exposure");
+assert.equal(transformSpendWithAdstock([10, -1, 2], 0.5, 2), null, "negative spend should be rejected");
+assert.equal(transformSpendWithAdstock([10, 2], 1, 2), null, "non-decaying unit persistence should be rejected");
+assert.equal(transformSpendWithAdstock([10, 2], 0.5, 3), null, "scale window beyond series should be rejected");
