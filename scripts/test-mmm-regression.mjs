@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, netRevenueAfterRefunds, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
 
 const rows = [];
 const target = [];
@@ -137,7 +137,7 @@ assert.equal(detectedSpikes[0].baseline, 100, "spike diagnostic should use prior
 assert.equal(detectDailySpikes(spikeDates, Array(35).fill(100)).length, 0, "stable series should not create spike warnings");
 assert.equal(detectDailySpikes(spikeDates, Array(35).fill(-1)).length, 0, "invalid negative series should fail closed without spikes");
 
-assert.equal(netRevenueAfterRefunds(120, 20), 100, "MMM revenue should deduct Shopify refunds");
-assert.equal(netRevenueAfterRefunds(50, 80), 0, "refunds cannot produce negative order revenue");
-assert.equal(netRevenueAfterRefunds(-1, 0), null, "negative order totals should be rejected");
-assert.equal(netRevenueAfterRefunds(100, Number.NaN), null, "invalid refund totals should be rejected");
+assert.equal(validateCurrentOrderRevenue(100), 100, "Shopify current total is already net of refunds and must not be reduced twice");
+assert.equal(validateCurrentOrderRevenue(0), 0, "fully refunded orders should contribute zero current revenue");
+assert.equal(validateCurrentOrderRevenue(-1), null, "negative current totals should be rejected");
+assert.equal(validateCurrentOrderRevenue(Number.NaN), null, "invalid current totals should be rejected");
