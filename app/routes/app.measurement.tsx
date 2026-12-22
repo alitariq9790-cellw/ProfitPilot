@@ -163,21 +163,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     return [1, trend, ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transformed.get(channel)?.[index] ?? 0)];
   });
   const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
-  const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
+  const revenueDays = target.filter((value) => value > 0).length;\n  const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
   const channelResults = fit ? modelChannels.map((channel, index) => {
     const contribution = fit.beta[8 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
     return { channel, contribution, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const model = {
-    available: Boolean(fit && orders.length >= 90 && modelChannels.length > 0),
+    available: Boolean(fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0),
     days: allDates.length,
     orders: orders.length,
     r2: fit?.r2 ?? null,
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && fit ? "Exploratory ridge-regression MMM with 50% weekly adstock, log saturation transform, linear trend and weekday controls. Directional estimates only." : "At least 90 days of Shopify orders and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge-regression MMM with 50% weekly adstock, log saturation transform, linear trend and weekday controls. Directional estimates only." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; note: string } = null;
