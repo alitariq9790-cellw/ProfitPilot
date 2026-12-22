@@ -207,10 +207,15 @@ export default function AdsConnections() {
     return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
   const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
-  const campaignNameCounts = new Map<string, number>();
+  const campaignNameIdentities = new Map<string, Set<string>>();
   for (const row of metaAds) {
     const key = (row.campaignName || "").trim().toLowerCase();
-    if (key) campaignNameCounts.set(key, (campaignNameCounts.get(key) || 0) + 1);
+    const identity = row.campaignId || row.campaignName || "";
+    if (key && identity) {
+      const identities = campaignNameIdentities.get(key) || new Set<string>();
+      identities.add(String(identity));
+      campaignNameIdentities.set(key, identities);
+    }
   }
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
@@ -229,7 +234,7 @@ export default function AdsConnections() {
       item.linkClicks += row.linkClicks; item.purchases += row.purchases; item.purchaseValue += row.purchaseValue;
       if (map === byCampaign) {
         const campaignNameKey = String(name).trim().toLowerCase();
-        const shopifyMatch = row.currency === shopCurrency && campaignNameCounts.get(campaignNameKey) === 1 ? shopifyCampaignByName.get(campaignNameKey) : undefined;
+        const shopifyMatch = row.currency === shopCurrency && campaignNameIdentities.get(campaignNameKey)?.size === 1 ? shopifyCampaignByName.get(campaignNameKey) : undefined;
         if (shopifyMatch) Object.assign(item, { shopifyRevenue: shopifyMatch.revenue, shopifyOrders: shopifyMatch.orders, knownOrderCosts: shopifyMatch.knownCosts, ordersWithKnownCosts: shopifyMatch.ordersWithCost, estimatedContribution: shopifyMatch.revenue - shopifyMatch.knownCosts - item.spend, contributionRoas: item.spend > 0 ? (shopifyMatch.revenue - shopifyMatch.knownCosts - item.spend) / item.spend : null });
       }
       map.set(groupedKey, item);
