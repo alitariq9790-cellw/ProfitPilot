@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, netRevenueAfterRefunds, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -11,7 +11,6 @@ const ORDERS_QUERY = `#graphql
         id
         createdAt
         currentTotalPriceSet { shopMoney { amount currencyCode } }
-        totalRefundedSet { shopMoney { amount currencyCode } }
         shippingAddress { countryCodeV2 provinceCode }
       } }
       pageInfo { hasNextPage endCursor }
@@ -123,8 +122,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     for (const edge of body.data?.orders?.edges ?? []) {
       const order = edge.node;
       const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
-      const refunded = Number(order.totalRefundedSet?.shopMoney?.amount ?? 0);
-      const netRevenue = netRevenueAfterRefunds(amount, refunded);
+      const netRevenue = validateCurrentOrderRevenue(amount);
       const country = order.shippingAddress?.countryCodeV2 ?? "";
       const province = order.shippingAddress?.provinceCode ?? "";
       orders.push({ date: dayKey(new Date(order.createdAt)), revenue: netRevenue ?? 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
