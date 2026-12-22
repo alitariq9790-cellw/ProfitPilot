@@ -184,7 +184,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const changed = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "rejected", approvedBy: "shop_admin" } });
         if (changed.count !== 1) throw new Error("This action was already reviewed by another request.");
         return { ok: true, message: "Recommendation rejected." };
-      } }
+      }
       if (status === "approved" && record.actionType === "inventory_adjustment") {
         const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "inventory_adjustment" } } });
         if (!permission?.enabled) throw new Error("Inventory execution permission is disabled. Enable it before approving this action.");
