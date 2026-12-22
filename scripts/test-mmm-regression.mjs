@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fitBayesianRidge, solve } from "../app/lib/mmm.server.ts";
+import { evaluateMmmDecisionReadiness, fitBayesianRidge, solve } from "../app/lib/mmm.server.ts";
 
 const rows = [];
 const target = [];
@@ -38,3 +38,65 @@ assert.equal(fitBayesianRidge([[1, Number.NaN], ...rows.slice(1)], target), null
 assert.equal(solve([[1, 2], [2, 4]], [3, 6]), null, "singular linear systems should be rejected");
 
 console.log("MMM synthetic regression tests passed: known effects, zero-spend channel, correlated spend, and invalid inputs.");
+
+
+// End-to-end synthetic pipeline: train on the first 80%, score the untouched
+// final 20%, compare with a training-only mean baseline, then apply the decision gate.
+const pipelineRows = [];
+const pipelineTarget = [];
+for (let day = 0; day < 250; day++) {
+  const channelA = 12 + (day * 23 % 79);
+  const channelB = 8 + (day * 31 % 61);
+  pipelineRows.push([1, channelA, channelB]);
+  pipelineTarget.push(90 + 2.8 * channelA + 1.1 * channelB + 2 * Math.sin(day * 2 * Math.PI / 7));
+}
+const split = 200;
+const pipelineFit = fitBayesianRidge(pipelineRows.slice(0, split), pipelineTarget.slice(0, split), 0.001);
+assert.ok(pipelineFit, "end-to-end training fit should succeed");
+const holdoutPredictions = pipelineRows.slice(split).map((row) => row.reduce((sum, value, index) => sum + value * pipelineFit.beta[index], 0));
+const holdoutActual = pipelineTarget.slice(split);
+const wape = holdoutActual.reduce((sum, value, index) => sum + Math.abs(value - holdoutPredictions[index]), 0) /
+  holdoutActual.reduce((sum, value) => sum + Math.abs(value), 0) * 100;
+const trainingMean = pipelineTarget.slice(0, split).reduce((sum, value) => sum + value, 0) / split;
+const meanWape = holdoutActual.reduce((sum, value) => sum + Math.abs(value - trainingMean), 0) /
+  holdoutActual.reduce((sum, value) => sum + Math.abs(value), 0) * 100;
+assert.ok(wape < meanWape, "MMM should outperform the training-only mean on stable synthetic holdout data");
+const readiness = evaluateMmmDecisionReadiness({
+  modelAvailable: true,
+  mmmBeatsBaseline: true,
+  baselineImprovementPercent: (meanWape - wape) / meanWape * 100,
+  holdoutWape: wape,
+  holdoutCoverage: 95,
+  residualLagOne: 0.05,
+  residualLagSeven: 0.05,
+  residualBiasPercent: 0.5,
+  unstableRankingCount: 0,
+  bootstrapUncertainCount: 0,
+  unstablePriorCount: 0,
+  highCorrelationCount: 0,
+  severeVifCount: 0,
+  adstockValidationFolds: 3,
+  adstockValidationWape: wape,
+});
+assert.equal(readiness.decisionReady, true, "reliable synthetic MMM should pass the decision gate");
+const rejected = evaluateMmmDecisionReadiness({
+  modelAvailable: true,
+  mmmBeatsBaseline: false,
+  baselineImprovementPercent: -8,
+  holdoutWape: 61,
+  holdoutCoverage: 72,
+  residualLagOne: 0.42,
+  residualLagSeven: 0.31,
+  residualBiasPercent: 14,
+  unstableRankingCount: 2,
+  bootstrapUncertainCount: 1,
+  unstablePriorCount: 1,
+  highCorrelationCount: 1,
+  severeVifCount: 1,
+  adstockValidationFolds: 1,
+  adstockValidationWape: null,
+});
+assert.equal(rejected.decisionReady, false, "unreliable synthetic MMM must fail the decision gate");
+assert.ok(rejected.reasons.length >= 10, "failed gate should explain multiple reliability failures");
+
+console.log("MMM end-to-end tests passed: training/holdout separation, baseline comparison, and decision-readiness gates.");
