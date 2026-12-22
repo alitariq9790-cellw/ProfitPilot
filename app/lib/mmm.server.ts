@@ -148,3 +148,47 @@ export function validateCurrentOrderRevenue(currentTotal: number) {
   return currentTotal;
 }
 
+
+
+export type DailySpendInput = { date: string; channel: string; amount: number };
+export type DailySpendMergeResult = {
+  points: DailySpendInput[];
+  invalidRows: number;
+  manualRowsOverridden: number;
+};
+
+export function mergeDailySpend(
+  providerRows: DailySpendInput[],
+  manualRows: DailySpendInput[],
+): DailySpendMergeResult {
+  const providerTotals = new Map<string, number>();
+  const providerKeys = new Set<string>();
+  let invalidRows = 0;
+  let manualRowsOverridden = 0;
+  const add = (rows: DailySpendInput[], provider: boolean) => {
+    for (const row of rows) {
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date) ||
+          !row.channel.trim() || !Number.isFinite(row.amount) || row.amount < 0) {
+        invalidRows++;
+        continue;
+      }
+      const key = `${row.date}::${row.channel}`;
+      if (!provider && providerKeys.has(key)) {
+        manualRowsOverridden++;
+        continue;
+      }
+      if (provider) providerKeys.add(key);
+      providerTotals.set(key, (providerTotals.get(key) ?? 0) + row.amount);
+    }
+  };
+  add(providerRows, true);
+  add(manualRows, false);
+  return {
+    points: [...providerTotals].map(([key, amount]) => {
+      const [date, channel] = key.split("::");
+      return { date, channel, amount };
+    }),
+    invalidRows,
+    manualRowsOverridden,
+  };
+}
