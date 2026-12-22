@@ -128,7 +128,7 @@ assert.equal(transformSpendWithAdstock([10, 2], 0.5, 3), null, "scale window bey
 
 // Abrupt changes are flagged for review, not silently removed: promotions and
 // campaign launches can be genuine effects, while imports can also create spikes.
-const spikeDates = Array.from({ length: 35 }, (_, index) => `2026-02-${String(index + 1).padStart(2, "0")}`);
+const spikeDates = Array.from({ length: 35 }, (_, index) => { const date = new Date(Date.UTC(2026, 2, 1 + index)); return date.toISOString().slice(0, 10); });
 const stableThenBurst = Array(34).fill(100).concat([650]);
 const detectedSpikes = detectDailySpikes(spikeDates, stableThenBurst);
 assert.equal(detectedSpikes.length, 1, "a large one-day revenue/spend burst should be flagged");
