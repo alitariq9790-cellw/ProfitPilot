@@ -469,12 +469,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const weakSign = item.positiveShare >= 30 && item.positiveShare <= 70;
     return crossesZero || weakSign;
   });
-  const channelResults = fit ? modelChannels.map((channel, index) => {
-    const contribution = fit.beta[10 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
-    const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
-    const exposure = (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
-    const critical = studentT95Critical(fit.posteriorDf);
-    const uncertainty = critical * (fit.betaScale[10 + index] ?? 0) * exposure;
+  // Report channel contributions only over the training window and use the
+  // training-only posterior. The final 20% holdout is reserved for evaluation
+  // and must not influence channel contribution, rank, or contribution/spend.
+  const channelResults = trainingFit ? modelChannels.map((channel, index) => {
+    const trainingExposure = (transformed.get(channel) ?? []).slice(0, holdoutStart).reduce((sum, value) => sum + value, 0);
+    const contribution = trainingFit.beta[10 + index] * trainingExposure;
+    const totalSpend = spendPoints.filter((point) => point.channel === channel && point.date < trainingEndDate).reduce((sum, point) => sum + point.spend, 0);
+    const critical = studentT95Critical(trainingFit.posteriorDf);
+    const uncertainty = critical * (trainingFit.betaScale[10 + index] ?? 0) * trainingExposure;
     return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null, vif: channelVifs[index], adstockDecay: selectedAdstockByChannel.get(channel) ?? 0.5, priorSensitivityPercent: priorSensitivity[index]?.rangePercent ?? null, bootstrapLow: bootstrapSummary[index]?.low ?? null, bootstrapHigh: bootstrapSummary[index]?.high ?? null, bootstrapReplicates: bootstrapSummary[index]?.replicates ?? 0, bootstrapPositiveShare: bootstrapSummary[index]?.positiveShare ?? null, stabilityRank: stabilitySummary[index]?.fullRank ?? null, stabilityRankRange: stabilitySummary[index]?.rankRange ?? null, stabilityRankMatch: stabilitySummary[index]?.rankMatch ?? null, stabilityWindows: stabilitySummary[index]?.windows ?? 0 };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const channelCorrelations: { first: string; second: string; correlation: number }[] = [];
