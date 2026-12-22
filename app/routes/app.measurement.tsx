@@ -55,7 +55,7 @@ function solve(matrix: number[][], vector: number[]) {
   }
   return a.map((row) => row[n]);
 }
-function fitRidge(features: number[][], target: number[], ridge = 8) {
+function fitBayesianRidge(features: number[][], target: number[], priorPrecision = 8) {
   const width = features[0]?.length ?? 0;
   if (!width || target.length <= width + 14) return null;
   const xtx = Array.from({ length: width }, () => Array(width).fill(0));
@@ -64,20 +64,24 @@ function fitRidge(features: number[][], target: number[], ridge = 8) {
     xty[i] += features[r][i] * target[r];
     for (let j = 0; j < width; j++) xtx[i][j] += features[r][i] * features[r][j];
   }
-  for (let i = 1; i < width; i++) xtx[i][i] += ridge;
+  for (let i = 1; i < width; i++) xtx[i][i] += priorPrecision;
+  // Normal-Inverse-Gamma prior: beta | sigma² ~ N(0, sigma² * Lambda^-1),
+  // sigma² ~ InvGamma(a0=2, b0=1e-6). The intercept is left unregularized.
   const beta = solve(xtx, xty);
   if (!beta) return null;
   const predictions = features.map((row) => row.reduce((sum, value, i) => sum + value * beta[i], 0));
   const mean = target.reduce((sum, value) => sum + value, 0) / target.length;
   const residual = target.reduce((sum, value, i) => sum + (value - predictions[i]) ** 2, 0);
   const total = target.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-  const residualVariance = residual / Math.max(1, target.length - width);
+  const alphaPosterior = 2 + target.length / 2;
+  const betaPosterior = 1e-6 + Math.max(0, target.reduce((sum, value) => sum + value * value, 0) - beta.reduce((sum, value, index) => sum + value * xty[index], 0)) / 2;
+  const posteriorDf = 2 * alphaPosterior;
   const betaStd = beta.map((_, index) => {
     const unit = Array.from({ length: width }, (_, i) => i === index ? 1 : 0);
     const column = solve(xtx, unit);
-    return Math.sqrt(Math.max(0, residualVariance * (column?.[index] ?? 0)));
+    return Math.sqrt(Math.max(0, betaPosterior / Math.max(1e-9, alphaPosterior - 1) * (column?.[index] ?? 0)));
   });
-  return { beta, betaStd, predictions, r2: total > 0 ? 1 - residual / total : 0 };
+  return { beta, betaStd, posteriorDf, predictions, r2: total > 0 ? 1 - residual / total : 0 };
 }
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
@@ -205,8 +209,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   });
   const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
   const revenueDays = target.filter((value) => value > 0).length;
-  const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
-  const trainingFit = modelChannels.length ? fitRidge(featureRows.slice(0, holdoutStart), target.slice(0, holdoutStart)) : null;
+  const fit = modelChannels.length ? fitBayesianRidge(featureRows, target) : null;
+  const trainingFit = modelChannels.length ? fitBayesianRidge(featureRows.slice(0, holdoutStart), target.slice(0, holdoutStart)) : null;
   const holdoutFeatures = featureRows.slice(holdoutStart);
   const holdoutTarget = target.slice(holdoutStart);
   const holdoutPredictions = trainingFit ? holdoutFeatures.map((row) => row.reduce((sum, value, index) => sum + value * trainingFit.beta[index], 0)) : [];
@@ -233,7 +237,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge regression with approximate coefficient uncertainty intervals and an 80/20 chronological holdout. Spend-channel selection and saturation scaling are learned from the training window only. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Approximate marginal 95% coefficient credible intervals are conditional on the specified adstock, saturation, trend and weekday model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticPlaceboPValue: number | null; syntheticPlacebosTested: number; syntheticPostPreRatio: number | null; minimumDetectableLift: number | null; minimumDetectableLiftPercent: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
@@ -302,6 +306,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
     const syntheticPlaceboPValue = syntheticPlacebosTested ? (syntheticPlaceboExtreme + 1) / (syntheticPlacebosTested + 1) : null;
     const preGapSeries = treatedPreSeries.map((value, index) => value - controlPreSeries[index]);
+    const preGapMean = preGapSeries.reduce((sum, value) => sum + value, 0) / Math.max(1, preGapSeries.length);
     const preGapSd = preGapSeries.length > 1 ? Math.sqrt(preGapSeries.reduce((sum, value) => sum + (value - preGapMean) ** 2, 0) / (preGapSeries.length - 1)) : null;
     const minimumDetectableLift = preGapSd === null ? null : (1.96 + 0.84) * preGapSd * Math.sqrt(1 / Math.max(1, preDays) + 1 / Math.max(1, postDays));
     const minimumDetectableLiftPercent = minimumDetectableLift !== null && treatmentPre > 0 ? minimumDetectableLift / treatmentPre * 100 : null;
@@ -316,7 +321,7 @@ export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
-      <s-paragraph>Estimates how channel spend relates to total Shopify revenue over time, beyond last-click or platform-reported conversions. This first model uses daily store revenue, connected-provider spend and manual spend, weekly adstock, saturation, trend and weekday controls.</s-paragraph>
+      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify revenue using connected-provider and manual spend, adstock, saturation, trend and weekday controls. Coefficient uncertainty is represented by a conjugate posterior under an explicit Gaussian prior; the model remains observational, not causal.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} Connect ad accounts or enter historical marketing spend to build a usable time series.</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample explanatory fit, not causal accuracy</s-text></s-section></s-grid-item>
@@ -325,12 +330,12 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% coefficient interval</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% coefficient credible interval</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
           <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. This tests later-period prediction using an earlier-period fit; a negative score means the model underperformed a simple holdout-period mean benchmark.</s-paragraph>}
-      <s-banner tone="info">MMM estimates are observational. Correlated spend, promotions, pricing, stock availability, holidays and channel mix can bias results. This is not a causal experiment, and model coefficients should not be treated as guaranteed incremental sales.</s-banner>
+      <s-banner tone="info">Bayesian posterior intervals quantify uncertainty conditional on this model and prior; they do not correct omitted variables, correlated channel spend, promotions, pricing, stock availability, holidays or model misspecification. This is not a causal experiment, and coefficients are not guaranteed incremental sales.</s-banner>
     </s-section>
     <s-section heading="Geo lift / incrementality study">
       <s-paragraph>Compare revenue changes in selected treatment regions against control regions using a difference-in-differences estimator. Enter Shopify shipping-region codes such as US-CA, US-NY or GB-LND. Use comparable regions with similar pre-test trends.</s-paragraph>
