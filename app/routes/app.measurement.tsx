@@ -28,7 +28,7 @@ function parseDate(value: string | null, fallback: Date) {
   return Number.isFinite(date.getTime()) ? date : fallback;
 }
 function canonicalChannel(value: string) {
-  const channel = value.toLowerCase().replace(/\\s+ads?$/i, "").trim();
+  const channel = value.toLowerCase().replace(/\s+ads?$/i, "").trim();
   if (channel.includes("facebook") || channel.includes("instagram") || channel === "meta") return "Meta";
   if (channel.includes("google")) return "Google";
   if (channel.includes("tiktok")) return "TikTok";
