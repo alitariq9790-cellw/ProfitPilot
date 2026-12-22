@@ -76,12 +76,21 @@ function fitBayesianRidge(features: number[][], target: number[], priorPrecision
   const alphaPosterior = 2 + target.length / 2;
   const betaPosterior = 1e-6 + Math.max(0, target.reduce((sum, value) => sum + value * value, 0) - beta.reduce((sum, value, index) => sum + value * xty[index], 0)) / 2;
   const posteriorDf = 2 * alphaPosterior;
-  const betaStd = beta.map((_, index) => {
+  // Marginal beta_j | y is Student-t with df=2*alphaPosterior and
+  // scale²=(betaPosterior/alphaPosterior) * [Lambda_n^-1]jj.
+  const betaScale = beta.map((_, index) => {
     const unit = Array.from({ length: width }, (_, i) => i === index ? 1 : 0);
     const column = solve(xtx, unit);
-    return Math.sqrt(Math.max(0, betaPosterior / Math.max(1e-9, alphaPosterior - 1) * (column?.[index] ?? 0)));
+    return Math.sqrt(Math.max(0, betaPosterior / Math.max(1e-9, alphaPosterior) * (column?.[index] ?? 0)));
   });
-  return { beta, betaStd, posteriorDf, predictions, r2: total > 0 ? 1 - residual / total : 0 };
+  return { beta, betaScale, posteriorDf, predictions, r2: total > 0 ? 1 - residual / total : 0 };
+}
+function studentT95Critical(df: number) {
+  // Cornish-Fisher expansion around the two-sided 97.5% normal quantile.
+  const z = 1.959963984540054;
+  const v = Math.max(1, df);
+  const z2 = z * z, z3 = z2 * z, z5 = z3 * z2, z7 = z5 * z2;
+  return z + (z3 + z) / (4 * v) + (5 * z5 + 16 * z3 + 3 * z) / (96 * v ** 2) + (3 * z7 + 19 * z5 + 17 * z3 - 15 * z) / (384 * v ** 3);
 }
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
@@ -223,7 +232,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const contribution = fit.beta[8 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
     const exposure = (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
-    const uncertainty = 1.96 * (fit.betaStd[8 + index] ?? 0) * exposure;
+    const critical = studentT95Critical(fit.posteriorDf);
+    const uncertainty = critical * (fit.betaScale[8 + index] ?? 0) * exposure;
     return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const model = {
@@ -238,7 +248,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Approximate marginal 95% coefficient credible intervals use a normal approximation to the Student-t posterior (large residual degrees of freedom) and are conditional on the specified model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Marginal 95% coefficient credible intervals use a Student-t critical value (Cornish-Fisher approximation) and are conditional on the specified model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticPlaceboPValue: number | null; syntheticPlacebosTested: number; syntheticPostPreRatio: number | null; minimumDetectableLift: number | null; minimumDetectableLiftPercent: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
