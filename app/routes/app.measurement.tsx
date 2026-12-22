@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { buildDailyRevenueSeries, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -437,6 +437,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const correlation = varianceA > 0 && varianceB > 0 ? covariance / Math.sqrt(varianceA * varianceB) : null;
     if (correlation !== null && Math.abs(correlation) >= 0.85) channelCorrelations.push({ first: modelChannels[first], second: modelChannels[second], correlation });
   }
+  const revenueSpikes = detectDailySpikes(allDates, target);
+  const spendSpikes = modelChannels.flatMap((channel) => {
+    const dailySpend = allDates.map((date) => spendLookup.get(`${date}::${channel}`) ?? 0);
+    return detectDailySpikes(allDates, dailySpend).map((spike) => ({ ...spike, channel }));
+  });
+  const dataQualityDiagnostics = [
+    ...(revenueSpikes.length ? [`Unusual revenue spikes detected on ${revenueSpikes.length} day(s); verify promotions, refunds, imports or one-off orders before interpreting channel effects.`] : []),
+    ...(spendSpikes.length ? [`Unusual advertising spend spikes detected on ${spendSpikes.length} channel-day(s); verify campaign launches, currency and provider imports.`] : []),
+  ];
   const modelAvailable = Boolean(!hasNext && fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0);
   const { decisionReady, reasons: decisionReasons } = evaluateMmmDecisionReadiness({
     modelAvailable,
@@ -478,7 +487,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     residualLagOne,
     residualLagSeven,
     residualBiasPercent,
-    diagnostics: [
+    diagnostics: [\n      ...dataQualityDiagnostics,
       ...(holdoutCoverage !== null && (holdoutCoverage < 85 || holdoutCoverage > 99) ? ["Prediction intervals are poorly calibrated on the holdout period; review model assumptions and uncertainty."] : []),
       ...(residualLagOne !== null && Math.abs(residualLagOne) >= 0.3 ? ["Meaningful one-day residual autocorrelation detected; independent daily errors may be unsuitable."] : []),
       ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation detected; weekday controls may not capture the full seasonal pattern."] : []),
@@ -492,7 +501,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...channelCorrelations.map((pair) => `${pair.first} and ${pair.second} spend are highly correlated (r=${pair.correlation.toFixed(2)}); separate channel contribution estimates may be unstable.`),
       ...modelChannels.flatMap((channel, index) => channelVifs[index] !== null && channelVifs[index] >= 5 ? [`${channel} has a training-period variance inflation factor of ${channelVifs[index]!.toFixed(1)}; its contribution estimate may be unstable after accounting for other model controls.`] : []),
     ],
-    holdoutDays: holdoutTarget.length,
+    dataQuality: { revenueSpikes, spendSpikes },\n    holdoutDays: holdoutTarget.length,
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
