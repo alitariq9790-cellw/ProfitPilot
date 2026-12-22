@@ -354,13 +354,62 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     return { channel, low, high, rangePercent: low === null || high === null ? null : (high - low) / denominator * 100 };
   });
   const unstablePriorChannels = priorSensitivity.filter((item) => item.rangePercent !== null && item.rangePercent >= 25);
+  // Moving-block bootstrap preserves short-range dependence better than resampling
+  // individual days. Resampling and refitting use training rows only; this is an
+  // empirical sensitivity range, not a causal interval or a substitute for holdout.
+  const bootstrapReplicates = 80;
+  const bootstrapBlockLength = 7;
+  const bootstrapContributions = modelChannels.map(() => [] as number[]);
+  const trainingRows = featureRows.slice(0, holdoutStart);
+  const trainingTargets = target.slice(0, holdoutStart);
+  if (trainingRows.length > 90 && trainingFit) {
+    let randomState = (trainingRows.length * 7919 + modelChannels.length * 104729) >>> 0;
+    const randomIndex = (max: number) => {
+      randomState = (1664525 * randomState + 1013904223) >>> 0;
+      return Math.floor((randomState / 4294967296) * max);
+    };
+    for (let replicate = 0; replicate < bootstrapReplicates; replicate++) {
+      const sampledIndices: number[] = [];
+      while (sampledIndices.length < trainingRows.length) {
+        const start = randomIndex(trainingRows.length);
+        for (let offset = 0; offset < bootstrapBlockLength && sampledIndices.length < trainingRows.length; offset++) {
+          sampledIndices.push((start + offset) % trainingRows.length);
+        }
+      }
+      const sampledFit = fitBayesianRidge(
+        sampledIndices.map((index) => trainingRows[index]),
+        sampledIndices.map((index) => trainingTargets[index])
+      );
+      if (!sampledFit) continue;
+      modelChannels.forEach((_, channelIndex) => {
+        const exposure = (transformed.get(modelChannels[channelIndex]) ?? []).slice(0, holdoutStart).reduce((sum, value) => sum + value, 0);
+        const estimate = sampledFit.beta[10 + channelIndex] * exposure;
+        if (Number.isFinite(estimate)) bootstrapContributions[channelIndex].push(estimate);
+      });
+    }
+  }
+  const quantile = (values: number[], probability: number) => {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const position = (sorted.length - 1) * probability;
+    const lowerIndex = Math.floor(position);
+    const upperIndex = Math.ceil(position);
+    return sorted[lowerIndex] + (sorted[upperIndex] - sorted[lowerIndex]) * (position - lowerIndex);
+  };
+  const bootstrapSummary = modelChannels.map((channel, index) => {
+    const values = bootstrapContributions[index];
+    const low = quantile(values, 0.025);
+    const high = quantile(values, 0.975);
+    const positiveShare = values.length ? values.filter((value) => value > 0).length / values.length * 100 : null;
+    return { channel, low, high, replicates: values.length, positiveShare };
+  });
   const channelResults = fit ? modelChannels.map((channel, index) => {
     const contribution = fit.beta[10 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
     const exposure = (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const critical = studentT95Critical(fit.posteriorDf);
     const uncertainty = critical * (fit.betaScale[10 + index] ?? 0) * exposure;
-    return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null, vif: channelVifs[index], adstockDecay: selectedAdstockByChannel.get(channel) ?? 0.5, priorSensitivityPercent: priorSensitivity[index]?.rangePercent ?? null };
+    return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null, vif: channelVifs[index], adstockDecay: selectedAdstockByChannel.get(channel) ?? 0.5, priorSensitivityPercent: priorSensitivity[index]?.rangePercent ?? null, bootstrapLow: bootstrapSummary[index]?.low ?? null, bootstrapHigh: bootstrapSummary[index]?.high ?? null, bootstrapReplicates: bootstrapSummary[index]?.replicates ?? 0, bootstrapPositiveShare: bootstrapSummary[index]?.positiveShare ?? null };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const channelCorrelations: { first: string; second: string; correlation: number }[] = [];
   for (let first = 0; first < modelChannels.length; first++) for (let second = first + 1; second < modelChannels.length; second++) {
@@ -497,8 +546,8 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% modelled contribution credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header><s-table-header>Spend VIF</s-table-header><s-table-header>Adstock decay</s-table-header><s-table-header>Prior sensitivity range</s-table-header></s-table-header-row>
-          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell><s-table-cell>{row.vif === null ? "—" : row.vif.toFixed(1)}</s-table-cell><s-table-cell>{(row.adstockDecay * 100).toFixed(0)}%</s-table-cell><s-table-cell>{row.priorSensitivityPercent === null ? "—" : row.priorSensitivityPercent.toFixed(0) + "%"}</s-table-cell></s-table-row>)}</s-table-body>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% modelled contribution credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header><s-table-header>Spend VIF</s-table-header><s-table-header>Adstock decay</s-table-header><s-table-header>Prior sensitivity range</s-table-header><s-table-header>Block bootstrap 95% range</s-table-header><s-table-header>Positive estimates</s-table-header></s-table-header-row>
+          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell><s-table-cell>{row.vif === null ? "—" : row.vif.toFixed(1)}</s-table-cell><s-table-cell>{(row.adstockDecay * 100).toFixed(0)}%</s-table-cell><s-table-cell>{row.priorSensitivityPercent === null ? "—" : row.priorSensitivityPercent.toFixed(0) + "%"}</s-table-cell><s-table-cell>{row.bootstrapLow === null || row.bootstrapHigh === null ? "—" : money(row.bootstrapLow, d.currency) + " to " + money(row.bootstrapHigh, d.currency) + " · " + row.bootstrapReplicates + " runs"}</s-table-cell><s-table-cell>{row.bootstrapPositiveShare === null ? "—" : row.bootstrapPositiveShare.toFixed(0) + "%"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>
