@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, mergeDailySpend, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../app/lib/mmm.server.ts";
 
 const rows = [];
 const target = [];
@@ -141,3 +141,22 @@ assert.equal(validateCurrentOrderRevenue(100), 100, "Shopify current total is al
 assert.equal(validateCurrentOrderRevenue(0), 0, "fully refunded orders should contribute zero current revenue");
 assert.equal(validateCurrentOrderRevenue(-1), null, "negative current totals should be rejected");
 assert.equal(validateCurrentOrderRevenue(Number.NaN), null, "invalid current totals should be rejected");
+
+
+const mergedSpend = mergeDailySpend(
+  [
+    { date: "2026-01-01", channel: "Meta", amount: 40 },
+    { date: "2026-01-01", channel: "Meta", amount: 10 },
+    { date: "2026-01-02", channel: "Google", amount: 25 },
+  ],
+  [
+    { date: "2026-01-01", channel: "Meta", amount: 999 },
+    { date: "2026-01-01", channel: "Google", amount: 12 },
+    { date: "2026-01-03", channel: "Meta", amount: -1 },
+    { date: "bad-date", channel: "Meta", amount: 3 },
+  ],
+);
+assert.equal(mergedSpend.points.find((point) => point.date === "2026-01-01" && point.channel === "Meta")?.amount, 50, "provider rows should aggregate and override same-key manual spend");
+assert.equal(mergedSpend.points.find((point) => point.date === "2026-01-01" && point.channel === "Google")?.amount, 12, "manual spend should fill channels without provider data");
+assert.equal(mergedSpend.manualRowsOverridden, 1, "provider precedence should be reported");
+assert.equal(mergedSpend.invalidRows, 2, "negative amounts and malformed dates should be rejected");
