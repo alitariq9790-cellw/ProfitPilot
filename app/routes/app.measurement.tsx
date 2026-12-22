@@ -228,7 +228,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const featureRows = allDates.map((date, index) => {
     const trend = index / Math.max(1, allDates.length - 1);
     const weekday = new Date(date + "T00:00:00.000Z").getUTCDay();
-    return [1, trend, ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transformed.get(channel)?.[index] ?? 0)];
+    const annualPhase = 2 * Math.PI * index / 365.25;
+    const annualSin = Math.sin(annualPhase);
+    const annualCos = Math.cos(annualPhase);
+    return [1, trend, annualSin, annualCos, ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transformed.get(channel)?.[index] ?? 0)];
   });
   const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
   const revenueDays = target.filter((value) => value > 0).length;
@@ -256,11 +259,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const holdoutR2 = trainingFit && holdoutTotal > 0 ? 1 - holdoutResidual / holdoutTotal : null;
   const holdoutWape = trainingFit ? holdoutTarget.reduce((sum, value, index) => sum + Math.abs(value - (holdoutPredictions[index] ?? 0)), 0) / Math.max(1, holdoutTarget.reduce((sum, value) => sum + Math.abs(value), 0)) * 100 : null;
   const channelResults = fit ? modelChannels.map((channel, index) => {
-    const contribution = fit.beta[8 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
+    const contribution = fit.beta[10 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
     const exposure = (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const critical = studentT95Critical(fit.posteriorDf);
-    const uncertainty = critical * (fit.betaScale[8 + index] ?? 0) * exposure;
+    const uncertainty = critical * (fit.betaScale[10 + index] ?? 0) * exposure;
     return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const channelCorrelations: { first: string; second: string; correlation: number }[] = [];
@@ -300,7 +303,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: hasNext ? "The Shopify order scan reached 10,000 orders. MMM estimates are hidden because the revenue input is incomplete; narrow the reporting window or use a store with fewer orders." : orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Marginal 95% coefficient credible intervals use a Student-t critical value (Cornish-Fisher approximation) and are conditional on the specified model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: hasNext ? "The Shopify order scan reached 10,000 orders. MMM estimates are hidden because the revenue input is incomplete; narrow the reporting window or use a store with fewer orders." : orders.length >= 90 && revenueDays >= 60 && fit ? "Bayesian ridge regression with a Gaussian coefficient prior and conjugate inverse-gamma noise prior. Controls include a linear trend, weekday effects and annual Fourier terms. Marginal 95% coefficient credible intervals use a Student-t critical value (Cornish-Fisher approximation) and are conditional on the specified model; they do not capture model misspecification or causal uncertainty. An 80/20 chronological holdout is reported separately." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticPlaceboPValue: number | null; syntheticPlacebosTested: number; syntheticPostPreRatio: number | null; minimumDetectableLift: number | null; minimumDetectableLiftPercent: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
@@ -384,7 +387,7 @@ export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
-      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, trend and weekday controls. The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
+      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, linear trend, weekday effects and smooth annual seasonal controls. The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
