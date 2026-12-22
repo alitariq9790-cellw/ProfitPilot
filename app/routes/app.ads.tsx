@@ -211,7 +211,7 @@ export default function AdsConnections() {
   const campaignNameIdentities = new Map<string, Set<string>>();
   for (const row of metaAds) {
     const key = (row.campaignName || "").trim().toLowerCase();
-    const identity = row.campaignId || row.campaignName || "";
+    const identity = `${row.externalAccountId}::${row.campaignId || row.campaignName || ""}`;
     if (key && identity) {
       const identities = campaignNameIdentities.get(key) || new Set<string>();
       identities.add(String(identity));
