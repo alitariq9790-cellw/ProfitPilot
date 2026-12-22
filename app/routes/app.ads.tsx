@@ -19,12 +19,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   ]);
   let shopifyTotalOrders = 0, shopifyTotalRevenue = 0, shopifyMetaOrders = 0, shopifyMetaRevenue = 0, shopCurrency = "USD";
   const firstTimeCustomerIds = new Set<string>();
+  const shopifyCampaignOrders: Array<{ id: string; campaign: string; revenue: number; currency: string }> = [];
   let orderAfter: string | null = null, hasMoreOrders = true;
   while (hasMoreOrders && shopifyTotalOrders < 10000) {
     const response = await admin.graphql(`#graphql
       query MetaShopifyReconciliation($after: String, $query: String!) {
         orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
-          edges { cursor node { createdAt sourceName landingPageUrl referringSite customer { id numberOfOrders } currentTotalPriceSet { shopMoney { amount currencyCode } } } }
+          edges { cursor node { id createdAt sourceName landingPageUrl referringSite customer { id numberOfOrders } currentTotalPriceSet { shopMoney { amount currencyCode } } } }
           pageInfo { hasNextPage endCursor }
         }
         shop { currencyCode }
@@ -43,8 +44,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       let source = String(order.sourceName || "").toLowerCase();
       let referrer = String(order.referringSite || "").toLowerCase();
       try { referrer = referrer ? new URL(referrer).hostname.toLowerCase() : ""; } catch {}
-      let utm = "", utmMedium = "", hasFbClickId = false;
-      try { const params = new URL(order.landingPageUrl || "https://invalid.local").searchParams; utm = (params.get("utm_source") || "").toLowerCase(); utmMedium = (params.get("utm_medium") || "").toLowerCase(); hasFbClickId = params.has("fbclid"); } catch {}
+      let utm = "", utmMedium = "", utmCampaign = "", hasFbClickId = false;
+      try { const params = new URL(order.landingPageUrl || "https://invalid.local").searchParams; utm = (params.get("utm_source") || "").toLowerCase(); utmMedium = (params.get("utm_medium") || "").toLowerCase(); utmCampaign = (params.get("utm_campaign") || "").trim(); hasFbClickId = params.has("fbclid"); } catch {}
+      if (utmCampaign && currency === shopCurrency && Number.isFinite(amount)) shopifyCampaignOrders.push({ id: String(order.id), campaign: utmCampaign, revenue: amount, currency });
       const isMeta = hasFbClickId || ["facebook", "instagram", "meta", "fb", "ig"].some((v) => source.includes(v) || utm.includes(v) || referrer.includes(v)) || (["paid_social", "paidsocial", "cpc"].some((v) => utmMedium.includes(v)) && (referrer.includes("facebook") || referrer.includes("instagram")));
       if (isMeta) { shopifyMetaOrders++; if (currency === shopCurrency && Number.isFinite(amount)) shopifyMetaRevenue += amount; }
     }
@@ -53,7 +55,34 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!orderAfter && hasMoreOrders) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
   const shopifyNewCustomers = firstTimeCustomerIds.size;
-  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
+  const campaignCostByOrder = new Map<string, number>();
+  const campaignCostsByCurrency = new Map<string, { cogs: number; directCosts: number; ordersWithCost: number }>();
+  const campaignOrderIds = shopifyCampaignOrders.map((order) => order.id);
+  for (let offset = 0; offset < campaignOrderIds.length; offset += 300) {
+    const batch = campaignOrderIds.slice(offset, offset + 300);
+    const [costRows, directExpenses] = await Promise.all([
+      prisma.orderLineCostSnapshot.findMany({ where: { shop: session.shop, orderId: { in: batch } }, select: { orderId: true, quantityAtCapture: true, unitCost: true, currencyCode: true } }),
+      prisma.expense.findMany({ where: { shop: session.shop, orderId: { in: batch }, OR: [{ currencyCode: null }, { currencyCode: shopCurrency }] }, select: { orderId: true, amount: true } })
+    ]);
+    for (const row of costRows) {
+      if (row.unitCost == null || (row.currencyCode && row.currencyCode !== shopCurrency)) continue;
+      campaignCostByOrder.set(row.orderId, (campaignCostByOrder.get(row.orderId) || 0) + row.unitCost * row.quantityAtCapture);
+    }
+    for (const row of directExpenses) {
+      if (!row.orderId) continue;
+      campaignCostByOrder.set(row.orderId, (campaignCostByOrder.get(row.orderId) || 0) + row.amount);
+    }
+  }
+  const campaignShopifyMap = new Map<string, { campaign: string; revenue: number; orders: number; knownCosts: number; ordersWithCost: number }>();
+  for (const order of shopifyCampaignOrders) {
+    const key = order.campaign.toLowerCase();
+    const row = campaignShopifyMap.get(key) || { campaign: order.campaign, revenue: 0, orders: 0, knownCosts: 0, ordersWithCost: 0 };
+    row.revenue += order.revenue; row.orders += 1;
+    const cost = campaignCostByOrder.get(order.id);
+    if (cost != null) { row.knownCosts += cost; row.ordersWithCost += 1; }
+    campaignShopifyMap.set(key, row);
+  }
+  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows: [...campaignShopifyMap.values()], shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -96,7 +125,7 @@ function money(value: number, currency: string) {
   catch { return value.toFixed(2) + " " + currency; }
 }
 export default function AdsConnections() {
-  const { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
+  const { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const metaConnections = connections.filter((item) => item.provider === "meta");
   const totalsByCurrency = new Map<string, { spend: number; purchases: number; value: number }>();
@@ -177,6 +206,7 @@ export default function AdsConnections() {
     if (!signals.length) return [];
     return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
+  const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
   const byCampaign = new Map<string, any>();
   const byAdSet = new Map<string, any>();
   const byAd = new Map<string, any>();
@@ -192,6 +222,10 @@ export default function AdsConnections() {
       const item = map.get(groupedKey) || { id: groupedKey, name: `${name} · ${row.currency}`, spend: 0, impressions: 0, clicks: 0, linkClicks: 0, purchases: 0, purchaseValue: 0, currency: row.currency };
       item.spend += row.spend; item.impressions += row.impressions; item.clicks += row.clicks;
       item.linkClicks += row.linkClicks; item.purchases += row.purchases; item.purchaseValue += row.purchaseValue;
+      if (map === byCampaign) {
+        const shopifyMatch = shopifyCampaignByName.get(String(name).toLowerCase());
+        if (shopifyMatch) Object.assign(item, { shopifyRevenue: shopifyMatch.revenue, shopifyOrders: shopifyMatch.orders, knownOrderCosts: shopifyMatch.knownCosts, ordersWithKnownCosts: shopifyMatch.ordersWithCost, estimatedContribution: shopifyMatch.revenue - shopifyMatch.knownCosts - item.spend, contributionRoas: item.spend > 0 ? (shopifyMatch.revenue - shopifyMatch.knownCosts - item.spend) / item.spend : null });
+      }
       map.set(groupedKey, item);
     }
   }
@@ -223,6 +257,7 @@ export default function AdsConnections() {
       <s-table-cell>{row.clicks > 0 ? money(row.spend / row.clicks, row.currency) : "—"}</s-table-cell>
     </s-table-row>);
   const table = (map: Map<string, any>) => <s-table><s-table-header-row><s-table-header>Name</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Impressions</s-table-header><s-table-header>Clicks</s-table-header><s-table-header>Purchases</s-table-header><s-table-header>Purchase value</s-table-header><s-table-header>ROAS</s-table-header><s-table-header>CTR</s-table-header><s-table-header>CPC</s-table-header></s-table-header-row>{renderRows(map)}</s-table>;
+  const campaignProfitRows = [...byCampaign.values()].filter((row) => row.shopifyRevenue != null).sort((a, b) => b.estimatedContribution - a.estimatedContribution);
   return <s-page heading="Meta Ads analytics">
     <s-section>
       <s-paragraph>Connect Meta once to discover every ad account you can access. ProfitPilot imports daily campaign and ad insights, then groups ad results into campaign, ad-set and ad views. Meta-attributed purchase value and ROAS are reported separately from Shopify-reconciled profit.</s-paragraph>
@@ -336,6 +371,10 @@ export default function AdsConnections() {
       <s-text>Recommendations are advisory only on this reporting page. Approved campaign pauses are managed separately in the AI Operator; ProfitPilot does not automatically change budgets.</s-text>
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
+    <s-section heading="UTM-matched campaign contribution">
+      <s-paragraph>Shopify orders are matched to Meta campaigns only when utm_campaign exactly matches the Meta campaign name (case-insensitive). Contribution subtracts synced Meta spend and known order-line costs plus directly linked expenses. It is an estimate: refunded quantities, missing COGS, indirect fees and non-Meta channels may be incomplete. Unmatched UTM names are not force-matched.</s-paragraph>
+      {campaignProfitRows.length === 0 ? <s-banner tone="info">No exact campaign-name UTM matches found. Add consistent utm_campaign values to landing-page URLs to enable this report.</s-banner> : <s-table><s-table-header-row><s-table-header>Campaign</s-table-header><s-table-header>Shopify orders</s-table-header><s-table-header>Shopify revenue</s-table-header><s-table-header>Known costs</s-table-header><s-table-header>Meta spend</s-table-header><s-table-header>Estimated contribution</s-table-header><s-table-header>Cost coverage</s-table-header></s-table-header-row>{campaignProfitRows.map((row) => <s-table-row key={row.id}><s-table-cell>{row.name}</s-table-cell><s-table-cell>{row.shopifyOrders}</s-table-cell><s-table-cell>{money(row.shopifyRevenue, row.currency)}</s-table-cell><s-table-cell>{money(row.knownOrderCosts, row.currency)}</s-table-cell><s-table-cell>{money(row.spend, row.currency)}</s-table-cell><s-table-cell>{money(row.estimatedContribution, row.currency)}</s-table-cell><s-table-cell>{row.ordersWithKnownCosts}/{row.shopifyOrders} orders with cost data</s-table-cell></s-table-row>)}</s-table>}
+    </s-section>
     <s-section heading="Ad set performance">{table(byAdSet)}</s-section>
     <s-section heading="Individual ad performance">{table(byAd)}</s-section>
   </s-page>;
