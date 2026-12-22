@@ -25,7 +25,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const response = await admin.graphql(`#graphql
       query MetaShopifyReconciliation($after: String, $query: String!) {
         orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
-          edges { cursor node { id createdAt sourceName landingPageUrl referringSite customer { id numberOfOrders } currentTotalPriceSet { shopMoney { amount currencyCode } } } }
+          edges { cursor node { id createdAt sourceName landingPageUrl referringSite customer { id numberOfOrders } currentTotalPriceSet { shopMoney { amount currencyCode } } currentSubtotalPriceSet { shopMoney { amount currencyCode } } } }
           pageInfo { hasNextPage endCursor }
         }
         shop { currencyCode }
@@ -46,8 +46,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       try { referrer = referrer ? new URL(referrer).hostname.toLowerCase() : ""; } catch {}
       let utm = "", utmMedium = "", utmCampaign = "", hasFbClickId = false;
       try { const params = new URL(order.landingPageUrl || "https://invalid.local").searchParams; utm = (params.get("utm_source") || "").toLowerCase(); utmMedium = (params.get("utm_medium") || "").toLowerCase(); utmCampaign = (params.get("utm_campaign") || "").trim(); hasFbClickId = params.has("fbclid"); } catch {}
-      if (utmCampaign && currency === shopCurrency && Number.isFinite(amount)) shopifyCampaignOrders.push({ id: String(order.id), campaign: utmCampaign, revenue: amount, currency });
       const isMeta = hasFbClickId || ["facebook", "instagram", "meta", "fb", "ig"].some((v) => source.includes(v) || utm.includes(v) || referrer.includes(v)) || (["paid_social", "paidsocial", "cpc"].some((v) => utmMedium.includes(v)) && (referrer.includes("facebook") || referrer.includes("instagram")));
+      const productRevenue = Number(order.currentSubtotalPriceSet?.shopMoney?.amount ?? amount);
+      if (isMeta && utmCampaign && currency === shopCurrency && Number.isFinite(productRevenue)) shopifyCampaignOrders.push({ id: String(order.id), campaign: utmCampaign, revenue: productRevenue, currency });
       if (isMeta) { shopifyMetaOrders++; if (currency === shopCurrency && Number.isFinite(amount)) shopifyMetaRevenue += amount; }
     }
     hasMoreOrders = Boolean(connection?.pageInfo?.hasNextPage);
@@ -383,7 +384,7 @@ export default function AdsConnections() {
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
     <s-section heading="UTM-matched campaign contribution">
-      <s-paragraph>Shopify orders are matched to Meta campaigns only when utm_campaign exactly matches the Meta campaign name (case-insensitive). Contribution subtracts synced Meta spend and known order-line costs plus directly linked expenses. It is an estimate: refunded quantities, missing COGS, indirect fees and non-Meta channels may be incomplete. Unmatched UTM names are not force-matched.</s-paragraph>
+      <s-paragraph>Meta-source Shopify orders are matched to Meta campaigns only when utm_campaign exactly matches a unique Meta campaign name (case-insensitive). Product subtotal is used as revenue. Contribution subtracts synced Meta spend and known order-line costs plus directly linked expenses. It is an estimate: refunded quantities, missing COGS, indirect fees and non-Meta channels may be incomplete. Unmatched UTM names are not force-matched.</s-paragraph>
       {campaignProfitRows.length === 0 ? <s-banner tone="info">No exact campaign-name UTM matches found. Add consistent utm_campaign values to landing-page URLs to enable this report.</s-banner> : <s-table><s-table-header-row><s-table-header>Campaign</s-table-header><s-table-header>Shopify orders</s-table-header><s-table-header>Shopify revenue</s-table-header><s-table-header>Known costs</s-table-header><s-table-header>Meta spend</s-table-header><s-table-header>Estimated contribution</s-table-header><s-table-header>Cost coverage</s-table-header></s-table-header-row>{campaignProfitRows.map((row) => <s-table-row key={row.id}><s-table-cell>{row.name}</s-table-cell><s-table-cell>{row.shopifyOrders}</s-table-cell><s-table-cell>{money(row.shopifyRevenue, row.currency)}</s-table-cell><s-table-cell>{money(row.knownOrderCosts, row.currency)}</s-table-cell><s-table-cell>{money(row.spend, row.currency)}</s-table-cell><s-table-cell>{money(row.estimatedContribution, row.currency)}</s-table-cell><s-table-cell>{row.ordersWithKnownCosts}/{row.shopifyOrders} orders with cost data</s-table-cell></s-table-row>)}</s-table>}
     </s-section>
     <s-section heading="Ad set performance">{table(byAdSet)}</s-section>
