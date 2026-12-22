@@ -182,12 +182,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const body: any = await response.json(); const errors = body.data?.inventoryAdjustQuantities?.userErrors || body.errors || [];
         if (errors.length) throw new Error(errors.map((e: any) => e.message).join("; "));
         const groupId = body.data?.inventoryAdjustQuantities?.inventoryAdjustmentGroup?.id || null;
-        await prisma.$transaction([
-          prisma.inventoryAdjustment.create({ data: { shop, channel: "Shopify", sku: payload.sku || "", quantity, reason: "Approved ProfitPilot AI Operator inventory adjustment", reference: record.id } }),
-          prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "executing" }, data: { status: "completed", executedAt: new Date(), result: { executed: true, inventoryAdjustmentGroupId: groupId, quantity, locationId: payload.locationId, approvedBy: "shop_admin" } } }).then((result) => {
-            if (result.count !== 1) throw new Error("Inventory adjustment was sent to Shopify, but the action record could not be finalized. Reconcile this action before retrying.");
-          }),
-        ]);
+        await prisma.$transaction(async (tx) => {
+          await tx.inventoryAdjustment.create({ data: { shop, channel: "Shopify", sku: payload.sku || "", quantity, reason: "Approved ProfitPilot AI Operator inventory adjustment", reference: record.id } });
+          const finalized = await tx.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "executing" }, data: { status: "completed", executedAt: new Date(), result: { executed: true, inventoryAdjustmentGroupId: groupId, quantity, locationId: payload.locationId, approvedBy: "shop_admin" } } });
+          if (finalized.count !== 1) throw new Error("Inventory adjustment was sent to Shopify, but the action record could not be finalized. Reconcile this action before retrying.");
+        });
         return { ok: true, message: "Approved inventory action executed in Shopify. Stock increased by " + quantity + " units." };
       }
       if (status === "approved" && record.actionType === "meta_campaign_pause") {
