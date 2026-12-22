@@ -154,9 +154,10 @@ const mergedSpend = mergeDailySpend(
     { date: "2026-01-01", channel: "Google", amount: 12 },
     { date: "2026-01-03", channel: "Meta", amount: -1 },
     { date: "bad-date", channel: "Meta", amount: 3 },
+    { date: "2026-99-99", channel: "Meta", amount: 3 },
   ],
 );
 assert.equal(mergedSpend.points.find((point) => point.date === "2026-01-01" && point.channel === "Meta")?.amount, 50, "provider rows should aggregate and override same-key manual spend");
 assert.equal(mergedSpend.points.find((point) => point.date === "2026-01-01" && point.channel === "Google")?.amount, 12, "manual spend should fill channels without provider data");
 assert.equal(mergedSpend.manualRowsOverridden, 1, "provider precedence should be reported");
-assert.equal(mergedSpend.invalidRows, 2, "negative amounts and malformed dates should be rejected");
+assert.equal(mergedSpend.invalidRows, 3, "negative amounts and malformed calendar dates should be rejected");
