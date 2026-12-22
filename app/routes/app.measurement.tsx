@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
+import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, mergeDailySpend, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -137,23 +137,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
     prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
   ]);
-  const spendByKey = new Map<string, number>();
-  const providerKeys = new Set<string>();
-  const spendPoints: SpendPoint[] = [];
-  for (const item of providerSpend) {
-    const date = dayKey(item.spendDate), channel = canonicalChannel(item.provider), key = `${date}::${channel}`;
-    providerKeys.add(key);
-    spendByKey.set(key, (spendByKey.get(key) ?? 0) + item.spend);
-  }
-  for (const item of manualSpend) {
-    const date = dayKey(item.spendDate), channel = canonicalChannel(item.channel), key = `${date}::${channel}`;
-    if (providerKeys.has(key)) continue;
-    spendByKey.set(key, (spendByKey.get(key) ?? 0) + item.amount);
-  }
-  for (const [key, spend] of spendByKey) {
-    const [date, channel] = key.split("::");
-    spendPoints.push({ date, channel, spend });
-  }
+  const mergedSpend = mergeDailySpend(
+    providerSpend.map((item) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.provider), amount: Number(item.spend) })),
+    manualSpend.map((item) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.channel), amount: Number(item.amount) })),
+  );
+  const spendPoints: SpendPoint[] = mergedSpend.points.map((point) => ({ date: point.date, channel: point.channel, spend: point.amount }));
+
 
   const allDates: string[] = [];
   for (let offset = 364; offset >= 0; offset--) { const date = new Date(now.getTime()); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
@@ -446,6 +435,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   });
   const dataQualityDiagnostics = [
     ...(revenueSpikes.length ? [`Unusual revenue spikes detected on ${revenueSpikes.length} day(s); verify promotions, refunds, imports or one-off orders before interpreting channel effects.`] : []),
+    ...(mergedSpend.invalidRows ? [`Ignored ${mergedSpend.invalidRows} invalid advertising spend row(s) with malformed dates, channels or amounts.`] : []),
+    ...(mergedSpend.manualRowsOverridden ? [`Provider spend took precedence over ${mergedSpend.manualRowsOverridden} manual row(s) for the same date and channel.`] : []),
     ...(spendSpikes.length ? [`Unusual advertising spend spikes detected on ${spendSpikes.length} channel-day(s); verify campaign launches, currency and provider imports.`] : []),
   ];
   const modelAvailable = Boolean(!hasNext && fit && orders.length >= 90 && revenueDays >= 60 && modelChannels.length > 0);
