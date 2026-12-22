@@ -158,13 +158,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const id = clean(form.get("id")); const status = clean(form.get("status")); if (!["approved", "rejected"].includes(status)) throw new Error("Invalid review decision.");
       const record = await prisma.aiOperatorAction.findFirst({ where: { id, shop, status: "pending_approval" } });
       if (!record) throw new Error("Pending action not found.");
-      if (status === "rejected") { await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "rejected", approvedBy: "shop_admin" } }); return { ok: true, message: "Recommendation rejected." }; }
+      if (status === "rejected") {
+        const changed = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "rejected", approvedBy: "shop_admin" } });
+        if (changed.count !== 1) throw new Error("This action was already reviewed by another request.");
+        return { ok: true, message: "Recommendation rejected." };
+      } }
       if (status === "approved" && record.actionType === "inventory_adjustment") {
         const permission = await prisma.aiOperatorPermission.findUnique({ where: { shop_actionType: { shop, actionType: "inventory_adjustment" } } });
         if (!permission?.enabled) throw new Error("Inventory execution permission is disabled. Enable it before approving this action.");
         const payload: any = record.proposedPayload;
         const quantity = Number(payload.quantity);
         if (!payload.inventoryItemId || !payload.locationId || !Number.isInteger(quantity) || quantity < 1 || permission.maxQuantity == null || quantity > permission.maxQuantity) throw new Error("Approved inventory action failed the configured quantity limit.");
+        const claimed = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "executing", approvedBy: "shop_admin" } });
+        if (claimed.count !== 1) throw new Error("This action is already being processed or has already been reviewed.");
         const hash = createHash("sha256").update(shop + ":" + record.id).digest("hex");
         const idempotencyKey = hash.slice(0,8) + "-" + hash.slice(8,12) + "-4" + hash.slice(13,16) + "-a" + hash.slice(17,20) + "-" + hash.slice(20,32);
         const response = await admin.graphql(`#graphql mutation ExecuteApprovedInventory($input: InventoryAdjustQuantitiesInput!, $idempotencyKey: String!) {
@@ -175,7 +181,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const groupId = body.data?.inventoryAdjustQuantities?.inventoryAdjustmentGroup?.id || null;
         await prisma.$transaction([
           prisma.inventoryAdjustment.create({ data: { shop, channel: "Shopify", sku: payload.sku || "", quantity, reason: "Approved ProfitPilot AI Operator inventory adjustment", reference: record.id } }),
-          prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "completed", executedAt: new Date(), result: { executed: true, inventoryAdjustmentGroupId: groupId, quantity, locationId: payload.locationId, approvedBy: "shop_admin" } } }),
+          prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "executing" }, data: { status: "completed", executedAt: new Date(), result: { executed: true, inventoryAdjustmentGroupId: groupId, quantity, locationId: payload.locationId, approvedBy: "shop_admin" } } }).then((result) => {
+            if (result.count !== 1) throw new Error("Inventory adjustment was sent to Shopify, but the action record could not be finalized. Reconcile this action before retrying.");
+          }),
         ]);
         return { ok: true, message: "Approved inventory action executed in Shopify. Stock increased by " + quantity + " units." };
       }
@@ -187,13 +195,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         if (!connection || !String(connection.scopes || "").split(/[ ,]+/).includes("ads_management")) throw new Error("The connected Meta account does not have ads_management permission.");
         const version = process.env.META_GRAPH_VERSION || "v27.0";
         const token = decryptToken(connection.accessTokenEncrypted);
+        const claimed = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "executing", approvedBy: "shop_admin" } });
+        if (claimed.count !== 1) throw new Error("This action is already being processed or has already been reviewed.");
         const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(String(payload.campaignId))}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ status: "PAUSED", access_token: token }) });
         const body: any = await response.json();
         if (!response.ok || body.error || body.success !== true) throw new Error(body.error?.message || "Meta did not confirm the campaign pause.");
-        await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "completed", approvedBy: "shop_admin", executedAt: new Date(), result: { executed: true, provider: "meta", campaignId: payload.campaignId, status: "PAUSED" } } });
+        await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "executing" }, data: { status: "completed", approvedBy: "shop_admin", executedAt: new Date(), result: { executed: true, provider: "meta", campaignId: payload.campaignId, status: "PAUSED" } } });
         return { ok: true, message: "Approved Meta campaign was paused successfully." };
       }
-      await prisma.aiOperatorAction.update({ where: { id: record.id }, data: { status: "approved", approvedBy: "shop_admin" } });
+      const approved = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "approved", approvedBy: "shop_admin" } });
+      if (approved.count !== 1) throw new Error("This action was already reviewed by another request.");
       return { ok: true, message: "Approval recorded. No external action was executed for this recommendation." };
     }
     if (intent === "record-outcome") {
