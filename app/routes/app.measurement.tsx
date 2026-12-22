@@ -178,7 +178,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     return [1, trend, ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transformed.get(channel)?.[index] ?? 0)];
   });
   const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
-  const revenueDays = target.filter((value) => value > 0).length;\n  const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
+  const revenueDays = target.filter((value) => value > 0).length;
+  const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
   const channelResults = fit ? modelChannels.map((channel, index) => {
     const contribution = fit.beta[8 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
@@ -267,7 +268,8 @@ export default function MeasurementLab() {
           <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
             <s-grid-item><s-section heading="Estimated lift"><s-heading>{d.geo.liftPercent === null ? "—" : d.geo.liftPercent.toFixed(1) + "%"}</s-heading><s-text>Difference-in-differences vs treatment pre-period</s-text></s-section></s-grid-item>
             <s-grid-item><s-section heading="Incremental revenue"><s-heading>{money(d.geo.incrementalRevenue, d.currency)}</s-heading><s-text>Estimated over treatment regions and test days</s-text></s-section></s-grid-item>
-            <s-grid-item><s-section heading="Daily lift / region"><s-heading>{money(d.geo.liftPerRegionDay, d.currency)}</s-heading><s-text>Adjusted for control-region change</s-text></s-section></s-grid-item>\n            <s-grid-item><s-section heading="Permutation p-value"><s-heading>{d.geo.permutationPValue === null ? "Unavailable" : d.geo.permutationPValue.toFixed(3)}</s-heading><s-text>{d.geo.assignmentsTested.toLocaleString()} region assignments; exploratory only</s-text></s-section></s-grid-item>
+            <s-grid-item><s-section heading="Daily lift / region"><s-heading>{money(d.geo.liftPerRegionDay, d.currency)}</s-heading><s-text>Adjusted for control-region change</s-text></s-section></s-grid-item>
+            <s-grid-item><s-section heading="Permutation p-value"><s-heading>{d.geo.permutationPValue === null ? "Unavailable" : d.geo.permutationPValue.toFixed(3)}</s-heading><s-text>{d.geo.assignmentsTested.toLocaleString()} region assignments; exploratory only</s-text></s-section></s-grid-item>
           </s-grid>
           <s-table><s-table-header-row><s-table-header>Group</s-table-header><s-table-header>Pre-period daily revenue / region</s-table-header><s-table-header>Test-period daily revenue / region</s-table-header></s-table-header-row>
             <s-table-body><s-table-row><s-table-cell>Treatment ({d.geo.treatment.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.treatmentPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.treatmentPost, d.currency)}</s-table-cell></s-table-row><s-table-row><s-table-cell>Control ({d.geo.control.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.controlPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.controlPost, d.currency)}</s-table-cell></s-table-row></s-table-body>
