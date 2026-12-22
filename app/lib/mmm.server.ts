@@ -91,8 +91,8 @@ export function evaluateMmmDecisionReadiness(input: MmmDecisionDiagnostics) {
 
 
 export function buildDailyRevenueSeries(dates: string[], orders: Array<{ date: string; revenue: number }>) {
-  if (!dates.length || dates.some((date) => !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) ||
-      orders.some((order) => !/^\\d{4}-\\d{2}-\\d{2}$/.test(order.date) || !Number.isFinite(order.revenue))) return null;
+  if (!dates.length || dates.some((date) => !/^\d{4}-\d{2}-\d{2}$/.test(date)) ||
+      orders.some((order) => !/^\d{4}-\d{2}-\d{2}$/.test(order.date) || !Number.isFinite(order.revenue))) return null;
   const allowed = new Set(dates);
   const totals = new Map<string, number>();
   for (const order of orders) {
@@ -167,7 +167,7 @@ export function mergeDailySpend(
   let manualRowsOverridden = 0;
   const add = (rows: DailySpendInput[], provider: boolean) => {
     for (const row of rows) {
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date) ||
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
           !row.channel.trim() || !Number.isFinite(row.amount) || row.amount < 0) {
         invalidRows++;
         continue;
