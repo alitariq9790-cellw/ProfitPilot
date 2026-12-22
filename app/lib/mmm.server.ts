@@ -88,3 +88,30 @@ export function evaluateMmmDecisionReadiness(input: MmmDecisionDiagnostics) {
   ];
   return { decisionReady: input.modelAvailable && reasons.length === 0, reasons };
 }
+
+
+export function buildDailyRevenueSeries(dates: string[], orders: Array<{ date: string; revenue: number }>) {
+  if (!dates.length || dates.some((date) => !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) ||
+      orders.some((order) => !/^\\d{4}-\\d{2}-\\d{2}$/.test(order.date) || !Number.isFinite(order.revenue))) return null;
+  const allowed = new Set(dates);
+  const totals = new Map<string, number>();
+  for (const order of orders) {
+    if (!allowed.has(order.date)) continue;
+    totals.set(order.date, (totals.get(order.date) ?? 0) + order.revenue);
+  }
+  return dates.map((date) => totals.get(date) ?? 0);
+}
+
+export function transformSpendWithAdstock(dailySpend: number[], decay: number, scaleEnd: number) {
+  if (!dailySpend.length || dailySpend.some((value) => !Number.isFinite(value) || value < 0) ||
+      !Number.isFinite(decay) || decay < 0 || decay >= 1 ||
+      !Number.isInteger(scaleEnd) || scaleEnd < 1 || scaleEnd > dailySpend.length) return null;
+  let adstock = 0;
+  const values = dailySpend.map((spend) => {
+    adstock = spend + decay * adstock;
+    return Math.log1p(adstock);
+  });
+  const sorted = values.slice(0, scaleEnd).sort((a, b) => a - b);
+  const scale = sorted[Math.floor(sorted.length * 0.9)] || 1;
+  return values.map((value) => value / scale);
+}
