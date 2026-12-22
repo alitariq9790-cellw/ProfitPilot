@@ -49,3 +49,42 @@ export function fitBayesianRidge(features: number[][], target: number[], priorPr
   });
   return { beta, betaScale, posteriorDf, predictions, precision: xtx, predictiveVarianceScale: betaPosterior / Math.max(1e-9, alphaPosterior), r2: total > 0 ? 1 - residual / total : 0 };
 }
+
+
+export type MmmDecisionDiagnostics = {
+  modelAvailable: boolean;
+  mmmBeatsBaseline: boolean | null;
+  baselineImprovementPercent: number | null;
+  holdoutWape: number | null;
+  holdoutCoverage: number | null;
+  residualLagOne: number | null;
+  residualLagSeven: number | null;
+  residualBiasPercent: number | null;
+  unstableRankingCount: number;
+  bootstrapUncertainCount: number;
+  unstablePriorCount: number;
+  highCorrelationCount: number;
+  severeVifCount: number;
+  adstockValidationFolds: number;
+  adstockValidationWape: number | null;
+};
+
+export function evaluateMmmDecisionReadiness(input: MmmDecisionDiagnostics) {
+  const reasons = [
+    ...(!input.modelAvailable ? ["The underlying Shopify revenue or spend data is incomplete or insufficient."] : []),
+    ...(input.mmmBeatsBaseline !== true ? ["MMM must outperform the best simple holdout baseline before channel estimates are used for budget decisions."] : []),
+    ...(input.baselineImprovementPercent !== null && input.baselineImprovementPercent < 5 ? ["Predictive improvement over the best baseline is below the 5% minimum."] : []),
+    ...(input.holdoutWape === null || input.holdoutWape >= 50 ? ["Holdout WAPE is missing or at least 50%."] : []),
+    ...(input.holdoutCoverage === null || input.holdoutCoverage < 85 || input.holdoutCoverage > 99 ? ["Holdout predictive interval coverage is outside the acceptable 85–99% diagnostic band."] : []),
+    ...(input.residualLagOne !== null && Math.abs(input.residualLagOne) >= 0.3 ? ["One-day residual autocorrelation exceeds the reliability threshold."] : []),
+    ...(input.residualLagSeven !== null && Math.abs(input.residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation exceeds the reliability threshold."] : []),
+    ...(input.residualBiasPercent !== null && Math.abs(input.residualBiasPercent) >= 10 ? ["Mean holdout bias exceeds 10% of actual revenue."] : []),
+    ...(input.unstableRankingCount > 0 ? ["Channel rankings are unstable across historical training windows."] : []),
+    ...(input.bootstrapUncertainCount > 0 ? ["One or more channel bootstrap ranges cross zero or have weak sign consistency."] : []),
+    ...(input.unstablePriorCount > 0 ? ["One or more channel estimates are sensitive to the Bayesian prior."] : []),
+    ...(input.highCorrelationCount > 0 ? ["Channel spend is highly correlated, making separate channel contributions difficult to distinguish."] : []),
+    ...(input.severeVifCount > 0 ? ["At least one channel has severe multicollinearity (VIF ≥ 10)."] : []),
+    ...(input.adstockValidationFolds < 2 || input.adstockValidationWape === null ? ["Insufficient rolling-origin validation to select adstock reliably."] : []),
+  ];
+  return { decisionReady: input.modelAvailable && reasons.length === 0, reasons };
+}
