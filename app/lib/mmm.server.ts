@@ -115,3 +115,29 @@ export function transformSpendWithAdstock(dailySpend: number[], decay: number, s
   const scale = sorted[Math.floor(sorted.length * 0.9)] || 1;
   return values.map((value) => value / scale);
 }
+
+
+export type DailySpike = { date: string; value: number; baseline: number; ratio: number };
+
+export function detectDailySpikes(
+  dates: string[],
+  values: number[],
+  windowSize = 28,
+  multiplier = 5,
+): DailySpike[] {
+  if (!dates.length || dates.length !== values.length ||
+      !Number.isInteger(windowSize) || windowSize < 7 ||
+      !Number.isFinite(multiplier) || multiplier <= 1 ||
+      values.some((value) => !Number.isFinite(value) || value < 0)) return [];
+  const spikes: DailySpike[] = [];
+  for (let index = windowSize; index < values.length; index++) {
+    const history = values.slice(index - windowSize, index).filter((value) => value > 0).sort((a, b) => a - b);
+    if (history.length < 7) continue;
+    const middle = Math.floor(history.length / 2);
+    const baseline = history.length % 2 ? history[middle] : (history[middle - 1] + history[middle]) / 2;
+    if (baseline > 0 && values[index] >= baseline * multiplier) {
+      spikes.push({ date: dates[index], value: values[index], baseline, ratio: values[index] / baseline });
+    }
+  }
+  return spikes;
+}
