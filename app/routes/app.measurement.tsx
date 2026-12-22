@@ -175,8 +175,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   for (const order of orders) revenueByDate.set(order.date, (revenueByDate.get(order.date) ?? 0) + order.revenue);
   const allDates: string[] = [];
   for (let offset = 364; offset >= 0; offset--) { const date = new Date(now.getTime()); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
+  const holdoutStart = Math.floor(allDates.length * 0.8);
+  const trainingEndDate = allDates[holdoutStart] ?? today;
   const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
-  const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.spend > 0).length >= 14).slice(0, 6);
+  const channels = channelNames.filter((channel) => spendPoints.filter((point) => point.channel === channel && point.date < trainingEndDate && point.spend > 0).length >= 14).slice(0, 6);
   const spendLookup = new Map(spendPoints.map((point) => [`${point.date}::${point.channel}`, point.spend]));
   const transformed = new Map<string, number[]>();
   for (const channel of channels) {
@@ -185,13 +187,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       adstock = (spendLookup.get(`${date}::${channel}`) ?? 0) + 0.5 * adstock;
       return Math.log1p(adstock);
     });
-    const sorted = [...values].sort((a, b) => a - b);
+    const sorted = values.slice(0, holdoutStart).sort((a, b) => a - b);
     const scale = sorted[Math.floor(sorted.length * 0.9)] || 1;
     transformed.set(channel, values.map((value) => value / scale));
   }
   const modelChannels = channels.filter((channel) => {
     const values = transformed.get(channel) ?? [];
-    return values.filter((value) => value > 0).length >= 14 && Math.max(...values) > 0;
+    return values.slice(0, holdoutStart).filter((value) => value > 0).length >= 14 && Math.max(...values.slice(0, holdoutStart)) > 0;
   });
   const featureRows = allDates.map((date, index) => {
     const trend = index / Math.max(1, allDates.length - 1);
@@ -201,7 +203,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const target = allDates.map((date) => revenueByDate.get(date) ?? 0);
   const revenueDays = target.filter((value) => value > 0).length;
   const fit = modelChannels.length ? fitRidge(featureRows, target) : null;
-  const holdoutStart = Math.floor(featureRows.length * 0.8);
   const trainingFit = modelChannels.length ? fitRidge(featureRows.slice(0, holdoutStart), target.slice(0, holdoutStart)) : null;
   const holdoutFeatures = featureRows.slice(holdoutStart);
   const holdoutTarget = target.slice(holdoutStart);
@@ -229,7 +230,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge regression with approximate coefficient uncertainty intervals and an 80/20 chronological holdout. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge regression with approximate coefficient uncertainty intervals and an 80/20 chronological holdout. Spend-channel selection and saturation scaling are learned from the training window only. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
   let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticPlaceboPValue: number | null; syntheticPlacebosTested: number; syntheticPostPreRatio: number | null; minimumDetectableLift: number | null; minimumDetectableLiftPercent: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
