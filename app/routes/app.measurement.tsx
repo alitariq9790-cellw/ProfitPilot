@@ -25,7 +25,7 @@ function dayKey(date: Date) { return date.toISOString().slice(0, 10); }
 function parseDate(value: string | null, fallback: Date) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback;
   const date = new Date(value + "T00:00:00.000Z");
-  return Number.isFinite(date.getTime()) ? date : fallback;
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : fallback;
 }
 function canonicalChannel(value: string) {
   const channel = value.toLowerCase().replace(/\s+ads?$/i, "").trim();
@@ -232,7 +232,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge regression with approximate coefficient uncertainty intervals and an 80/20 chronological holdout. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
-  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
+  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticPlaceboPValue: number | null; syntheticPlacebosTested: number; syntheticPostPreRatio: number | null; minimumDetectableLift: number | null; minimumDetectableLiftPercent: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
   if (treatment.length && control.length) {
     const preStart = new Date(postStart.getTime()); preStart.setUTCDate(preStart.getUTCDate() - preDays);
     const geoTotals = new Map<string, number>();
@@ -276,8 +276,34 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const treatedPost = postDates.map((date) => treatment.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / treatment.length);
     const syntheticLift = synthetic && syntheticPost.length ? treatedPost.reduce((sum, value, index) => sum + value - syntheticPost[index], 0) / syntheticPost.length : null;
     const syntheticIncremental = syntheticLift === null ? null : syntheticLift * treatment.length * postDays;
-    const valid = treatment.length >= 2 && control.length >= 2 && postStart > preStart && postEnd >= postStart && postEnd <= now && !hasNext;
-    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, preTrendGap, treatedPreTrend, controlPreTrend, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and region-label permutation test. It remains observational; region assignment is not randomized and confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
+    const rmspe = (actual: number[], predicted: number[]) => actual.length && actual.length === predicted.length ? Math.sqrt(actual.reduce((sum, value, index) => sum + (value - predicted[index]) ** 2, 0) / actual.length) : null;
+    const observedPostRmspe = synthetic ? rmspe(treatedPost, syntheticPost) : null;
+    const syntheticPostPreRatio = synthetic?.rmspe && synthetic.rmspe > 0 && observedPostRmspe !== null ? observedPostRmspe / synthetic.rmspe : null;
+    let syntheticPlacebosTested = 0, syntheticPlaceboExtreme = 0;
+    if (syntheticPostPreRatio !== null && control.length >= 2) {
+      for (let placeboIndex = 0; placeboIndex < control.length; placeboIndex++) {
+        const placeboRegion = control[placeboIndex];
+        const placeboDonors = control.filter((_, index) => index !== placeboIndex);
+        const placeboPre = preDates.map((date) => regionDaily.get(placeboRegion + "::" + date) ?? 0);
+        const placeboPost = postDates.map((date) => regionDaily.get(placeboRegion + "::" + date) ?? 0);
+        const placeboFit = fitSyntheticWeights(placeboPre, placeboDonors.map((region) => preDates.map((date) => regionDaily.get(region + "::" + date) ?? 0)));
+        if (!placeboFit || placeboFit.rmspe <= 1e-9) continue;
+        const placeboSyntheticPost = postDates.map((date) => placeboDonors.reduce((sum, region, index) => sum + (regionDaily.get(region + "::" + date) ?? 0) * placeboFit.weights[index], 0));
+        const placeboPostRmspe = rmspe(placeboPost, placeboSyntheticPost);
+        if (placeboPostRmspe === null) continue;
+        syntheticPlacebosTested++;
+        if (placeboPostRmspe / placeboFit.rmspe >= syntheticPostPreRatio) syntheticPlaceboExtreme++;
+      }
+    }
+    const syntheticPlaceboPValue = syntheticPlacebosTested ? (syntheticPlaceboExtreme + 1) / (syntheticPlacebosTested + 1) : null;
+    const preGapSeries = treatedPreSeries.map((value, index) => value - controlPreSeries[index]);
+    const preGapMean = preGapSeries.reduce((sum, value) => sum + value, 0) / Math.max(1, preGapSeries.length);
+    const preGapSd = preGapSeries.length > 1 ? Math.sqrt(preGapSeries.reduce((sum, value) => sum + (value - preGapMean) ** 2, 0) / (preGapSeries.length - 1)) : null;
+    const minimumDetectableLift = preGapSd === null ? null : (1.96 + 0.84) * preGapSd * Math.sqrt(1 / Math.max(1, preDays) + 1 / Math.max(1, postDays));
+    const minimumDetectableLiftPercent = minimumDetectableLift !== null && treatmentPre > 0 ? minimumDetectableLift / treatmentPre * 100 : null;
+    const disjointGroups = treatment.every((region) => !control.includes(region));
+    const valid = treatment.length >= 2 && control.length >= 2 && disjointGroups && postStart > preStart && postEnd >= postStart && postStart <= now && postEnd <= now && preStart >= since && !hasNext;
+    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticPlaceboPValue, syntheticPlacebosTested, syntheticPostPreRatio, minimumDetectableLift, minimumDetectableLiftPercent, preTrendGap, treatedPreTrend, controlPreTrend, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and region-label permutation test. It remains observational; region assignment is not randomized and confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two distinct treatment and two control regions, dates within the 365-day data window, past test dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
   return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
@@ -327,8 +353,10 @@ export default function MeasurementLab() {
           </s-table>
         </>}
         <s-paragraph>Synthetic-control lift per treatment region/day: {d.geo.syntheticLiftPerRegionDay === null ? "Unavailable" : money(d.geo.syntheticLiftPerRegionDay, d.currency)} · Incremental revenue: {d.geo.syntheticIncrementalRevenue === null ? "Unavailable" : money(d.geo.syntheticIncrementalRevenue, d.currency)} · Pre-period RMSPE: {d.geo.syntheticPreRmspe === null ? "Unavailable" : money(d.geo.syntheticPreRmspe, d.currency)}</s-paragraph>
+        <s-paragraph>In-space placebo diagnostic: {d.geo.syntheticPlaceboPValue === null ? "Unavailable (need a valid donor-region placebo fit)" : "p ≈ " + d.geo.syntheticPlaceboPValue.toFixed(3) + " across " + d.geo.syntheticPlacebosTested + " donor placebos"} · Observed post/pre RMSPE ratio: {d.geo.syntheticPostPreRatio === null ? "Unavailable" : d.geo.syntheticPostPreRatio.toFixed(2) + "x"}</s-paragraph>
+        <s-paragraph>Approximate 80%-power minimum detectable lift: {d.geo.minimumDetectableLift === null ? "Unavailable" : money(d.geo.minimumDetectableLift, d.currency) + " per region/day"}{d.geo.minimumDetectableLiftPercent === null ? "" : " (" + d.geo.minimumDetectableLiftPercent.toFixed(1) + "% of treatment pre-period revenue)"}. This rough calculation assumes independent daily observations and does not adjust for serial correlation.</s-paragraph>
         <s-paragraph>Pre-period trend difference (treatment minus control): {money(d.geo.preTrendGap, d.currency)} per day². Control weights: {d.geo.syntheticWeights.map((weight, index) => `${d.geo!.control[index]} ${(weight * 100).toFixed(1)}%`).join(" · ")}</s-paragraph>
-        <s-banner tone="info">{d.geo.note}</s-banner>
+        <s-banner tone="info">{d.geo.note} Synthetic-control placebo ranks are descriptive and can be unstable with few donor regions; the approximate power estimate is a planning aid, not a guarantee.</s-banner>
       </>}
       {d.capped && <s-banner tone="warning">The Shopify order scan reached 10,000 orders. Geo results are disabled because the input data is incomplete.</s-banner>}
     </s-section>
