@@ -332,7 +332,7 @@ export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
-      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify revenue using connected-provider and manual spend, adstock, saturation, trend and weekday controls. Coefficient uncertainty is represented by a conjugate posterior under an explicit Gaussian prior; the model remains observational, not causal.</s-paragraph>
+      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, trend and weekday controls. The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} Connect ad accounts or enter historical marketing spend to build a usable time series.</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
@@ -341,7 +341,7 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% coefficient credible interval</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% coefficient credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header></s-table-header-row>
           <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
