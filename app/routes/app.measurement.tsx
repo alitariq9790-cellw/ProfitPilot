@@ -247,7 +247,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const holdoutIntervalWidth = trainingFit && holdoutScales.length && holdoutScales.every((value) => value !== null) ? holdoutScales.reduce((sum, value) => sum + holdoutCritical * 2 * (value ?? 0), 0) / holdoutScales.length : null;
   const holdoutResiduals = holdoutTarget.map((value, index) => value - (holdoutPredictions[index] ?? 0));
   const residualMean = holdoutResiduals.reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutResiduals.length);
-  const residualVariance = holdoutResiduals.reduce((sum, value) => sum + (value - residualMean) ** 2, 0);
   const residualLagOne = residualAutocorrelation(holdoutResiduals, 1);
   const residualLagSeven = residualAutocorrelation(holdoutResiduals, 7);
   const holdoutMean = holdoutTarget.reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutTarget.length);
