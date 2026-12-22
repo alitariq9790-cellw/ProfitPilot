@@ -92,10 +92,12 @@ function projectSimplex(values: number[]) {
 function fitSyntheticWeights(treated: number[], controls: number[][]) {
   if (!controls.length || !treated.length || controls.some((series) => series.length !== treated.length)) return null;
   let weights = controls.map(() => 1 / controls.length);
-  for (let iteration = 0; iteration < 1000; iteration++) {
+  const lipschitzBound = 2 * controls.reduce((sum, series) => sum + series.reduce((inner, value) => inner + value * value, 0) / treated.length, 0);
+  const stepSize = 1 / Math.max(1, lipschitzBound);
+  for (let iteration = 0; iteration < 1500; iteration++) {
     const prediction = treated.map((_, day) => controls.reduce((sum, series, index) => sum + series[day] * weights[index], 0));
     const gradient = controls.map((series) => 2 * series.reduce((sum, value, day) => sum + value * (prediction[day] - treated[day]), 0) / treated.length);
-    weights = projectSimplex(weights.map((weight, index) => weight - 0.00000001 * gradient[index]));
+    weights = projectSimplex(weights.map((weight, index) => weight - stepSize * gradient[index]));
   }
   const fitted = treated.map((_, day) => controls.reduce((sum, series, index) => sum + series[day] * weights[index], 0));
   const rmspe = Math.sqrt(treated.reduce((sum, value, day) => sum + (value - fitted[day]) ** 2, 0) / treated.length);
@@ -214,10 +216,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
     actualRevenue: target.reduce((sum, value) => sum + value, 0),
-    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory Bayesian-style ridge regression with approximate coefficient posterior intervals, 50% weekly adstock, log saturation, trend and weekday controls. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
+    note: orders.length >= 90 && revenueDays >= 60 && fit ? "Exploratory ridge regression with approximate coefficient uncertainty intervals, 50% weekly adstock, log saturation, trend and weekday controls. Intervals are conditional on this model and do not capture model misspecification." : "At least 90 Shopify orders, 60 revenue-active days and 14 active spend days per channel are needed before fitting the exploratory model.",
   };
 
-  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; syntheticWeights: number[]; note: string } = null;
+  let geo: null | { available: boolean; treatment: string[]; control: string[]; preDays: number; preStart: string; postStart: string; postEnd: string; treatmentPre: number; treatmentPost: number; controlPre: number; controlPost: number; liftPerRegionDay: number; liftPercent: number | null; incrementalRevenue: number; postDays: number; permutationPValue: number | null; assignmentsTested: number; syntheticLiftPerRegionDay: number | null; syntheticIncrementalRevenue: number | null; syntheticPreRmspe: number | null; preTrendGap: number; treatedPreTrend: number; controlPreTrend: number; syntheticWeights: number[]; note: string } = null;
   if (treatment.length && control.length) {
     const preStart = new Date(postStart.getTime()); preStart.setUTCDate(preStart.getUTCDate() - preDays);
     const geoTotals = new Map<string, number>();
@@ -252,13 +254,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const preDates = Array.from({ length: preDays }, (_, index) => { const date = new Date(preStart); date.setUTCDate(date.getUTCDate() + index); return dayKey(date); });
     const postDates = Array.from({ length: postDays }, (_, index) => { const date = new Date(postStart); date.setUTCDate(date.getUTCDate() + index); return dayKey(date); });
     const treatedPreSeries = preDates.map((date) => treatment.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / treatment.length);
+    const treatedPreTrend = treatedPreSeries.length > 1 ? treatedPreSeries.reduce((sum, value, index) => sum + (index - (treatedPreSeries.length - 1) / 2) * value, 0) / treatedPreSeries.reduce((sum, _, index) => sum + (index - (treatedPreSeries.length - 1) / 2) ** 2, 0) : 0;
+    const controlPreSeries = preDates.map((date) => control.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / control.length);
+    const controlPreTrend = controlPreSeries.length > 1 ? controlPreSeries.reduce((sum, value, index) => sum + (index - (controlPreSeries.length - 1) / 2) * value, 0) / controlPreSeries.reduce((sum, _, index) => sum + (index - (controlPreSeries.length - 1) / 2) ** 2, 0) : 0;
+    const preTrendGap = treatedPreTrend - controlPreTrend;
     const synthetic = fitSyntheticWeights(treatedPreSeries, control.map((region) => preDates.map((date) => regionDaily.get(region + "::" + date) ?? 0)));
     const syntheticPost = synthetic ? postDates.map((date) => control.reduce((sum, region, index) => sum + (regionDaily.get(region + "::" + date) ?? 0) * synthetic.weights[index], 0)) : [];
     const treatedPost = postDates.map((date) => treatment.reduce((sum, region) => sum + (regionDaily.get(region + "::" + date) ?? 0), 0) / treatment.length);
     const syntheticLift = synthetic && syntheticPost.length ? treatedPost.reduce((sum, value, index) => sum + value - syntheticPost[index], 0) / syntheticPost.length : null;
     const syntheticIncremental = syntheticLift === null ? null : syntheticLift * treatment.length * postDays;
     const valid = treatment.length >= 2 && control.length >= 2 && postStart > preStart && postEnd >= postStart && postEnd <= now && !hasNext;
-    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and region-label permutation test. It remains observational; region assignment is not randomized and confounding may remain." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
+    geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, preTrendGap, treatedPreTrend, controlPreTrend, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and region-label permutation test. It remains observational; region assignment is not randomized and confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two treatment and two control regions, valid past dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
   return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
@@ -275,7 +281,7 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Channels modelled"><s-heading>{d.model.channels.length}</s-heading><s-text>Minimum activity threshold applied</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% interval</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% coefficient interval</s-table-header><s-table-header>Incremental ROAS estimate</s-table-header></s-table-header-row>
           <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
@@ -306,7 +312,7 @@ export default function MeasurementLab() {
           </s-table>
         </>}
         <s-paragraph>Synthetic-control lift per treatment region/day: {d.geo.syntheticLiftPerRegionDay === null ? "Unavailable" : money(d.geo.syntheticLiftPerRegionDay, d.currency)} · Incremental revenue: {d.geo.syntheticIncrementalRevenue === null ? "Unavailable" : money(d.geo.syntheticIncrementalRevenue, d.currency)} · Pre-period RMSPE: {d.geo.syntheticPreRmspe === null ? "Unavailable" : money(d.geo.syntheticPreRmspe, d.currency)}</s-paragraph>
-        <s-paragraph>Synthetic control weights: {d.geo.syntheticWeights.map((weight, index) => `${d.geo!.control[index]} ${(weight * 100).toFixed(1)}%`).join(" · ")}</s-paragraph>
+        <s-paragraph>Pre-period trend difference (treatment minus control): {money(d.geo.preTrendGap, d.currency)} per day². Control weights: {d.geo.syntheticWeights.map((weight, index) => `${d.geo!.control[index]} ${(weight * 100).toFixed(1)}%`).join(" · ")}</s-paragraph>
         <s-banner tone="info">{d.geo.note}</s-banner>
       </>}
       {d.capped && <s-banner tone="warning">The Shopify order scan reached 10,000 orders. Geo results are disabled because the input data is incomplete.</s-banner>}
