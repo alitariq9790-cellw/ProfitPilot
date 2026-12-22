@@ -10,7 +10,8 @@ const ORDERS_QUERY = `#graphql
       edges { cursor node {
         id
         createdAt
-        currentTotalPriceSet { shopMoney { amount currencyCode } }\n        totalRefundedSet { shopMoney { amount currencyCode } }
+        currentTotalPriceSet { shopMoney { amount currencyCode } }
+        totalRefundedSet { shopMoney { amount currencyCode } }
         shippingAddress { countryCodeV2 provinceCode }
       } }
       pageInfo { hasNextPage endCursor }
