@@ -83,7 +83,7 @@ function fitBayesianRidge(features: number[][], target: number[], priorPrecision
     const column = solve(xtx, unit);
     return Math.sqrt(Math.max(0, betaPosterior / Math.max(1e-9, alphaPosterior) * (column?.[index] ?? 0)));
   });
-  return { beta, betaScale, posteriorDf, predictions, precision: xtx, predictiveVarianceScale: betaPosterior / Math.max(1e-9, alphaPosterior - 1), r2: total > 0 ? 1 - residual / total : 0 };
+  return { beta, betaScale, posteriorDf, predictions, precision: xtx, predictiveVarianceScale: betaPosterior / Math.max(1e-9, alphaPosterior), r2: total > 0 ? 1 - residual / total : 0 };
 }
 function posteriorPredictiveScale(row: number[], precision: number[][], varianceScale: number) {
   const solved = solve(precision, row);
