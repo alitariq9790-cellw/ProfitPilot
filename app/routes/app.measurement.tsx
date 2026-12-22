@@ -258,13 +258,31 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const holdoutResidual = holdoutTarget.reduce((sum, value, index) => sum + (value - (holdoutPredictions[index] ?? 0)) ** 2, 0);
   const holdoutR2 = trainingFit && holdoutTotal > 0 ? 1 - holdoutResidual / holdoutTotal : null;
   const holdoutWape = trainingFit ? holdoutTarget.reduce((sum, value, index) => sum + Math.abs(value - (holdoutPredictions[index] ?? 0)), 0) / Math.max(1, holdoutTarget.reduce((sum, value) => sum + Math.abs(value), 0)) * 100 : null;
+  // Variance inflation factors are computed from standardized training-only predictors,
+  // including trend, seasonal, weekday and channel-spend controls.
+  const predictorColumns = featureRows.slice(0, holdoutStart).length
+    ? featureRows[0].slice(1).map((_, columnIndex) => featureRows.slice(0, holdoutStart).map((row) => row[columnIndex + 1]))
+    : [];
+  const predictorMeans = predictorColumns.map((values) => values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length));
+  const predictorScales = predictorColumns.map((values, index) => Math.sqrt(values.reduce((sum, value) => sum + (value - predictorMeans[index]) ** 2, 0) / Math.max(1, values.length)));
+  const predictorCorrelation = predictorColumns.map((values, rowIndex) => predictorColumns.map((other, columnIndex) => {
+    if (predictorScales[rowIndex] <= 1e-10 || predictorScales[columnIndex] <= 1e-10) return rowIndex === columnIndex ? 1 : 0;
+    return values.reduce((sum, value, index) => sum + ((value - predictorMeans[rowIndex]) / predictorScales[rowIndex]) * ((other[index] - predictorMeans[columnIndex]) / predictorScales[columnIndex]), 0) / Math.max(1, values.length);
+  }));
+  const predictorVifs = predictorCorrelation.map((_, index) => {
+    const regularized = predictorCorrelation.map((row, rowIndex) => row.map((value, columnIndex) => value + (rowIndex === columnIndex ? 1e-8 : 0)));
+    const unit = Array.from({ length: predictorCorrelation.length }, (_, item) => item === index ? 1 : 0);
+    const inverseColumn = solve(regularized, unit);
+    return inverseColumn && Number.isFinite(inverseColumn[index]) ? Math.max(1, inverseColumn[index]) : null;
+  });
+  const channelVifs = modelChannels.map((_, index) => predictorVifs[9 + index] ?? null);
   const channelResults = fit ? modelChannels.map((channel, index) => {
     const contribution = fit.beta[10 + index] * (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const totalSpend = spendPoints.filter((point) => point.channel === channel).reduce((sum, point) => sum + point.spend, 0);
     const exposure = (transformed.get(channel) ?? []).reduce((sum, value) => sum + value, 0);
     const critical = studentT95Critical(fit.posteriorDf);
     const uncertainty = critical * (fit.betaScale[10 + index] ?? 0) * exposure;
-    return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null };
+    return { channel, contribution, lower: contribution - uncertainty, upper: contribution + uncertainty, spend: totalSpend, roas: totalSpend > 0 ? contribution / totalSpend : null, vif: channelVifs[index] };
   }).sort((a, b) => b.contribution - a.contribution) : [];
   const channelCorrelations: { first: string; second: string; correlation: number }[] = [];
   for (let first = 0; first < modelChannels.length; first++) for (let second = first + 1; second < modelChannels.length; second++) {
@@ -298,6 +316,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Holdout predictions show material average bias relative to actual daily revenue."] : []),
       ...(holdoutWape !== null && holdoutWape >= 50 ? ["Holdout WAPE is high; treat channel contribution estimates as low-confidence."] : []),
       ...channelCorrelations.map((pair) => `${pair.first} and ${pair.second} spend are highly correlated (r=${pair.correlation.toFixed(2)}); separate channel contribution estimates may be unstable.`),
+      ...modelChannels.flatMap((channel, index) => channelVifs[index] !== null && channelVifs[index] >= 5 ? [`${channel} has a training-period variance inflation factor of ${channelVifs[index]!.toFixed(1)}; its contribution estimate may be unstable after accounting for other model controls.`] : []),
     ],
     holdoutDays: holdoutTarget.length,
     channels: channelResults,
@@ -387,7 +406,7 @@ export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
-      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, linear trend, weekday effects and smooth annual seasonal controls. The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
+      <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, adstock, saturation, linear trend, weekday effects and smooth annual seasonal controls. Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
@@ -396,8 +415,8 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% modelled contribution credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header></s-table-header-row>
-          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% modelled contribution credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header><s-table-header>Spend VIF</s-table-header></s-table-header-row>
+          <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell><s-table-cell>{row.vif === null ? "—" : row.vif.toFixed(1)}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>
