@@ -318,6 +318,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const holdoutResidual = holdoutTarget.reduce((sum, value, index) => sum + (value - (holdoutPredictions[index] ?? 0)) ** 2, 0);
   const holdoutR2 = trainingFit && holdoutTotal > 0 ? 1 - holdoutResidual / holdoutTotal : null;
   const holdoutWape = trainingFit ? holdoutTarget.reduce((sum, value, index) => sum + Math.abs(value - (holdoutPredictions[index] ?? 0)), 0) / Math.max(1, holdoutTarget.reduce((sum, value) => sum + Math.abs(value), 0)) * 100 : null;
+  // Compare MMM against simple forecasts on exactly the same untouched holdout.
+  // Weekly seasonal-naive uses the prior week's actual value; mean baseline uses
+  // training-period revenue only. These are predictive benchmarks, not causal tests.
+  const holdoutDenominator = Math.max(1, holdoutTarget.reduce((sum, value) => sum + Math.abs(value), 0));
+  const trainingMeanRevenue = trainingFit ? target.slice(0, holdoutStart).reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutStart) : null;
+  const weeklyNaivePairs = holdoutTarget.map((actual, index) => ({ actual, predicted: index + holdoutStart >= 7 ? target[index + holdoutStart - 7] : null })).filter((item): item is { actual: number; predicted: number } => item.predicted !== null);
+  const weeklyNaiveWape = weeklyNaivePairs.length ? weeklyNaivePairs.reduce((sum, item) => sum + Math.abs(item.actual - item.predicted), 0) / Math.max(1, weeklyNaivePairs.reduce((sum, item) => sum + Math.abs(item.actual), 0)) * 100 : null;
+  const trainingMeanWape = trainingMeanRevenue === null ? null : holdoutTarget.reduce((sum, value) => sum + Math.abs(value - trainingMeanRevenue), 0) / holdoutDenominator * 100;
+  const baselineCandidates = [weeklyNaiveWape, trainingMeanWape].filter((value): value is number => value !== null && Number.isFinite(value));
+  const bestBaselineWape = baselineCandidates.length ? Math.min(...baselineCandidates) : null;
+  const mmmBeatsBaseline = holdoutWape !== null && bestBaselineWape !== null ? holdoutWape < bestBaselineWape : null;
+  const baselineImprovementPercent = holdoutWape !== null && bestBaselineWape !== null && bestBaselineWape > 0 ? (bestBaselineWape - holdoutWape) / bestBaselineWape * 100 : null;
   // Variance inflation factors are computed from standardized training-only predictors,
   // including trend, seasonal, weekday and channel-spend controls.
   const predictorColumns = featureRows.slice(0, holdoutStart).length
@@ -488,6 +500,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     adstockValidationFolds,
     holdoutR2,
     holdoutWape,
+    weeklyNaiveWape,
+    trainingMeanWape,
+    bestBaselineWape,
+    mmmBeatsBaseline,
+    baselineImprovementPercent,
     holdoutCoverage,
     holdoutIntervalWidth,
     residualLagOne,
@@ -499,6 +516,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation detected; weekday controls may not capture the full seasonal pattern."] : []),
       ...(residualBiasPercent !== null && Math.abs(residualBiasPercent) >= 10 ? ["Holdout predictions show material average bias relative to actual daily revenue."] : []),
       ...(holdoutWape !== null && holdoutWape >= 50 ? ["Holdout WAPE is high; treat channel contribution estimates as low-confidence."] : []),
+      ...(mmmBeatsBaseline === false ? ["MMM does not outperform the best simple baseline on the untouched holdout; do not rely on its channel ranking for budget decisions."] : []),
+      ...(mmmBeatsBaseline === true && baselineImprovementPercent !== null && baselineImprovementPercent < 5 ? ["MMM only marginally outperforms the best simple baseline on the holdout; incremental predictive value is weak."] : []),
       ...(unstableRankingChannels.length ? [`Channel contribution rankings shift by at least two positions across training windows: ${unstableRankingChannels.map((item) => item.channel).join(", ")}. Treat channel ordering as unstable.`] : []),
       ...(bootstrapUncertainChannels.length ? [`Block-bootstrap estimates frequently cross zero or have weak sign consistency for: ${bootstrapUncertainChannels.map((item) => item.channel).join(", ")}. Avoid interpreting these channel contributions as reliably positive or negative.`] : []),
       ...(unstablePriorChannels.length ? [`Channel contribution estimates change by at least 25% across prior precision settings: ${unstablePriorChannels.map((item) => item.channel).join(", ")}. Treat these estimates as prior-sensitive.`] : []),
@@ -606,6 +625,7 @@ export default function MeasurementLab() {
           <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell><s-table-cell>{row.vif === null ? "—" : row.vif.toFixed(1)}</s-table-cell><s-table-cell>{(row.adstockDecay * 100).toFixed(0)}%</s-table-cell><s-table-cell>{row.priorSensitivityPercent === null ? "—" : row.priorSensitivityPercent.toFixed(0) + "%"}</s-table-cell><s-table-cell>{row.bootstrapLow === null || row.bootstrapHigh === null ? "—" : money(row.bootstrapLow, d.currency) + " to " + money(row.bootstrapHigh, d.currency) + " · " + row.bootstrapReplicates + " runs"}</s-table-cell><s-table-cell>{row.bootstrapPositiveShare === null ? "—" : row.bootstrapPositiveShare.toFixed(0) + "%"}</s-table-cell><s-table-cell>{row.stabilityRank === null ? "—" : "#" + row.stabilityRank + (row.stabilityRankRange === null ? "" : " · ±" + row.stabilityRankRange) + (row.stabilityRankMatch === null ? "" : " · " + row.stabilityRankMatch.toFixed(0) + "% same-rank")}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
+      {d.model.bestBaselineWape !== null && <s-paragraph>Holdout benchmark — MMM WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%; weekly seasonal-naive: {d.model.weeklyNaiveWape?.toFixed(1) ?? "—"}%; training-mean: {d.model.trainingMeanWape?.toFixed(1) ?? "—"}%. {d.model.mmmBeatsBaseline ? "MMM outperformed" : "MMM did not outperform"} the best simple baseline{d.model.baselineImprovementPercent === null ? "" : " by " + d.model.baselineImprovementPercent.toFixed(1) + "%"}. This compares forecasts, not causal marketing impact.</s-paragraph>}
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>
       {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="tight">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}}
       <s-banner tone="info">Posterior predictive intervals include observation noise and coefficient uncertainty, but the model assumes conditionally independent Gaussian errors. Residual autocorrelation, promotions, pricing, stock availability, holidays, correlated spend and omitted variables can undermine calibration. This remains observational, not causal.</s-banner>
