@@ -86,6 +86,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"));
+  let executingActionId: string | null = null;
   try {
     if (intent === "inventory-permission") {
       const enabled = clean(form.get("enabled")) === "true";
@@ -193,6 +194,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         if (!payload.inventoryItemId || !payload.locationId || !Number.isInteger(quantity) || quantity < 1 || permission.maxQuantity == null || quantity > permission.maxQuantity) throw new Error("Approved inventory action failed the configured quantity limit.");
         const claimed = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "executing", approvedBy: "shop_admin" } });
         if (claimed.count !== 1) throw new Error("This action is already being processed or has already been reviewed.");
+        executingActionId = record.id;
         const hash = createHash("sha256").update(shop + ":" + record.id).digest("hex");
         const idempotencyKey = hash.slice(0,8) + "-" + hash.slice(8,12) + "-4" + hash.slice(13,16) + "-a" + hash.slice(17,20) + "-" + hash.slice(20,32);
         const response = await admin.graphql(`#graphql mutation ExecuteApprovedInventory($input: InventoryAdjustQuantitiesInput!, $idempotencyKey: String!) {
@@ -218,6 +220,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const token = decryptToken(connection.accessTokenEncrypted);
         const claimed = await prisma.aiOperatorAction.updateMany({ where: { id: record.id, shop, status: "pending_approval" }, data: { status: "executing", approvedBy: "shop_admin" } });
         if (claimed.count !== 1) throw new Error("This action is already being processed or has already been reviewed.");
+        executingActionId = record.id;
         const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(String(payload.campaignId))}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ status: "PAUSED", access_token: token }) });
         const body: any = await response.json();
         if (!response.ok || body.error || body.success !== true) throw new Error(body.error?.message || "Meta did not confirm the campaign pause.");
@@ -235,7 +238,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return { ok: true, message: "Outcome recorded manually. Profit impact is merchant-reported, not independently verified." };
     }
     return { ok: false, message: "Unknown Autopilot action." };
-  } catch (error) { return { ok: false, message: error instanceof Error ? error.message : "Autopilot action failed." }; }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Autopilot action failed.";
+    if (executingActionId) {
+      await prisma.aiOperatorAction.updateMany({
+        where: { id: executingActionId, shop, status: "executing" },
+        data: { status: "execution_review_required", result: { reviewRequired: true, error: message, note: "The provider request may have succeeded or failed. Verify the Shopify inventory level or Meta campaign status before retrying." } },
+      });
+    }
+    return { ok: false, message: executingActionId ? message + " The action was moved to manual verification; do not retry until the provider state is checked." : message };
+  }
 };
 
 export default function Autopilot() {
@@ -256,7 +268,7 @@ export default function Autopilot() {
     <s-section heading="Profit scenario simulator"><s-paragraph>Simple sensitivity estimate, not a demand forecast. Assumes unit sales and conversion remain unchanged.</s-paragraph><Form method="post"><input type="hidden" name="intent" value="simulate"/><s-stack direction="block" gap="base"><s-number-field name="priceChange" label="Average selling price change (%)" defaultValue="5"/><s-number-field name="adChange" label="Advertising spend change (%)" defaultValue="0"/><s-button submit variant="primary">Calculate scenario</s-button></s-stack></Form></s-section>
     <s-section heading="Monthly profit goal"><s-paragraph>{goalTarget > 0 ? `Current goal: ${money(goalTarget,s.currency)} per month.` : "Set a monthly net profit target."}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="set-goal"/><s-stack direction="inline" gap="base"><s-number-field name="target" label="Monthly net profit target" min="1"/><input type="hidden" name="currency" value={s.currency}/><s-button submit>Save goal</s-button></s-stack></Form></s-section>
     <s-section heading="Customer intelligence and competitor pricing"><s-paragraph>Customer cohorts and retention analytics are available in the existing customer intelligence area. Competitor pricing uses merchant-recorded observations; automatic competitor crawling is not enabled.</s-paragraph><s-link href="/app/customers">Open customer intelligence</s-link><s-text>{d.competitorPrices.length} competitor price observations recorded.</s-text><s-link href="/app/operations">Review competitor prices and suppliers</s-link></s-section>
-    <s-section heading="Approval and outcome tracking"><s-paragraph>Inventory proposals execute in Shopify only when the inventory permission is enabled and you approve the exact proposal. Meta campaign pause proposals execute only when the Meta permission is enabled, the connected token has ads_management scope and you approve the exact proposal. Other recommendations remain decision records.</s-paragraph>{d.actions.filter((a: any)=>a.status === "executing").map((a: any)=><s-banner key={a.id} tone="warning" heading={"Execution needs verification: " + a.title}>This action has been claimed for execution. Do not approve or retry it automatically. Verify the corresponding Shopify inventory adjustment or Meta campaign status before taking further action.</s-banner>)}{d.actions.filter((a: any)=>a.status === "pending_approval").map((a: any)=><s-section key={a.id} heading={a.title}><s-paragraph>{a.explanation}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="review-action"/><input type="hidden" name="id" value={a.id}/><s-stack direction="inline"><button type="submit" name="status" value="approved">Approve record</button><button type="submit" name="status" value="rejected">Reject</button></s-stack></Form></s-section>)}{d.actions.filter((a: any)=>a.status === "approved").map((a: any)=><s-section key={a.id} heading={`Record outcome: ${a.title}`}><Form method="post"><input type="hidden" name="intent" value="record-outcome"/><input type="hidden" name="id" value={a.id}/><s-stack direction="block"><s-text-field label="What happened after the change?" name="outcome" required/><s-number-field label={`Estimated profit impact (${s.currency})`} name="profitImpact"/><s-button submit>Record outcome</s-button></s-stack></Form></s-section>)}</s-section>
+    <s-section heading="Approval and outcome tracking"><s-paragraph>Inventory proposals execute in Shopify only when the inventory permission is enabled and you approve the exact proposal. Meta campaign pause proposals execute only when the Meta permission is enabled, the connected token has ads_management scope and you approve the exact proposal. Other recommendations remain decision records.</s-paragraph>{d.actions.filter((a: any)=>["executing","execution_review_required"].includes(a.status)).map((a: any)=><s-banner key={a.id} tone="warning" heading={"Execution needs verification: " + a.title}>This action has been claimed for execution. Do not approve or retry it automatically. Verify the corresponding Shopify inventory adjustment or Meta campaign status before taking further action.</s-banner>)}{d.actions.filter((a: any)=>a.status === "pending_approval").map((a: any)=><s-section key={a.id} heading={a.title}><s-paragraph>{a.explanation}</s-paragraph><Form method="post"><input type="hidden" name="intent" value="review-action"/><input type="hidden" name="id" value={a.id}/><s-stack direction="inline"><button type="submit" name="status" value="approved">Approve record</button><button type="submit" name="status" value="rejected">Reject</button></s-stack></Form></s-section>)}{d.actions.filter((a: any)=>a.status === "approved").map((a: any)=><s-section key={a.id} heading={`Record outcome: ${a.title}`}><Form method="post"><input type="hidden" name="intent" value="record-outcome"/><input type="hidden" name="id" value={a.id}/><s-stack direction="block"><s-text-field label="What happened after the change?" name="outcome" required/><s-number-field label={`Estimated profit impact (${s.currency})`} name="profitImpact"/><s-button submit>Record outcome</s-button></s-stack></Form></s-section>)}</s-section>
   </s-page>;
 }
 export const headers: HeadersFunction = (args) => boundary.headers(args);
