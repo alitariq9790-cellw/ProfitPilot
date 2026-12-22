@@ -234,7 +234,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const annualPhase = 2 * Math.PI * index / 365.25;
     return [1, trend, Math.sin(annualPhase), Math.cos(annualPhase), ...Array.from({ length: 6 }, (_, day) => weekday === day + 1 ? 1 : 0), ...modelChannels.map((channel) => transforms.get(channel)?.[index] ?? 0)];
   });
-  // Choose a single, interpretable carryover rate using a rolling-origin validation
+  // Choose a single, interpretable carryover rate using a chronological validation
   // segment wholly inside the training window. The final holdout remains untouched.
   let selectedAdstock = 0.5;
   let adstockValidationWape: number | null = null;
