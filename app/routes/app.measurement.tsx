@@ -83,7 +83,13 @@ function fitBayesianRidge(features: number[][], target: number[], priorPrecision
     const column = solve(xtx, unit);
     return Math.sqrt(Math.max(0, betaPosterior / Math.max(1e-9, alphaPosterior) * (column?.[index] ?? 0)));
   });
-  return { beta, betaScale, posteriorDf, predictions, r2: total > 0 ? 1 - residual / total : 0 };
+  return { beta, betaScale, posteriorDf, predictions, precision: xtx, predictiveVarianceScale: betaPosterior / Math.max(1e-9, alphaPosterior - 1), r2: total > 0 ? 1 - residual / total : 0 };
+}
+function posteriorPredictiveScale(row: number[], precision: number[][], varianceScale: number) {
+  const solved = solve(precision, row);
+  if (!solved) return null;
+  const leverage = row.reduce((sum, value, index) => sum + value * solved[index], 0);
+  return Math.sqrt(Math.max(0, varianceScale * (1 + leverage)));
 }
 function studentT95Critical(df: number) {
   // Cornish-Fisher expansion around the two-sided 97.5% normal quantile.
@@ -223,6 +229,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const holdoutFeatures = featureRows.slice(holdoutStart);
   const holdoutTarget = target.slice(holdoutStart);
   const holdoutPredictions = trainingFit ? holdoutFeatures.map((row) => row.reduce((sum, value, index) => sum + value * trainingFit.beta[index], 0)) : [];
+  const holdoutScales = trainingFit ? holdoutFeatures.map((row) => posteriorPredictiveScale(row, trainingFit.precision, trainingFit.predictiveVarianceScale)) : [];
+  const holdoutCritical = trainingFit ? studentT95Critical(trainingFit.posteriorDf) : 0;
+  const holdoutCovered = trainingFit ? holdoutTarget.filter((value, index) => {
+    const scale = holdoutScales[index];
+    return scale !== null && scale !== undefined && Math.abs(value - holdoutPredictions[index]) <= holdoutCritical * scale;
+  }).length : 0;
+  const holdoutCoverage = trainingFit && holdoutTarget.length ? holdoutCovered / holdoutTarget.length * 100 : null;
+  const holdoutIntervalWidth = trainingFit && holdoutScales.length && holdoutScales.every((value) => value !== null) ? holdoutScales.reduce((sum, value) => sum + holdoutCritical * 2 * (value ?? 0), 0) / holdoutScales.length : null;
+  const holdoutResiduals = holdoutTarget.map((value, index) => value - (holdoutPredictions[index] ?? 0));
+  const residualMean = holdoutResiduals.reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutResiduals.length);
+  const residualVariance = holdoutResiduals.reduce((sum, value) => sum + (value - residualMean) ** 2, 0);
+  const residualLagOne = holdoutResiduals.length > 2 && residualVariance > 0 ? holdoutResiduals.slice(1).reduce((sum, value, index) => sum + (value - residualMean) * (holdoutResiduals[index] - residualMean), 0) / residualVariance : null;
   const holdoutMean = holdoutTarget.reduce((sum, value) => sum + value, 0) / Math.max(1, holdoutTarget.length);
   const holdoutTotal = holdoutTarget.reduce((sum, value) => sum + (value - holdoutMean) ** 2, 0);
   const holdoutResidual = holdoutTarget.reduce((sum, value, index) => sum + (value - (holdoutPredictions[index] ?? 0)) ** 2, 0);
@@ -244,6 +262,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     posteriorDf: fit?.posteriorDf ?? null,
     holdoutR2,
     holdoutWape,
+    holdoutCoverage,
+    holdoutIntervalWidth,
+    residualLagOne,
     holdoutDays: holdoutTarget.length,
     channels: channelResults,
     predictedRevenue: fit ? fit.predictions.reduce((sum, value) => sum + value, 0) : 0,
@@ -341,12 +362,12 @@ export default function MeasurementLab() {
           <s-grid-item><s-section heading="Holdout WAPE"><s-heading>{d.model.holdoutWape === null ? "—" : d.model.holdoutWape.toFixed(1) + "%"}</s-heading><s-text>{d.model.holdoutDays} later days withheld from fitting</s-text></s-section></s-grid-item>
         </s-grid>
         <s-table>
-          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% coefficient credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header></s-table-header-row>
+          <s-table-header-row><s-table-header>Channel</s-table-header><s-table-header>Spend</s-table-header><s-table-header>Modelled contribution</s-table-header><s-table-header>Approx. 95% modelled contribution credible interval</s-table-header><s-table-header>Modelled contribution / spend</s-table-header></s-table-header-row>
           <s-table-body>{d.model.channels.map((row) => <s-table-row key={row.channel}><s-table-cell>{row.channel}</s-table-cell><s-table-cell>{money(row.spend, d.currency)}</s-table-cell><s-table-cell>{money(row.contribution, d.currency)}</s-table-cell><s-table-cell>{money(row.lower, d.currency)} to {money(row.upper, d.currency)}</s-table-cell><s-table-cell>{row.roas === null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>
       </>}
-      {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. This tests later-period prediction using an earlier-period fit; a negative score means the model underperformed a simple holdout-period mean benchmark.</s-paragraph>}
-      <s-banner tone="info">Bayesian posterior intervals quantify uncertainty conditional on this model and prior; they do not correct omitted variables, correlated channel spend, promotions, pricing, stock availability, holidays or model misspecification. This is not a causal experiment, and coefficients are not guaranteed incremental sales.</s-banner>
+      {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 holdout residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)}. Strong residual autocorrelation suggests the independent-noise model is missing time structure. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>}
+      <s-banner tone="info">Posterior predictive intervals include observation noise and coefficient uncertainty, but the model assumes conditionally independent Gaussian errors. Residual autocorrelation, promotions, pricing, stock availability, holidays, correlated spend and omitted variables can undermine calibration. This remains observational, not causal.</s-banner>
     </s-section>
     <s-section heading="Geo lift / incrementality study">
       <s-paragraph>Compare revenue changes in selected treatment regions against control regions using a difference-in-differences estimator. Enter Shopify shipping-region codes such as US-CA, US-NY or GB-LND. Use comparable regions with similar pre-test trends.</s-paragraph>
