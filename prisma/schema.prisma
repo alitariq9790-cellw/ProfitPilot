@@ -595,3 +595,28 @@ model MetaAdAttributionDaily {
   @@index([shop, spendDate, attributionWindow])
   @@index([shop, campaignId, spendDate])
 }
+
+
+// Saved geo incrementality experiment plans and immutable analysis snapshots.
+// Every record is scoped to a Shopify shop; status changes are explicit merchant actions.
+model GeoExperiment {
+  id          String   @id @default(cuid())
+  shop        String
+  name        String
+  status      String   @default("planned")
+  treatment   Json
+  control     Json
+  postStart   DateTime
+  postEnd     DateTime
+  preDays     Int      @default(28)
+  currency    String?
+  result      Json?
+  notes       String?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([shop, status, updatedAt])
+  @@index([shop, postStart])
+}
