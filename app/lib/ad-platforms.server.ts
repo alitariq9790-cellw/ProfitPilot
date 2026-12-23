@@ -30,7 +30,7 @@ export async function syncProvider(connection:any) {
     const purchaseTypes = ["purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase", "onsite_web_purchase"];
     for (const window of ["1d_click", "7d_click", "1d_view", "7d_view"]) {
       const windowAction = (x.actions || []).find((v: any) => purchaseTypes.includes(v.action_type));
-      const windowValue = (x.action_values || []).find((v) => purchaseTypes.includes(v.action_type));
+      const windowValue = (x.action_values || []).find((v: any) => purchaseTypes.includes(v.action_type));
       const windowPurchases = Number(windowAction?.[window] ?? (window === "1d_click" ? windowAction?.value : 0) ?? 0);
       const windowRevenue = Number(windowValue?.[window] ?? (window === "1d_click" ? windowValue?.value : 0) ?? 0);
       await prisma.metaAdAttributionDaily.upsert({
