@@ -39,7 +39,7 @@ export default function ProfitDashboard() {
     <s-page heading="Profit dashboard">
       <s-section>
         <s-stack direction="inline" gap="base" alignItems="center">
-          <s-badge color="success">Shop connected</s-badge>
+          <s-badge tone="success">Shop connected</s-badge>
           <s-text color="subdued">{data.shop} · Last {data.rangeDays} days · {data.currency}</s-text>
         </s-stack>
         <s-paragraph>Product sales are calculated from discounted order lines less refunded product-line subtotals. Shipping charged to customers is shown separately. Actual carrier charges and payment processing fees must be entered under Expenses unless connected through a supported integration. Product costs are saved per order line; older backfills are first-seen estimates, not verified historical purchase costs.</s-paragraph>
