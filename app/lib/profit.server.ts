@@ -122,8 +122,8 @@ async function getAllOrders(admin: any, query: string) {
   const maxOrders = 10000;
 
   while (hasNextPage && orders.length < maxOrders) {
-    const data = await graphQL<any>(admin, ORDER_QUERY, { query, after });
-    const connection = data.orders;
+    const data: any = await graphQL<any>(admin, ORDER_QUERY, { query, after });
+    const connection: any = data.orders;
     const edges = connection?.edges ?? [];
     for (const edge of edges) {
       const order = edge.node;
