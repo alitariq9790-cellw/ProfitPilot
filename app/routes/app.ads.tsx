@@ -287,11 +287,11 @@ export default function AdsConnections() {
         metaConnections.map((connection) => <s-box key={connection.id} padding="base" border="base" borderRadius="base">
           <s-stack direction="inline" align="center" justify="space-between">
             <s-stack direction="block" gap="none"><s-text emphasis="bold">{connection.accountName || connection.externalAccountId}</s-text><s-text>{connection.externalAccountId}</s-text><s-text>Last sync: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Never"}</s-text></s-stack>
-            <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button submit>Sync this account</s-button></Form>
+            <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button type="submit">Sync this account</s-button></Form>
           </s-stack>
           {connection.lastError && <s-banner tone="critical">{connection.lastError}</s-banner>}
         </s-box>)}
-      {metaConnections.length > 1 && <Form method="post"><input type="hidden" name="intent" value="sync"/><s-button variant="primary" submit>Sync all Meta accounts</s-button></Form>}
+      {metaConnections.length > 1 && <Form method="post"><input type="hidden" name="intent" value="sync"/><s-button variant="primary" type="submit">Sync all Meta accounts</s-button></Form>}
     </s-section>
     <s-section heading="Other advertising platforms">
       {connections.filter((connection) => connection.provider !== "meta").length === 0 ?
@@ -299,7 +299,7 @@ export default function AdsConnections() {
         connections.filter((connection) => connection.provider !== "meta").map((connection) => <s-section key={connection.id} heading={`${connection.provider.toUpperCase()} · ${connection.accountName || connection.externalAccountId || "Account"}`}>
           <s-text>Last sync: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Never"}</s-text>
           {connection.lastError && <s-banner tone="critical">{connection.lastError}</s-banner>}
-          <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button submit>Sync this account</s-button></Form>
+          <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button type="submit">Sync this account</s-button></Form>
         </s-section>)}
       <s-button href="/auth/ads/google/start">Connect Google Ads</s-button>
     </s-section>
@@ -378,7 +378,7 @@ export default function AdsConnections() {
       {fatigue.length === 0 && budgetIdeas.length === 0 ? <s-paragraph>Recommendations will appear after enough daily data is collected. Fatigue signals need at least 14 daily records per ad.</s-paragraph> : <></>}
       {fatigue.map((item) => <s-banner key={item.id + item.title} tone="warning">{item.title}: {item.note}</s-banner>)}
       {budgetIdeas.map((item) => <s-banner key={item.id} tone="info">{item.name}: {item.note}</s-banner>)}
-      <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button submit>Generate AI recommendations</s-button></Form>
+      <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button type="submit">Generate AI recommendations</s-button></Form>
       {result?.message && result.intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
       <s-text>Recommendations are advisory only on this reporting page. Approved campaign pauses are managed separately in the AI Operator; ProfitPilot does not automatically change budgets.</s-text>
     </s-section>
