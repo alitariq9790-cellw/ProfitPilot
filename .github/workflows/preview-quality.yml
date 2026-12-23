@@ -54,6 +54,9 @@ jobs:
       - name: Inventory reorder intelligence regression tests
         if: always()
         run: npm run test:inventory-intelligence
+      - name: CSV import validation regression tests
+        if: always()
+        run: npm run test:csv-import
       - name: Production build
         if: always()
         run: npm run build
