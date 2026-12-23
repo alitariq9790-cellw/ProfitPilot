@@ -352,7 +352,7 @@ export default function Operations() {
     <s-section heading="Create purchase-order draft">
       {d.suppliers.length === 0 ? <s-paragraph>Add a supplier before creating a purchase order.</s-paragraph> : <Form method="post"><input type="hidden" name="intent" value="purchase-order"/><s-stack direction="block" gap="base">
         <s-select label="Supplier" name="supplierId" required>{d.suppliers.map((s) => <s-option key={s.id} value={s.id}>{s.name}</s-option>)}</s-select>
-        <s-text-field label="PO reference" name="reference" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
+        <s-text-field label="PO reference" name="reference" required/><s-text-field label="Currency" name="currency" value={d.currency} maxLength={3}/>
         <s-paragraph>Add line items after creating the draft. The items subtotal is calculated from saved lines.</s-paragraph><s-number-field label="Freight" name="freight" min={0} step={0.01}/><s-number-field label="Duties" name="duties" min={0} step={0.01}/><s-number-field label="Other landed costs" name="otherCosts" min={0} step={0.01}/>
         <s-date-field label="Expected delivery" name="expectedAt"/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Create draft PO</s-button>
       </s-stack></Form>}
@@ -375,7 +375,7 @@ export default function Operations() {
     </s-section>
     <s-section heading="Record Shopify / payment-provider payout">
       <Form method="post"><input type="hidden" name="intent" value="settlement"/><s-stack direction="block" gap="base">
-        <s-text-field label="Channel (e.g. Shopify Payments, PayPal)" name="channel" required/><s-text-field label="Payout reference" name="externalRef" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
+        <s-text-field label="Channel (e.g. Shopify Payments, PayPal)" name="channel" required/><s-text-field label="Payout reference" name="externalRef" required/><s-text-field label="Currency" name="currency" value={d.currency} maxLength={3}/>
         <s-number-field label="Expected payout" name="expectedAmount" min={0} step={0.01} required/><s-number-field label="Amount received" name="receivedAmount" min={0} step={0.01} required/><s-date-field label="Settlement date" name="settlementDate"/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Reconcile payout</s-button>
       </s-stack></Form>
     </s-section>
