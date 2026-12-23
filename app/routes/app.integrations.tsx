@@ -20,6 +20,29 @@ async function plaidPost(path: string, body: Record<string, unknown>) {
   if (!response.ok || json.error_code) throw new Error(json.error_message || json.display_message || `Plaid request failed (${response.status}).`);
   return json;
 }
+
+async function fetchQuickBooksAccounts(base: string, realmId: string, headers: Record<string, string>) {
+  const accounts: any[] = [];
+  const pageSize = 1000;
+  const maxPages = 5;
+  let pagesFetched = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const startPosition = page * pageSize + 1;
+    const query = `select * from Account startposition ${startPosition} maxresults ${pageSize}`;
+    const url = base + "/v3/company/" + encodeURIComponent(realmId) + "/query?query=" + encodeURIComponent(query) + "&minorversion=75";
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+    const body: any = await response.json().catch(() => ({}));
+    if (!response.ok || body.Fault) {
+      if (page === 0) throw new Error(body.Fault?.Error?.[0]?.Message || "QuickBooks Chart of Accounts could not be loaded.");
+      return { accounts, pagesFetched, truncated: true };
+    }
+    const rows = Array.isArray(body.QueryResponse?.Account) ? body.QueryResponse.Account : [];
+    accounts.push(...rows);
+    pagesFetched++;
+    if (rows.length < pageSize) return { accounts, pagesFetched, truncated: false };
+  }
+  return { accounts, pagesFetched, truncated: accounts.length === pageSize * maxPages };
+}
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const [integrations, tracking, settlements, adConnections] = await Promise.all([
@@ -66,17 +89,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const end = new Date(); const start = new Date(end); start.setDate(start.getDate() - 30); const fmt = (d: Date) => d.toISOString().slice(0,10);
       const reportUrl = (name: string) => `${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/reports/${name}?start_date=${fmt(start)}&end_date=${fmt(end)}&accounting_method=Accrual&minorversion=75`;
       const optionalFetch = (url: string) => fetch(url, { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }).catch(() => null);
-      const [reportResponse, cashFlowResponse, balanceResponse, accountsResponse] = await Promise.all([
+      const [reportResponse, cashFlowResponse, balanceResponse, accountsResult] = await Promise.all([
         fetch(reportUrl("ProfitAndLoss"), { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
         optionalFetch(reportUrl("CashFlow")),
         optionalFetch(reportUrl("BalanceSheet")),
-        optionalFetch(base + "/v3/company/" + encodeURIComponent(tokenData.realmId) + "/query?query=" + encodeURIComponent("select * from Account maxresults 1000") + "&minorversion=75"),
+        fetchQuickBooksAccounts(base, tokenData.realmId, apiHeaders).catch(() => null),
       ]);
-      const [reportBody, cashFlowBody, balanceBody, accountsBody]: any[] = await Promise.all([
+      const [reportBody, cashFlowBody, balanceBody]: any[] = await Promise.all([
         reportResponse.json(),
         cashFlowResponse ? cashFlowResponse.json().catch(() => ({})) : Promise.resolve({}),
         balanceResponse ? balanceResponse.json().catch(() => ({})) : Promise.resolve({}),
-        accountsResponse ? accountsResponse.json().catch(() => ({})) : Promise.resolve({}),
       ]);
       if (!reportResponse.ok) throw new Error(reportBody.Fault?.Error?.[0]?.Message || "QuickBooks Profit and Loss report could not be loaded.");
       const company = companyBody.CompanyInfo || {};
@@ -100,9 +122,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const reportLines = collectReportLines(reportBody);
       const cashFlowLines = cashFlowResponse?.ok ? collectReportLines(cashFlowBody) : [];
       const balanceSheetLines = balanceResponse?.ok ? collectReportLines(balanceBody) : [];
-      const accounts = accountsResponse?.ok && Array.isArray(accountsBody?.QueryResponse?.Account)
-        ? accountsBody.QueryResponse.Account.slice(0, 1000).map((account: any) => normalizeQuickBooksAccount(account, String(company.CurrencyRef?.value || "USD"))).filter(Boolean)
-        : [];
+      const accounts = accountsResult?.accounts.map((account: any) => normalizeQuickBooksAccount(account, String(company.CurrencyRef?.value || "USD"))).filter(Boolean) || [];
       const accountSummary = summarizeQuickBooksAccounts(accounts);
       const nextConfig = {
         realmId: tokenData.realmId,
@@ -124,7 +144,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         financialSyncWarnings: [
           ...(!cashFlowResponse?.ok ? ["Cash Flow report unavailable; P&L sync succeeded."] : []),
           ...(!balanceResponse?.ok ? ["Balance Sheet report unavailable; P&L sync succeeded."] : []),
-          ...(!accountsResponse?.ok ? ["Chart of Accounts unavailable; P&L sync succeeded."] : []),
+          ...(!accountsResult ? ["Chart of Accounts unavailable; P&L sync succeeded."] : []),
+          ...(accountsResult?.truncated ? ["Chart of Accounts reached the 5,000-account safety cap; run sync again after reviewing the company account count."] : []),
         ],
       };
       tokenData.expires_at = Number(tokenData.expires_at || Date.now()); await prisma.externalIntegration.update({ where: { id: integration.id }, data: { encryptedSecret: encryptIntegrationSecret(JSON.stringify(tokenData)), status: "connected", config: nextConfig, lastSyncedAt: new Date(), lastError: null } });
