@@ -40,7 +40,8 @@
     "test:mmm": "node --experimental-strip-types scripts/test-mmm-regression.mjs",
     "test:incrementality": "node --experimental-strip-types scripts/test-incrementality-regression.mjs",
     "test:geo-snapshot": "node --experimental-strip-types scripts/test-geo-snapshot-regression.mjs",
-    "test:inventory-intelligence": "node --experimental-strip-types scripts/test-inventory-intelligence.mjs"
+    "test:inventory-intelligence": "node --experimental-strip-types scripts/test-inventory-intelligence.mjs",
+    "test:csv-import": "node --experimental-strip-types scripts/test-csv-import.mjs"
   },
   "type": "module",
   "engines": {
