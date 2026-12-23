@@ -4,20 +4,8 @@ import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
+import { parseCsvRows } from "../lib/csv-import.server";
 
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = []; let row: string[] = []; let cell = ""; let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"' && quoted && text[i + 1] === '"') { cell += '"'; i++; }
-    else if (ch === '"') quoted = !quoted;
-    else if (ch === "," && !quoted) { row.push(cell.trim()); cell = ""; }
-    else if ((ch === "\n" || ch === "\r") && !quoted) { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell.trim()); cell = ""; if (row.some(Boolean)) rows.push(row); row = []; }
-    else cell += ch;
-  }
-  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
 const clean = (value: FormDataEntryValue | null, max = 180) => String(value ?? "").trim().slice(0, max);
 const money = (value: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 const dateOrNull = (value: string) => value ? new Date(value + "T12:00:00") : null;
@@ -205,7 +193,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (intent === "settlement-import") {
       const file: any = form.get("file");
       if (!file || typeof file.text !== "function" || !String(file.name ?? "").toLowerCase().endsWith(".csv")) throw new Error("Choose a payout CSV file.");
-      const parsed = parseCsv(await file.text());
+      const parsed = parseCsvRows(await file.text(), { maxRows: 1000 });
       if (parsed.length < 2) throw new Error("The payout CSV has no data rows.");
       const headers = parsed[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
       const index = (...names: string[]) => headers.findIndex((h) => names.includes(h));
@@ -242,7 +230,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (intent === "bank-import") {
       const file: any = form.get("file");
       if (!file || typeof file.text !== "function" || !String(file.name ?? "").toLowerCase().endsWith(".csv")) throw new Error("Choose a bank statement CSV file.");
-      const parsed = parseCsv(await file.text());
+      const parsed = parseCsvRows(await file.text(), { maxRows: 1000 });
       if (parsed.length < 2) throw new Error("The bank CSV has no data rows.");
       const headers = parsed[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
       const index = (...names: string[]) => headers.findIndex((h) => names.includes(h));
