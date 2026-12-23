@@ -680,7 +680,7 @@ export default function MeasurementLab() {
           <s-table-cell>{experiment.name}</s-table-cell>
           <s-table-cell>{experiment.status}</s-table-cell>
           <s-table-cell>T: {(experiment.treatment as string[]).join(", ")} · C: {(experiment.control as string[]).join(", ")}</s-table-cell>
-          <s-table-cell>{dayKey(experiment.postStart)} to {dayKey(experiment.postEnd)} · {experiment.preDays} pre-days</s-table-cell>
+          <s-table-cell>{dayKey(experiment.postStart)} to {dayKey(experiment.postEnd)} · {experiment.preDays} pre-days<br /><a href={`/app/measurement?treatment=${encodeURIComponent((experiment.treatment as string[]).join(","))}&control=${encodeURIComponent((experiment.control as string[]).join(","))}&postStart=${dayKey(experiment.postStart)}&postEnd=${dayKey(experiment.postEnd)}&preDays=${experiment.preDays}`}>Run analysis</a></s-table-cell>
           <s-table-cell><Form method="post"><input type="hidden" name="intent" value="update-status" /><input type="hidden" name="id" value={experiment.id} /><select name="status" defaultValue={experiment.status}><option value="planned">Planned</option><option value="running">Running</option><option value="completed">Completed</option><option value="archived">Archived</option></select><s-button submit>Update</s-button></Form></s-table-cell>
         </s-table-row>)}</s-table-body>
       </s-table>}
