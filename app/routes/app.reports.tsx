@@ -110,7 +110,7 @@ export default function ProfitReports() {
       </s-grid>
       <Form method="post">
         <input type="hidden" name="range" value={String(data.rangeDays)} />
-        <s-button variant="primary" submit>Download full CSV report</s-button>
+        <s-button variant="primary" type="submit">Download full CSV report</s-button>
       </Form>
     </s-section>
     <s-section heading="Expense breakdown">
