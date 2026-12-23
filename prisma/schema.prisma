@@ -616,7 +616,23 @@ model GeoExperiment {
   completedAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  runs        GeoExperimentRun[]
 
   @@index([shop, status, updatedAt])
   @@index([shop, postStart])
+}
+
+
+// Immutable, shop-scoped snapshots of an experiment analysis as displayed in Measurement Lab.
+model GeoExperimentRun {
+  id           String   @id @default(cuid())
+  shop         String
+  experimentId String
+  result       Json
+  currency     String
+  source       String   @default("measurement_lab")
+  createdAt    DateTime @default(now())
+  experiment   GeoExperiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+
+  @@index([shop, experimentId, createdAt])
 }
