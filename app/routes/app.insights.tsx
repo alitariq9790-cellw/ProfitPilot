@@ -127,7 +127,7 @@ export default function ProfitManager() {
         <s-stack direction="block" gap="base">
           <label htmlFor="profitpilot-question">Ask your business analyst</label>
           <textarea id="profitpilot-question" name="question" rows={3} maxLength={500} required placeholder="Why did my profit decrease, and what should I check first?" style={{ width: "100%", padding: "12px", border: "1px solid #9ca3af", borderRadius: "8px", font: "inherit" }} />
-          <s-button submit variant="primary" disabled={!data.aiConfigured}>Analyze my store</s-button>
+          <s-button type="submit" variant="primary" disabled={!data.aiConfigured}>Analyze my store</s-button>
         </s-stack>
       </Form>
       {result && <s-section heading={result.ok ? "Your AI analysis" : "Analysis status"}>
