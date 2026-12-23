@@ -12,7 +12,7 @@ const dateOrNull = (value: string) => value ? new Date(value + "T12:00:00") : nu
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
-  const [supplierCount, suppliers, purchaseOrders, settlements, bankTransactions, shopResponse, catalogResponse] = await Promise.all([
+  const [supplierCount, suppliers, purchaseOrders, settlements, bankTransactions, shopResponse] = await Promise.all([
     prisma.supplier.count({ where: { shop: session.shop } }),
     prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, take: 200 }),
     prisma.purchaseOrder.findMany({ where: { shop: session.shop }, include: { supplier: { select: { name: true, email: true } }, lines: { orderBy: { createdAt: "asc" } } }, orderBy: { orderedAt: "desc" }, take: 100 }),
@@ -20,7 +20,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     prisma.bankTransaction.findMany({ where: { shop: session.shop }, orderBy: { postedAt: "desc" }, take: 200 }),
     admin.graphql("#graphql query OperationsShopCurrency { shop { currencyCode } productVariants(first: 250) { edges { node { id sku title inventoryItem { id } product { title } } } } locations(first: 50) { edges { node { id name } } } }").then((r: Response) => r.json()).catch(() => null),
   ]);
-  const currency = shopResponse?.data?.shop?.currencyCode ?? "USD";
+  const shopData: any = (shopResponse as any)?.data;
+  const currency = shopData?.shop?.currencyCode ?? "USD";
   const openPOs = purchaseOrders.filter((po) => !["received", "cancelled"].includes(po.status));
   const outstandingPOValue = openPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
   const unmatched = settlements.filter((s) => s.status !== "matched");
@@ -33,8 +34,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const next30 = new Date(Date.now() + 30 * 86400000);
   const upcomingPOs = openPOs.filter((po) => po.expectedAt && po.expectedAt >= new Date() && po.expectedAt <= next30 && po.currency === currency);
   const upcomingCommitments = upcomingPOs.reduce((sum, po) => sum + po.subtotal + po.freight + po.duties + po.otherCosts, 0);
-  const variants = catalogResponse?.data?.productVariants?.edges?.map((e: any) => ({ id: e.node.id, inventoryItemId: e.node.inventoryItem?.id, sku: e.node.sku || "", title: e.node.product?.title ? e.node.product.title + (e.node.title && e.node.title !== "Default Title" ? " · " + e.node.title : "") : e.node.title })) ?? [];
-  const locations = catalogResponse?.data?.locations?.edges?.map((e: any) => e.node) ?? [];
+  const variants = shopData?.productVariants?.edges?.map((e: any) => ({ id: e.node.id, inventoryItemId: e.node.inventoryItem?.id, sku: e.node.sku || "", title: e.node.product?.title ? e.node.product.title + (e.node.title && e.node.title !== "Default Title" ? " · " + e.node.title : "") : e.node.title })) ?? [];
+  const locations = shopData?.locations?.edges?.map((e: any) => e.node) ?? [];
   return { suppliers, supplierCount, purchaseOrders, settlements, bankTransactions, unmatchedBankTransactions, bankMatchedCount, variants, locations, openPOs: openPOs.length, outstandingPOValue, unmatched, payoutVariance, payoutExpected, payoutReceived, upcomingPOs: upcomingPOs.length, upcomingCommitments, currency };
 };
 
@@ -82,7 +83,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (!po || po.status !== "draft") throw new Error("Only an existing draft purchase order can be edited.");
       if (!Number.isInteger(quantity) || quantity < 1 || !Number.isFinite(unitCost) || unitCost < 0) throw new Error("Enter a positive quantity and valid unit cost.");
       const variantResponse = await admin.graphql("#graphql query PurchaseOrderVariant($id: ID!) { node(id: $id) { ... on ProductVariant { id sku title inventoryItem { id } product { title } } } }", { variables: { id: variantId } });
-      const variantBody = await variantResponse.json();
+      const variantBody: any = await variantResponse.json();
       const variant = variantBody.data?.node;
       if (variantBody.errors?.length || !variant?.inventoryItem?.id) throw new Error("Choose a valid Shopify product variant with inventory tracking.");
       const title = variant.product?.title ? variant.product.title + (variant.title && variant.title !== "Default Title" ? " · " + variant.title : "") : variant.title;
@@ -147,7 +148,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
               inventoryAdjustmentGroup { id createdAt }
             }
           }`, { variables: { idempotencyKey, input: { reason: "received", name: "available", referenceDocumentUri: "profitpilot://purchase-orders/" + po.reference, changes: [{ delta: quantity, inventoryItemId: line.inventoryItemId, locationId }] } } });
-        const body = await response.json();
+        const body: any = await response.json();
         const errors = body.data?.inventoryAdjustQuantities?.userErrors || body.errors || [];
         if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
         const groupId = body.data?.inventoryAdjustQuantities?.inventoryAdjustmentGroup?.id || null;
@@ -344,7 +345,7 @@ export default function Operations() {
     <s-section heading="Cash-flow overview · store currency only"><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Expected payouts recorded"><s-heading>{money(d.payoutExpected,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payouts received"><s-heading>{money(d.payoutReceived,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payout variance"><s-heading>{money(d.payoutVariance,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="PO commitments due in 30 days"><s-heading>{money(d.upcomingCommitments,d.currency)}</s-heading><s-text>{d.upcomingPOs} purchase orders with expected delivery dates</s-text></s-section></s-grid-item></s-grid><s-paragraph>This is a partial cash planning view from manually recorded payouts and purchase orders. It is not a bank balance or a complete cash-flow forecast. Only records in the Shopify store currency are included in payout totals.</s-paragraph></s-section>
     <s-section heading="Add or update supplier">
       <Form method="post"><input type="hidden" name="intent" value="supplier"/><s-stack direction="block" gap="base">
-        <s-text-field label="Supplier name" name="name" required/><s-text-field label="Email (optional)" name="email" type="email"/><s-text-field label="Supplier currency" name="currency" value={d.currency} maxlength="3"/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Save supplier</s-button>
+        <s-text-field label="Supplier name" name="name" required/><s-text-field label="Email (optional)" name="email" type="email"/><s-text-field label="Supplier currency" name="currency" value={d.currency} maxLength={3}/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Save supplier</s-button>
       </s-stack></Form>
       {d.suppliers.length > 0 && <s-table><s-table-header-row><s-table-header>Supplier</s-table-header><s-table-header>Email</s-table-header><s-table-header>Currency</s-table-header></s-table-header-row><s-table-body>{d.suppliers.map((s) => <s-table-row key={s.id}><s-table-cell>{s.name}</s-table-cell><s-table-cell>{s.email || "—"}</s-table-cell><s-table-cell>{s.currency}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
     </s-section>
@@ -352,7 +353,7 @@ export default function Operations() {
       {d.suppliers.length === 0 ? <s-paragraph>Add a supplier before creating a purchase order.</s-paragraph> : <Form method="post"><input type="hidden" name="intent" value="purchase-order"/><s-stack direction="block" gap="base">
         <s-select label="Supplier" name="supplierId" required>{d.suppliers.map((s) => <s-option key={s.id} value={s.id}>{s.name}</s-option>)}</s-select>
         <s-text-field label="PO reference" name="reference" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
-        <s-paragraph>Add line items after creating the draft. The items subtotal is calculated from saved lines.</s-paragraph><s-number-field label="Freight" name="freight" min="0" step="0.01"/><s-number-field label="Duties" name="duties" min="0" step="0.01"/><s-number-field label="Other landed costs" name="otherCosts" min="0" step="0.01"/>
+        <s-paragraph>Add line items after creating the draft. The items subtotal is calculated from saved lines.</s-paragraph><s-number-field label="Freight" name="freight" min={0} step="0.01"/><s-number-field label="Duties" name="duties" min={0} step="0.01"/><s-number-field label="Other landed costs" name="otherCosts" min={0} step="0.01"/>
         <s-date-field label="Expected delivery" name="expectedAt"/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Create draft PO</s-button>
       </s-stack></Form>}
     </s-section>
@@ -360,8 +361,8 @@ export default function Operations() {
       {d.purchaseOrders.length === 0 ? <s-paragraph>No purchase orders yet.</s-paragraph> : d.purchaseOrders.map((po) => <s-section key={po.id} heading={po.reference + " · " + po.supplier.name}>
         <s-badge tone={po.status === "received" ? "success" : "info"}>{po.status}</s-badge>
         <s-paragraph>Total landed cost: {money(po.subtotal+po.freight+po.duties+po.otherCosts,po.currency)} · Expected: {po.expectedAt ? new Date(po.expectedAt).toLocaleDateString() : "Not set"}{po.sentAt ? " · Emailed: " + new Date(po.sentAt).toLocaleDateString() : ""}</s-paragraph>
-        {po.lines.length > 0 && <s-table><s-table-header-row><s-table-header>Item / SKU</s-table-header><s-table-header>Ordered</s-table-header><s-table-header>Received</s-table-header><s-table-header>Unit cost</s-table-header><s-table-header>Receive into Shopify</s-table-header></s-table-header-row><s-table-body>{po.lines.map((line) => <s-table-row key={line.id}><s-table-cell>{line.title}{line.sku ? " · " + line.sku : ""}</s-table-cell><s-table-cell>{line.quantity}</s-table-cell><s-table-cell>{line.receivedQuantity}</s-table-cell><s-table-cell>{money(line.unitCost,po.currency)}</s-table-cell><s-table-cell>{line.receivedQuantity < line.quantity && po.status !== "draft" && d.locations.length > 0 ? <Form method="post"><input type="hidden" name="intent" value="po-receive"/><input type="hidden" name="purchaseOrderId" value={po.id}/><input type="hidden" name="lineId" value={line.id}/><s-stack direction="block" gap="small"><s-number-field label="Qty received" name="quantity" min="1" max={line.quantity-line.receivedQuantity} step="1" required/><s-select label="Shopify location" name="locationId" required>{d.locations.map((loc) => <s-option key={loc.id} value={loc.id}>{loc.name}</s-option>)}</s-select><s-button type="submit" variant="primary">Receive &amp; update stock</s-button></s-stack></Form> : line.receivedQuantity >= line.quantity ? "Complete" : po.status === "draft" ? "Send PO first" : "No Shopify locations found"}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
-        {po.status === "draft" && <Form method="post"><input type="hidden" name="intent" value="po-line"/><input type="hidden" name="purchaseOrderId" value={po.id}/><s-stack direction="inline" gap="base"><s-select label="Shopify product variant" name="variantId" required>{d.variants.map((v) => <s-option key={v.id} value={v.id}>{v.title}{v.sku ? " · " + v.sku : ""}</s-option>)}</s-select><s-number-field label="Quantity" name="quantity" min="1" step="1" required/><s-number-field label={"Unit cost (" + po.currency + ")"} name="unitCost" min="0" step="0.01" required/><s-button type="submit">Add line</s-button></s-stack></Form>}
+        {po.lines.length > 0 && <s-table><s-table-header-row><s-table-header>Item / SKU</s-table-header><s-table-header>Ordered</s-table-header><s-table-header>Received</s-table-header><s-table-header>Unit cost</s-table-header><s-table-header>Receive into Shopify</s-table-header></s-table-header-row><s-table-body>{po.lines.map((line) => <s-table-row key={line.id}><s-table-cell>{line.title}{line.sku ? " · " + line.sku : ""}</s-table-cell><s-table-cell>{line.quantity}</s-table-cell><s-table-cell>{line.receivedQuantity}</s-table-cell><s-table-cell>{money(line.unitCost,po.currency)}</s-table-cell><s-table-cell>{line.receivedQuantity < line.quantity && po.status !== "draft" && d.locations.length > 0 ? <Form method="post"><input type="hidden" name="intent" value="po-receive"/><input type="hidden" name="purchaseOrderId" value={po.id}/><input type="hidden" name="lineId" value={line.id}/><s-stack direction="block" gap="small"><s-number-field label="Qty received" name="quantity" min={1} max={line.quantity-line.receivedQuantity} step="1" required/><s-select label="Shopify location" name="locationId" required>{d.locations.map((loc) => <s-option key={loc.id} value={loc.id}>{loc.name}</s-option>)}</s-select><s-button type="submit" variant="primary">Receive &amp; update stock</s-button></s-stack></Form> : line.receivedQuantity >= line.quantity ? "Complete" : po.status === "draft" ? "Send PO first" : "No Shopify locations found"}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+        {po.status === "draft" && <Form method="post"><input type="hidden" name="intent" value="po-line"/><input type="hidden" name="purchaseOrderId" value={po.id}/><s-stack direction="inline" gap="base"><s-select label="Shopify product variant" name="variantId" required>{d.variants.map((v) => <s-option key={v.id} value={v.id}>{v.title}{v.sku ? " · " + v.sku : ""}</s-option>)}</s-select><s-number-field label="Quantity" name="quantity" min={1} step="1" required/><s-number-field label={"Unit cost (" + po.currency + ")"} name="unitCost" min={0} step="0.01" required/><s-button type="submit">Add line</s-button></s-stack></Form>}
         {po.status === "draft" && <Form method="post"><input type="hidden" name="intent" value="po-send"/><input type="hidden" name="id" value={po.id}/><s-button type="submit" variant="primary" disabled={!po.supplier.email || po.lines.length === 0}>Email purchase order to supplier</s-button></Form>}
         <Form method="post"><input type="hidden" name="intent" value="po-status"/><input type="hidden" name="id" value={po.id}/><s-stack direction="inline" gap="base"><s-select label="Status" name="status" value={po.status}><s-option value="draft">Draft</s-option><s-option value="ordered">Ordered</s-option><s-option value="cancelled">Cancelled</s-option></s-select><s-button type="submit">Update status</s-button></s-stack></Form>
       </s-section>)}
@@ -375,7 +376,7 @@ export default function Operations() {
     <s-section heading="Record Shopify / payment-provider payout">
       <Form method="post"><input type="hidden" name="intent" value="settlement"/><s-stack direction="block" gap="base">
         <s-text-field label="Channel (e.g. Shopify Payments, PayPal)" name="channel" required/><s-text-field label="Payout reference" name="externalRef" required/><s-text-field label="Currency" name="currency" value={d.currency} maxlength="3"/>
-        <s-number-field label="Expected payout" name="expectedAmount" min="0" step="0.01" required/><s-number-field label="Amount received" name="receivedAmount" min="0" step="0.01" required/><s-date-field label="Settlement date" name="settlementDate"/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Reconcile payout</s-button>
+        <s-number-field label="Expected payout" name="expectedAmount" min={0} step="0.01" required/><s-number-field label="Amount received" name="receivedAmount" min={0} step="0.01" required/><s-date-field label="Settlement date" name="settlementDate"/><s-text-field label="Notes" name="notes"/><s-button type="submit" variant="primary">Reconcile payout</s-button>
       </s-stack></Form>
     </s-section>
     <s-section heading="Payout reconciliation history">
