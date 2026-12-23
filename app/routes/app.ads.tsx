@@ -285,8 +285,8 @@ export default function AdsConnections() {
     <s-section heading="Connected Meta ad accounts">
       {metaConnections.length === 0 ? <s-banner tone="warning">No Meta ad accounts connected yet. Connect Meta to discover the accounts available to your Facebook user.</s-banner> :
         metaConnections.map((connection) => <s-box key={connection.id} padding="base" border="base" borderRadius="base">
-          <s-stack direction="inline" align="center" justify="space-between">
-            <s-stack direction="block" gap="none"><s-text emphasis="bold">{connection.accountName || connection.externalAccountId}</s-text><s-text>{connection.externalAccountId}</s-text><s-text>Last sync: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Never"}</s-text></s-stack>
+          <s-stack direction="inline" alignItems="center" justifyContent="space-between">
+            <s-stack direction="block" gap="none"><s-text type="strong">{connection.accountName || connection.externalAccountId}</s-text><s-text>{connection.externalAccountId}</s-text><s-text>Last sync: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Never"}</s-text></s-stack>
             <Form method="post"><input type="hidden" name="intent" value="sync"/><input type="hidden" name="id" value={connection.id}/><s-button type="submit">Sync this account</s-button></Form>
           </s-stack>
           {connection.lastError && <s-banner tone="critical">{connection.lastError}</s-banner>}
