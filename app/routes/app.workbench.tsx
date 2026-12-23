@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, HeadersFunction } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../generated/prisma/client";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
