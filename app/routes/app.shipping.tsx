@@ -7,8 +7,7 @@ import { parseCsvRows, parseStrictIsoDate } from "../lib/csv-import.server";
 
 function parseDate(value: string) {
   if (!value) return new Date();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return parseStrictIsoDate(value);
 }
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
