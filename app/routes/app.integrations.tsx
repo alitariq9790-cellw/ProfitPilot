@@ -122,7 +122,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const reportLines = collectReportLines(reportBody);
       const cashFlowLines = cashFlowResponse?.ok ? collectReportLines(cashFlowBody) : [];
       const balanceSheetLines = balanceResponse?.ok ? collectReportLines(balanceBody) : [];
-      const accounts = accountsResult?.accounts.map((account: any) => normalizeQuickBooksAccount(account, String(company.CurrencyRef?.value || "USD"))).filter(Boolean) || [];
+      const accounts = (accountsResult?.accounts ?? []).map((account: any) => normalizeQuickBooksAccount(account, String(company.CurrencyRef?.value || "USD"))).filter((account): account is NonNullable<ReturnType<typeof normalizeQuickBooksAccount>> => account !== null);
       const accountSummary = summarizeQuickBooksAccounts(accounts);
       const nextConfig = {
         realmId: tokenData.realmId,
