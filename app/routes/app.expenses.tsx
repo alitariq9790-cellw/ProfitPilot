@@ -91,7 +91,7 @@ export default function ExpensesPage() {
             <s-select label="Category" name="category" required>
               {categories.map((category) => <s-option key={category} value={category}>{category}</s-option>)}
             </s-select>
-            <s-number-field label={`Amount (${currency})`} name="amount" min="0.01" step="0.01" required />
+            <s-number-field label={`Amount (${currency})`} name="amount" min={0.01} step="0.01" required />
             <s-date-field label="Expense date" name="incurredAt" />
             <s-button variant="primary" type="submit">Add expense</s-button>
           </s-stack>
