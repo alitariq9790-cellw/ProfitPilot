@@ -4,7 +4,7 @@ CREATE TABLE "GeoExperimentRun" (
   "experimentId" TEXT NOT NULL,
   "result" JSONB NOT NULL,
   "currency" TEXT NOT NULL,
-  "source" TEXT NOT NULL DEFAULT 'measurement_lab',
+  "source" TEXT NOT NULL DEFAULT 'server_recalculated',
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "GeoExperimentRun_pkey" PRIMARY KEY ("id")
 );
