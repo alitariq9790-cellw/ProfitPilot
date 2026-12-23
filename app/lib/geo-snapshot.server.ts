@@ -15,12 +15,12 @@ export function recalculateGeoSnapshot(input: {
   const testStart = new Date(postStart + "T00:00:00.000Z");
   const end = new Date(postEnd + "T00:00:00.000Z");
   const validDate = (d: Date, value: string) => Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
-  const validIsoDay = (value: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && validDate(new Date(value + "T00:00:00.000Z"), value);
+  const validIsoDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && validDate(new Date(value + "T00:00:00.000Z"), value);
   if (!validDate(start, preStart) || !validDate(testStart, postStart) || !validDate(end, postEnd) ||
       !Number.isInteger(preDays) || preDays < 14 || preDays > 90 || start.getTime() + preDays * dayMs !== testStart.getTime() ||
       end < testStart || treatment.length < 2 || control.length < 2 ||
       new Set([...treatment, ...control]).size !== treatment.length + control.length ||
-      orders.some(o => !/^\d{4}-\d{2}-\d{2}$/.test(o.date) || !Number.isFinite(o.revenue) || o.revenue < 0)) {
+      orders.some(o => !validIsoDay(o.date) || !Number.isFinite(o.revenue) || o.revenue < 0)) {
     throw new Error("Invalid geo experiment inputs.");
   }
   const postDays = Math.floor((end.getTime() - testStart.getTime()) / dayMs) + 1;
