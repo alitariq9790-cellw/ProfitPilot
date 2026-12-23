@@ -98,6 +98,27 @@ const rejected = evaluateMmmDecisionReadiness({
 });
 assert.equal(rejected.decisionReady, false, "unreliable synthetic MMM must fail the decision gate");
 assert.ok(rejected.reasons.length >= 10, "failed gate should explain multiple reliability failures");
+const missingDiagnostics = evaluateMmmDecisionReadiness({
+  modelAvailable: true,
+  mmmBeatsBaseline: true,
+  baselineImprovementPercent: null,
+  holdoutWape: 12,
+  holdoutCoverage: 93,
+  residualLagOne: null,
+  residualLagSeven: null,
+  residualBiasPercent: null,
+  unstableRankingCount: 0,
+  bootstrapUncertainCount: 0,
+  unstablePriorCount: 0,
+  highCorrelationCount: 0,
+  severeVifCount: 0,
+  adstockValidationFolds: 3,
+  adstockValidationWape: 12,
+});
+assert.equal(missingDiagnostics.decisionReady, false, "missing residual and baseline diagnostics must block budget decisions");
+assert.ok(missingDiagnostics.reasons.some((reason) => reason.includes("One-day residual autocorrelation is missing")));
+assert.ok(missingDiagnostics.reasons.some((reason) => reason.includes("Weekly residual autocorrelation is missing")));
+assert.ok(missingDiagnostics.reasons.some((reason) => reason.includes("Mean holdout bias is missing")));
 
 console.log("MMM end-to-end tests passed: training/holdout separation, baseline comparison, and decision-readiness gates.");
 
