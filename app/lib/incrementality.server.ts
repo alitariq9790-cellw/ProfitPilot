@@ -7,7 +7,7 @@ export type GeoPeriodObservation = {
 };
 
 export type IncrementalityResult = {
-  status: "decision_ready" | "insufficient_data" | "invalid_data";
+  status: "estimate_only" | "insufficient_data" | "invalid_data";
   reason: string | null;
   matchedPairs: number;
   estimate: number | null;
@@ -96,8 +96,8 @@ export function evaluateGeoIncrementality(
   const tail = density * (0.319381530 * t - 0.356563782 * t ** 2 + 1.781477937 * t ** 3 - 1.821255978 * t ** 4 + 1.330274429 * t ** 5);
   const pValue = Number.isFinite(z) ? Math.max(0, Math.min(1, 2 * tail)) : 0;
   return {
-    status: "decision_ready",
-    reason: null,
+    status: "estimate_only",
+    reason: "Screening estimate only. Confirm pre-trends, placebo tests, power, geo assignment, and contamination before making causal or budget claims.",
     matchedPairs: pairEffects.length,
     estimate,
     liftPercent: estimate / treatmentPreDailyRevenue * 100,
