@@ -93,7 +93,7 @@ export default function ExpensesPage() {
             </s-select>
             <s-number-field label={`Amount (${currency})`} name="amount" min="0.01" step="0.01" required />
             <s-date-field label="Expense date" name="incurredAt" />
-            <s-button variant="primary" submit>Add expense</s-button>
+            <s-button variant="primary" type="submit">Add expense</s-button>
           </s-stack>
         </Form>
       </s-section>
@@ -122,7 +122,7 @@ export default function ExpensesPage() {
                     <Form method="post">
                       <input type="hidden" name="intent" value="delete" />
                       <input type="hidden" name="id" value={expense.id} />
-                      <s-button variant="tertiary" tone="critical" submit>Delete</s-button>
+                      <s-button variant="tertiary" tone="critical" type="submit">Delete</s-button>
                     </Form>
                   </s-table-cell>
                 </s-table-row>
