@@ -205,9 +205,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const inventoryPosition = available + incoming;
       const daysRemaining = forecastDailyDemand > 0 ? inventoryPosition / forecastDailyDemand : null;
       const leadTimeDays = leadTimeByVariant.get(variant.id) ?? 30;
-      const reorderTargetDays = Math.max(30, leadTimeDays) + 7;
+      // Service-level reorder point: forecast demand through supplier lead time plus
+      // 95% one-sided safety stock. Daily volatility is measured from the last 90 days.
+      const demandMean = values.slice(-90).reduce((sum, value) => sum + value, 0) / 90;
+      const demandVariance = values.slice(-90).reduce((sum, value) => sum + (value - demandMean) ** 2, 0) / 89;
+      const dailyDemandStd = Math.sqrt(Math.max(0, demandVariance));
+      const safetyStock = Math.ceil(1.645 * dailyDemandStd * Math.sqrt(leadTimeDays));
+      const reorderPoint = Math.ceil(forecastDailyDemand * leadTimeDays + safetyStock);
+      // A 14-day review cycle avoids generating a new PO every day while retaining a
+      // separate supplier lead-time protection buffer.
+      const reviewPeriodDays = 14;
+      const orderUpToLevel = Math.ceil(forecastDailyDemand * (leadTimeDays + reviewPeriodDays) + safetyStock);
+      const reorderTargetDays = leadTimeDays + reviewPeriodDays;
       const demandTrend = baseline > 0 ? (recent / baseline - 1) * 100 : null;
-      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, Math.ceil(forecastDailyDemand * reorderTargetDays - inventoryPosition)) : null;
+      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, orderUpToLevel - inventoryPosition) : null;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
@@ -233,6 +244,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         leadTimeDays,
         hasLeadTimeHistory: leadTimeByVariant.has(variant.id),
         reorderTargetDays,
+        safetyStock,
+        reorderPoint,
+        orderUpToLevel,
+        dailyDemandStd,
         dailyVelocity30d: baseline,
         dailyVelocity7d: unitsSold7d / 7,
         demandTrend,
@@ -357,6 +372,8 @@ export default function InventoryIntelligence() {
               <s-table-header>Demand trend</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
               <s-table-header>Lead time</s-table-header>
+              <s-table-header>Safety stock</s-table-header>
+              <s-table-header>Reorder point</s-table-header>
               <s-table-header>Suggested reorder</s-table-header>
               <s-table-header>Unit cost</s-table-header>
               <s-table-header>Status</s-table-header>
@@ -376,6 +393,8 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
                   <s-table-cell>{row.hasLeadTimeHistory ? `${row.leadTimeDays} days` : "30d default"}</s-table-cell>
+                  <s-table-cell>{row.safetyStock.toLocaleString()}</s-table-cell>
+                  <s-table-cell>{row.reorderPoint.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.unitCost == null ? "Missing" : money(row.unitCost, data.currency)}</s-table-cell>
                   <s-table-cell>{row.status}</s-table-cell>
@@ -389,7 +408,7 @@ export default function InventoryIntelligence() {
         <s-paragraph><strong>{urgent.length}</strong> variants are out of stock or have five or fewer units / an estimated seven days or less of stock.</s-paragraph>
         <s-paragraph><strong>{watch.length}</strong> variants have an estimated 8–14 days of stock based on recent sales.</s-paragraph>
         <s-paragraph><strong>{noDemand.length}</strong> variants had no recorded sales in the 30-day demand window. Review these for slow-moving inventory; zero recent sales does not prove an item is obsolete.</s-paragraph>
-        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an approximate interval based on recent residual volatility, not a statistical guarantee. Where receipt history exists, lead time is estimated from the median days between purchase-order creation and the first recorded receipt for that variant (bounded to 1–90 days). Reorder targets use the greater of 30 days or the estimated lead time, plus a 7-day buffer, less available stock and outstanding purchase-order quantities. Variants without receipt history use a 30-day default lead time.</s-paragraph>
+        <s-paragraph>Forecast combines a damped 90-day trend, a product-specific weekday profile, and store-level monthly seasonality over 365 days. The planning range is an approximate interval based on recent residual volatility, not a statistical guarantee. Where receipt history exists, lead time is estimated from the median days between purchase-order creation and the first recorded receipt for that variant (bounded to 1–90 days). Reorder targets use a 95% one-sided service-level safety-stock estimate, forecast demand during supplier lead time, and a 14-day review cycle. Incoming purchase-order quantities reduce the suggested buy. Variants without receipt history use a 30-day default lead time.</s-paragraph>
         {data.inventoryCapped && <s-banner tone="warning">The inventory scan reached its 2,000-variant safety limit. This view may not include every product.</s-banner>}
         {data.ordersCapped && <s-banner tone="warning">The demand scan reached its 5,000-order safety limit. Sales velocity may be understated.</s-banner>}
         <s-paragraph>Scanned {data.scannedVariants.toLocaleString()} variants and {data.scannedOrders.toLocaleString()} orders. No inventory or purchase-order changes are made by this page.</s-paragraph>
