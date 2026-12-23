@@ -5,6 +5,7 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { decryptIntegrationSecret, encryptIntegrationSecret, plaidBaseUrl } from "../lib/external-integrations.server";
+import { normalizeQuickBooksAccount, summarizeQuickBooksAccounts } from "../lib/quickbooks-financials.server";
 
 const PROVIDERS = ["shippo", "easypost", "stripe"] as const;
 type Provider = typeof PROVIDERS[number];
@@ -100,15 +101,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const cashFlowLines = cashFlowResponse?.ok ? collectReportLines(cashFlowBody) : [];
       const balanceSheetLines = balanceResponse?.ok ? collectReportLines(balanceBody) : [];
       const accounts = accountsResponse?.ok && Array.isArray(accountsBody?.QueryResponse?.Account)
-        ? accountsBody.QueryResponse.Account.slice(0, 1000).map((account: any) => ({
-            id: String(account.Id || ""),
-            name: String(account.Name || "").slice(0, 120),
-            type: String(account.AccountType || "").slice(0, 80),
-            subtype: String(account.AccountSubType || "").slice(0, 80),
-            active: account.Active !== false,
-            currency: String(account.CurrencyRef?.value || company.CurrencyRef?.value || "").slice(0, 8),
-          })).filter((account: any) => account.id && account.name)
+        ? accountsBody.QueryResponse.Account.slice(0, 1000).map((account: any) => normalizeQuickBooksAccount(account, String(company.CurrencyRef?.value || "USD"))).filter(Boolean)
         : [];
+      const accountSummary = summarizeQuickBooksAccounts(accounts);
       const nextConfig = {
         realmId: tokenData.realmId,
         companyName: company.CompanyName || "QuickBooks company",
@@ -124,6 +119,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         balanceSheetLines,
         accounts,
         accountCount: accounts.length,
+        accountClassCounts: accountSummary.counts,
+        accountBalanceSummary: accountSummary.balances,
         financialSyncWarnings: [
           ...(!cashFlowResponse?.ok ? ["Cash Flow report unavailable; P&L sync succeeded."] : []),
           ...(!balanceResponse?.ok ? ["Balance Sheet report unavailable; P&L sync succeeded."] : []),
