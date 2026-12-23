@@ -57,6 +57,9 @@ jobs:
       - name: CSV import validation regression tests
         if: always()
         run: npm run test:csv-import
+      - name: QuickBooks financial normalization tests
+        if: always()
+        run: npm run test:quickbooks-financials
       - name: Production build
         if: always()
         run: npm run build
