@@ -246,8 +246,23 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       while (hasMore && pages < 5) {
         const result = await plaidPost("/transactions/sync", { access_token: accessToken, ...(cursor ? { cursor } : {}), count: 250 });
         for (const tx of [...(result.added || []), ...(result.modified || [])]) {
-          await prisma.bankTransaction.upsert({ where: { shop_provider_externalId: { shop, provider: "plaid", externalId: String(tx.transaction_id) } }, create: { shop, provider: "plaid", externalId: String(tx.transaction_id), amount: Number(tx.amount), currency: String(tx.iso_currency_code || tx.unofficial_currency_code || "USD"), description: String(tx.merchant_name || tx.name || "").slice(0,240), postedAt: new Date(tx.date + "T12:00:00.000Z"), rawData: tx }, update: { amount: Number(tx.amount), currency: String(tx.iso_currency_code || tx.unofficial_currency_code || "USD"), description: String(tx.merchant_name || tx.name || "").slice(0,240), postedAt: new Date(tx.date + "T12:00:00.000Z"), rawData: tx } });
+          const transactionDate = new Date(String(tx.date || "") + "T12:00:00.000Z");
+          const amount = Number(tx.amount);
+          if (!tx.transaction_id || !Number.isFinite(amount) || !Number.isFinite(transactionDate.getTime())) continue;
+          await prisma.bankTransaction.upsert({
+            where: { shop_provider_externalId: { shop, provider: "plaid", externalId: String(tx.transaction_id) } },
+            create: { shop, provider: "plaid", externalId: String(tx.transaction_id), amount, currency: String(tx.iso_currency_code || tx.unofficial_currency_code || "USD"), description: String(tx.merchant_name || tx.name || "").slice(0,240), postedAt: transactionDate, rawData: tx },
+            update: { amount, currency: String(tx.iso_currency_code || tx.unofficial_currency_code || "USD"), description: String(tx.merchant_name || tx.name || "").slice(0,240), postedAt: transactionDate, rawData: tx },
+          });
           imported++;
+        }
+        // Plaid sends removed transaction IDs as deltas. Delete only unmatched rows;
+        // matched bank credits remain as reconciliation audit evidence.
+        const removedIds = (result.removed || []).map((tx: any) => String(tx.transaction_id || "")).filter(Boolean);
+        if (removedIds.length) {
+          await prisma.bankTransaction.deleteMany({
+            where: { shop, provider: "plaid", externalId: { in: removedIds }, matchedPayoutRef: null },
+          });
         }
         cursor = result.next_cursor; hasMore = Boolean(result.has_more); pages++;
       }
