@@ -14,9 +14,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const ordersQuery = `#graphql query MarketingBlendedMetrics($after:String,$query:String!){ orders(first:100,after:$after,sortKey:CREATED_AT,reverse:true,query:$query){edges{cursor node{currentTotalPriceSet{shopMoney{amount}} customer{id numberOfOrders}}} pageInfo{hasNextPage endCursor}}}`;
   let after: string | null = null; let hasNext = true; let sales = 0; const newBuyers = new Set<string>(); let loadedOrders = 0;
   while (hasNext && loadedOrders < 10000) {
-    const response = await admin.graphql(ordersQuery, { variables: { after, query: `created_at:>=${since.toISOString()}` } });
-    const body = await response.json(); if (body.errors?.length) throw new Error(body.errors.map((e:any)=>e.message).join("; "));
-    const connection = body.data?.orders; const edges = connection?.edges ?? [];
+    const response: Response = await admin.graphql(ordersQuery, { variables: { after, query: `created_at:>=${since.toISOString()}` } });
+    const body: any = await response.json(); if (body.errors?.length) throw new Error(body.errors.map((e:any)=>e.message).join("; "));
+    const connection: any = body.data?.orders; const edges = connection?.edges ?? [];
     for (const edge of edges) { const order = edge.node; sales += Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0); loadedOrders++; if (order.customer?.id && Number(order.customer.numberOfOrders ?? 0) <= 1) newBuyers.add(order.customer.id); }
     hasNext = Boolean(connection?.pageInfo?.hasNextPage); after = connection?.pageInfo?.endCursor ?? null;
     if (!after && hasNext) throw new Error("Marketing analytics pagination stopped unexpectedly.");
