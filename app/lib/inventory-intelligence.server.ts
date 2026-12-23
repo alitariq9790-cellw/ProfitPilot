@@ -23,7 +23,7 @@ export function calculateReorderPlan(input: ReorderPlanInput): ReorderPlan {
   if (values.some((value) => !Number.isFinite(value)) ||
       input.forecastDailyDemand < 0 || input.dailyDemandStd < 0 ||
       input.leadTimeDays < 1 || input.leadTimeDays > 365 ||
-      input.available < 0 || input.incoming < 0 ||
+      input.incoming < 0 ||
       !Number.isInteger(input.available) || !Number.isInteger(input.incoming)) {
     throw new Error("Invalid inventory reorder inputs.");
   }
