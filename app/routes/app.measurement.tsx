@@ -1,5 +1,5 @@
-import type { LoaderFunctionArgs } from "react-router";
-import { Form, useLoaderData } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { Form, redirect, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, mergeDailySpend, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
@@ -99,6 +99,53 @@ function splitRegions(value: string | null) {
   return [...new Set((value ?? "").split(",").map((item) => item.trim().toUpperCase()).filter((item) => /^[A-Z]{2}-[A-Z0-9-]{1,8}$/.test(item)))];
 }
 
+ 
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const form = await request.formData();
+  const intent = String(form.get("intent") ?? "");
+  if (intent === "create-experiment") {
+    const name = String(form.get("name") ?? "").trim().slice(0, 100);
+    const treatment = splitRegions(String(form.get("treatment") ?? ""));
+    const control = splitRegions(String(form.get("control") ?? ""));
+    const startValue = String(form.get("postStart") ?? "");
+    const endValue = String(form.get("postEnd") ?? "");
+    const preDays = Math.min(90, Math.max(14, Number(form.get("preDays")) || 28));
+    const start = parseDate(startValue, new Date("invalid"));
+    const end = parseDate(endValue, new Date("invalid"));
+    const unique = new Set([...treatment, ...control]);
+    if (!name || !treatment.length || !control.length || unique.size !== treatment.length + control.length ||
+        !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start ||
+        start > new Date() || end > new Date()) {
+      throw new Response("Enter a name, distinct treatment/control regions, and valid past test dates.", { status: 400 });
+    }
+    await prisma.geoExperiment.create({
+      data: { shop: session.shop, name, treatment, control, postStart: start, postEnd: end, preDays, status: "planned" },
+    });
+    return redirect("/app/measurement");
+  }
+  if (intent === "update-status") {
+    const id = String(form.get("id") ?? "");
+    const status = String(form.get("status") ?? "");
+    if (!id || !["planned", "running", "completed", "archived"].includes(status)) {
+      throw new Response("Invalid experiment status update.", { status: 400 });
+    }
+    const existing = await prisma.geoExperiment.findFirst({ where: { id, shop: session.shop }, select: { id: true, status: true } });
+    if (!existing) throw new Response("Experiment not found.", { status: 404 });
+    const now = new Date();
+    await prisma.geoExperiment.update({
+      where: { id: existing.id },
+      data: {
+        status,
+        ...(status === "running" && !["running", "completed"].includes(existing.status) ? { startedAt: now } : {}),
+        ...(status === "completed" ? { completedAt: now } : {}),
+      },
+    });
+    return redirect("/app/measurement");
+  }
+  throw new Response("Unsupported measurement action.", { status: 400 });
+};
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const url = new URL(request.url);
@@ -133,6 +180,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!after && hasNext) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
 
+  const savedExperiments = await prisma.geoExperiment.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 50 });
   const [providerSpend, manualSpend] = await Promise.all([
     prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
     prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
@@ -585,7 +633,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const valid = treatment.length >= 2 && control.length >= 2 && disjointGroups && postStart > preStart && postEnd >= postStart && postStart <= now && postEnd <= now && preStart >= since && !hasNext;
     geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticPlaceboPValue, syntheticPlacebosTested, syntheticPostPreRatio, minimumDetectableLift, minimumDetectableLiftPercent, preTrendGap, treatedPreTrend, controlPreTrend, preTrendGapPercent, preTrendStatus, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and an exhaustive region-label permutation diagnostic. The assignment was not randomized, so its p-value is not a randomized-trial causal p-value; confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two distinct treatment and two control regions, dates within the 365-day data window, past test dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
-  return { currency, today, model, geo, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
+  return { currency, today, model, geo, savedExperiments, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
 
 export default function MeasurementLab() {
@@ -611,6 +659,31 @@ export default function MeasurementLab() {
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>}
       {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="tight">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}
       <s-banner tone="info">Posterior predictive intervals include observation noise and coefficient uncertainty, but the model assumes conditionally independent Gaussian errors. Residual autocorrelation, promotions, pricing, stock availability, holidays, correlated spend and omitted variables can undermine calibration. This remains observational, not causal.</s-banner>
+    </s-section>
+    <s-section heading="Saved experiments">
+      <s-paragraph>Save a study plan so its region groups, dates and lifecycle remain available between visits. Saving a plan does not randomize regions or launch a live campaign.</s-paragraph>
+      <Form method="post">
+        <s-stack gap="base">
+          <input type="hidden" name="intent" value="create-experiment" />
+          <label>Experiment name <input name="name" required maxLength={100} placeholder="Spring regional promotion test" /></label>
+          <label>Treatment regions <input name="treatment" required defaultValue={d.params.treatment} placeholder="US-CA, US-NY" /></label>
+          <label>Control regions <input name="control" required defaultValue={d.params.control} placeholder="US-TX, US-FL" /></label>
+          <label>Test start <input name="postStart" type="date" required defaultValue={d.params.postStart} /></label>
+          <label>Test end <input name="postEnd" type="date" required defaultValue={d.params.postEnd} /></label>
+          <label>Pre-test days <input name="preDays" type="number" min="14" max="90" defaultValue={d.params.preDays} /></label>
+          <s-button variant="primary" submit>Save experiment plan</s-button>
+        </s-stack>
+      </Form>
+      {d.savedExperiments.length === 0 ? <s-text>No saved experiments yet.</s-text> : <s-table>
+        <s-table-header-row><s-table-header>Experiment</s-table-header><s-table-header>Status</s-table-header><s-table-header>Regions</s-table-header><s-table-header>Test window</s-table-header><s-table-header>Update status</s-table-header></s-table-header-row>
+        <s-table-body>{d.savedExperiments.map((experiment) => <s-table-row key={experiment.id}>
+          <s-table-cell>{experiment.name}</s-table-cell>
+          <s-table-cell>{experiment.status}</s-table-cell>
+          <s-table-cell>T: {(experiment.treatment as string[]).join(", ")} · C: {(experiment.control as string[]).join(", ")}</s-table-cell>
+          <s-table-cell>{dayKey(experiment.postStart)} to {dayKey(experiment.postEnd)} · {experiment.preDays} pre-days</s-table-cell>
+          <s-table-cell><Form method="post"><input type="hidden" name="intent" value="update-status" /><input type="hidden" name="id" value={experiment.id} /><select name="status" defaultValue={experiment.status}><option value="planned">Planned</option><option value="running">Running</option><option value="completed">Completed</option><option value="archived">Archived</option></select><s-button submit>Update</s-button></Form></s-table-cell>
+        </s-table-row>)}</s-table-body>
+      </s-table>}
     </s-section>
     <s-section heading="Geo lift / incrementality study">
       <s-paragraph>Compare revenue changes in selected treatment regions against control regions using a difference-in-differences estimator. Enter Shopify shipping-region codes such as US-CA, US-NY or GB-LND. Use comparable regions with similar pre-test trends.</s-paragraph>
