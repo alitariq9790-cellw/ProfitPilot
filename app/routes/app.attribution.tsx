@@ -71,11 +71,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let after: string | null = null; let hasNext = true; let orderCount = 0; let totalRevenue = 0; const orderRefs: Array<{ id: string; revenue: number; createdAt: Date }> = [];
   let currency = "USD";
   while (hasNext && orderCount < 10000) {
-    const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
-    const body = await response.json();
+    const response: Response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+    const body: any = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((e: any) => e.message).join("; "));
     currency = body.data?.shop?.currencyCode ?? currency;
-    const connection = body.data?.orders;
+    const connection: any = body.data?.orders;
     for (const edge of connection?.edges ?? []) {
       const order = edge.node; orderCount++;
       const revenue = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
