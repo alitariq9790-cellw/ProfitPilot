@@ -69,7 +69,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         fetch(reportUrl("ProfitAndLoss"), { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
         optionalFetch(reportUrl("CashFlow")),
         optionalFetch(reportUrl("BalanceSheet")),
-        optionalFetch(`${base}/v3/company/`${encodeURIComponent(tokenData.realmId)}/query?query=`${encodeURIComponent("select * from Account maxresults 1000")}&minorversion=75`),
+        optionalFetch(base + "/v3/company/" + encodeURIComponent(tokenData.realmId) + "/query?query=" + encodeURIComponent("select * from Account maxresults 1000") + "&minorversion=75"),
       ]);
       const [reportBody, cashFlowBody, balanceBody, accountsBody]: any[] = await Promise.all([
         reportResponse.json(),
