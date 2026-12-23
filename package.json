@@ -38,7 +38,8 @@
     "deploy": "npm run build && wrangler deploy",
     "cf-typegen": "wrangler types && react-router typegen",
     "test:mmm": "node --experimental-strip-types scripts/test-mmm-regression.mjs",
-    "test:incrementality": "node --experimental-strip-types scripts/test-incrementality-regression.mjs"
+    "test:incrementality": "node --experimental-strip-types scripts/test-incrementality-regression.mjs",
+    "test:geo-snapshot": "node --experimental-strip-types scripts/test-geo-snapshot-regression.mjs"
   },
   "type": "module",
   "engines": {
