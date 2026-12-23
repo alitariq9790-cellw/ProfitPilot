@@ -148,22 +148,42 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: "stripe" } });
       if (!integration) throw new Error("Connect Stripe first.");
       const secret = decryptIntegrationSecret(integration.encryptedSecret);
-      const response = await fetch("https://api.stripe.com/v1/payouts?limit=100", { headers: { Authorization: `Bearer ${secret}` } });
-      const body: any = await response.json();
-      if (!response.ok) throw new Error(body?.error?.message || "Stripe payout sync failed.");
       let count = 0;
-      for (const payout of body.data || []) {
-        const amount = Number(payout.amount) / 100; const currency = String(payout.currency || "usd").toUpperCase(); const externalRef = String(payout.id);
-        const settlementDate = new Date(Number(payout.arrival_date || payout.created) * 1000);
-        await prisma.settlementRecord.upsert({
-          where: { shop_channel_externalRef: { shop, channel: "Stripe", externalRef } },
-          create: { shop, channel: "Stripe", externalRef, currency, expectedAmount: amount, receivedAmount: 0, settlementDate, status: payout.status === "paid" ? "needs_review" : "pending", notes: `Stripe payout status: ${payout.status}. Bank receipt not yet matched.` },
-          update: { currency, expectedAmount: amount, settlementDate, notes: `Stripe payout status: ${payout.status}. Bank receipt not yet matched.` },
+      let pages = 0;
+      let hasMore = true;
+      let startingAfter: string | undefined;
+      // Stripe list endpoints are cursor-paginated. A bounded 10-page sync imports up to
+      // 1,000 payouts per run; repeat syncs are safe because records are upserted by payout ID.
+      while (hasMore && pages < 10) {
+        const query = new URLSearchParams({ limit: "100" });
+        if (startingAfter) query.set("starting_after", startingAfter);
+        const response = await fetch(`https://api.stripe.com/v1/payouts?${query.toString()}`, {
+          headers: { Authorization: `Bearer ${secret}` },
+          signal: AbortSignal.timeout(15_000),
         });
-        count++;
+        const body: any = await response.json();
+        if (!response.ok) throw new Error(body?.error?.message || "Stripe payout sync failed.");
+        const payouts = Array.isArray(body.data) ? body.data : [];
+        for (const payout of payouts) {
+          const amount = Number(payout.amount) / 100;
+          const currency = String(payout.currency || "usd").toUpperCase();
+          const externalRef = String(payout.id || "");
+          const settlementDate = new Date(Number(payout.arrival_date || payout.created) * 1000);
+          if (!externalRef || !Number.isFinite(amount) || !Number.isFinite(settlementDate.getTime())) continue;
+          await prisma.settlementRecord.upsert({
+            where: { shop_channel_externalRef: { shop, channel: "Stripe", externalRef } },
+            create: { shop, channel: "Stripe", externalRef, currency, expectedAmount: amount, receivedAmount: 0, settlementDate, status: payout.status === "paid" ? "needs_review" : "pending", notes: `Stripe payout status: ${payout.status}. Bank receipt not yet matched.` },
+            update: { currency, expectedAmount: amount, settlementDate, notes: `Stripe payout status: ${payout.status}. Bank receipt not yet matched.` },
+          });
+          count++;
+        }
+        hasMore = Boolean(body.has_more) && payouts.length > 0;
+        startingAfter = payouts.length ? String(payouts[payouts.length - 1].id) : undefined;
+        pages++;
       }
       await prisma.externalIntegration.update({ where: { id: integration.id }, data: { status: "connected", lastSyncedAt: new Date(), lastError: null } });
-      return { ok: true, message: `Synced ${count} Stripe payout records. They remain unmatched until a corresponding bank credit is found.` };
+      const capped = hasMore;
+      return { ok: true, message: `Synced ${count} Stripe payout records across ${pages} page(s)${capped ? " (1,000-record safety cap reached; run sync again for older payouts)" : ""}. They remain unmatched until a corresponding bank credit is found.` };
     }
     if (intent === "plaid-link-token") {
       const token = await plaidPost("/link/token/create", { user: { client_user_id: shop }, client_name: "ProfitPilot", products: ["transactions"], country_codes: ["US", "CA", "GB"], language: "en", webhook: process.env.PLAID_WEBHOOK_URL || undefined });
