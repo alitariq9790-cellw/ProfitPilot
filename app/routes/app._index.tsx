@@ -20,6 +20,13 @@ export default function ProfitDashboard() {
   const data = useLoaderData<typeof loader>();
   const margin = data.revenue > 0 ? (data.estimatedProfit / data.revenue) * 100 : 0;
   const adShare = data.revenue > 0 ? (data.adSpend / data.revenue) * 100 : 0;
+  const lossMakingOrders = data.orderContributions.filter((order) => order.contribution < 0);
+  const negativeOrderContribution = lossMakingOrders.reduce((total, order) => total + order.contribution, 0);
+  const profitLeakProducts = data.products
+    .filter((product) => product.netProfit != null && (product.netProfit < 0 || (product.netMargin != null && product.netMargin < 10)))
+    .sort((a, b) => (a.netProfit ?? 0) - (b.netProfit ?? 0))
+    .slice(0, 10);
+  const incompleteProductCosts = data.products.filter((product) => product.missingCostUnits > 0).length;
   return (
     <s-page heading="Profit dashboard">
       <s-section>
@@ -71,6 +78,41 @@ export default function ProfitDashboard() {
       <s-section heading="Profit alerts">
         {data.refundDataIncomplete && <s-banner tone="warning" heading="Refund data needs review">Some refunds could not be confirmed as fully processed, or Shopify returned a page limit. They are not silently deducted from sales. Check the affected orders in Shopify before relying on the estimate.</s-banner>}
         {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
+      </s-section>
+      <s-section heading="Profit leak monitor">
+        <s-paragraph>Highlights orders with negative estimated contribution and products with negative or under-10% net margin. These are prioritization signals based on currently recorded costs, not accounting adjustments.</s-paragraph>
+        <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base">
+            <s-text color="subdued">Loss-making orders</s-text>
+            <s-heading>{lossMakingOrders.length}</s-heading>
+            <s-text color="subdued">Among {data.orderContributions.length} orders with contribution estimates</s-text>
+          </s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base">
+            <s-text color="subdued">Combined negative contribution</s-text>
+            <s-heading>{money(negativeOrderContribution, data.currency)}</s-heading>
+            <s-text color="subdued">Before unallocated operating overhead</s-text>
+          </s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base">
+            <s-text color="subdued">Products needing margin review</s-text>
+            <s-heading>{profitLeakProducts.length}</s-heading>
+            <s-text color="subdued">Negative or below 10% estimated net margin</s-text>
+          </s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base">
+            <s-text color="subdued">Products with incomplete costs</s-text>
+            <s-heading>{incompleteProductCosts}</s-heading>
+            <s-text color="subdued">Profitability may be understated or overstated</s-text>
+          </s-box></s-grid-item>
+        </s-grid>
+        {profitLeakProducts.length === 0 ? <s-banner tone="success">No low-margin or loss-making products were identified among products with complete cost calculations.</s-banner> : <s-table>
+          <s-table-header-row><s-table-header listSlot="primary">Product to review</s-table-header><s-table-header>Estimated net profit</s-table-header><s-table-header>Net margin</s-table-header><s-table-header>Units</s-table-header></s-table-header-row>
+          <s-table-body>{profitLeakProducts.map((product) => <s-table-row key={product.id}>
+            <s-table-cell>{product.title}</s-table-cell>
+            <s-table-cell>{money(product.netProfit ?? 0, data.currency)}</s-table-cell>
+            <s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell>
+            <s-table-cell>{product.units}</s-table-cell>
+          </s-table-row>)}</s-table-body>
+        </s-table>}
+        {lossMakingOrders.length > 0 && <s-banner tone="warning" heading="Review loss-making orders">Some orders have negative estimated contribution after known COGS, linked shipping, allocated advertising and payment fees. Verify missing costs, discounts, returns and allocated costs before taking action.</s-banner>}
       </s-section>
       <s-section heading="Product profit intelligence"><s-paragraph>{data.productProfitMethod} Meta advertising source: {data.adSpendSource}. Store margin comparison becomes available after at least two separate daily snapshots have been recorded for this reporting range.</s-paragraph></s-section>
       <s-section heading="Order-level contribution profit">
