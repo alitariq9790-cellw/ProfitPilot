@@ -62,8 +62,8 @@ export default function ProfitDashboard() {
           <input type="hidden" name="range" value={String(data.rangeDays)} />
           <s-stack direction="inline" gap="base" alignItems="end">
             <s-box>
-              <s-text>Average price increase (%)</s-text>
-              <s-number-field name="priceUplift" label="Price increase" value={String(data.priceUpliftPercent)} min={0} max={50} step={0.5} />
+              <label htmlFor="priceUplift">Average price increase (%)</label>
+              <input id="priceUplift" name="priceUplift" type="number" defaultValue={data.priceUpliftPercent} min={0} max={50} step={0.5} />
             </s-box>
             <s-button submit variant="primary">Run scenario</s-button>
           </s-stack>
