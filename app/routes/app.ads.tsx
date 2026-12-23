@@ -22,7 +22,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const shopifyCampaignOrders: Array<{ id: string; campaign: string; revenue: number; currency: string }> = [];
   let orderAfter: string | null = null, hasMoreOrders = true;
   while (hasMoreOrders && shopifyTotalOrders < 10000) {
-    const response = await admin.graphql(`#graphql
+    const response: Response = await admin.graphql(`#graphql
       query MetaShopifyReconciliation($after: String, $query: String!) {
         orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
           edges { cursor node { id createdAt sourceName landingPageUrl referringSite customer { id numberOfOrders } currentTotalPriceSet { shopMoney { amount currencyCode } } currentSubtotalPriceSet { shopMoney { amount currencyCode } } } }
@@ -30,10 +30,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         }
         shop { currencyCode }
       }`, { variables: { after: orderAfter, query: `created_at:>=${since.toISOString()}` } });
-    const body = await response.json();
+    const body: any = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((e: any) => e.message).join("; "));
     shopCurrency = body.data?.shop?.currencyCode || shopCurrency;
-    const connection = body.data?.orders;
+    const connection: any = body.data?.orders;
     for (const edge of connection?.edges || []) {
       const order = edge.node;
       const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount || 0);
@@ -344,7 +344,7 @@ export default function AdsConnections() {
       <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
         <s-grid-item><s-section heading="Top campaign trends">
           {topCampaignTrends.length === 0 ? <s-text>No campaign trend data yet.</s-text> : topCampaignTrends.map((entity) => { const series = entityTrend(entity, "campaign"); return <s-box key={entity.id} border="base" borderRadius="base" padding="base">
-            <s-text emphasis="bold">{entity.name}</s-text>
+            <s-text type="strong">{entity.name}</s-text>
             {series.values.length > 1 ? <svg viewBox="0 0 280 85" width="100%" role="img" aria-label={entity.name + " daily spend and purchase value trend"}><polyline points={series.spend} fill="none" stroke="#2563eb" strokeWidth="2.5"/><polyline points={series.revenue} fill="none" stroke="#16a34a" strokeWidth="2.5"/></svg> : <s-text>Need at least two daily records for a trend.</s-text>}
             <s-text>{money(entity.spend, entity.currency)} spend · {money(entity.purchaseValue, entity.currency)} Meta value</s-text>
           </s-box>; })}
