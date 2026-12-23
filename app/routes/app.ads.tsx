@@ -351,7 +351,7 @@ export default function AdsConnections() {
         </s-section></s-grid-item>
         <s-grid-item><s-section heading="Top ad-set trends">
           {topAdSetTrends.length === 0 ? <s-text>No ad-set trend data yet.</s-text> : topAdSetTrends.map((entity) => { const series = entityTrend(entity, "adset"); return <s-box key={entity.id} border="base" borderRadius="base" padding="base">
-            <s-text emphasis="bold">{entity.name}</s-text>
+            <s-text type="strong">{entity.name}</s-text>
             {series.values.length > 1 ? <svg viewBox="0 0 280 85" width="100%" role="img" aria-label={entity.name + " daily spend and purchase value trend"}><polyline points={series.spend} fill="none" stroke="#2563eb" strokeWidth="2.5"/><polyline points={series.revenue} fill="none" stroke="#16a34a" strokeWidth="2.5"/></svg> : <s-text>Need at least two daily records for a trend.</s-text>}
             <s-text>{money(entity.spend, entity.currency)} spend · {money(entity.purchaseValue, entity.currency)} Meta value</s-text>
           </s-box>; })}
@@ -364,7 +364,7 @@ export default function AdsConnections() {
         <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
           {creativeCards.map((row) => <s-grid-item key={row.creativeKey}><s-box border="base" borderRadius="base" padding="base">
             {(row.creativeThumbnailUrl || row.creativeImageUrl) && <img src={row.creativeThumbnailUrl || row.creativeImageUrl || ""} alt={row.creativeTitle || row.adName} style={{ width: "100%", maxHeight: 180, objectFit: "contain" }} />}
-            <s-text emphasis="bold">{row.creativeTitle || row.adName}</s-text>
+            <s-text type="strong">{row.creativeTitle || row.adName}</s-text>
             {row.creativeBody && <s-paragraph>{row.creativeBody.slice(0, 180)}</s-paragraph>}
             <s-text>Period spend {money(row.totalSpend, row.currency)} · CTR {row.totalImpressions > 0 ? (row.totalClicks / row.totalImpressions * 100).toFixed(2) + "%" : "—"} · ROAS {row.totalSpend > 0 ? (row.totalPurchaseValue / row.totalSpend).toFixed(2) + "x" : "—"} · {row.totalPurchases.toFixed(0)} Meta purchases</s-text>
             <s-badge tone={row.benchmarkLabel === "Above account median" ? "success" : row.benchmarkLabel === "Below account median" ? "critical" : "info"}>{row.benchmarkLabel}</s-badge>
