@@ -197,7 +197,7 @@ export default function AttributionReport() {
           <label>First touch (%) <input name="firstTouchWeight" type="number" min="0" max="100" defaultValue={d.weights.first} required /></label>
           <label>Middle touch (%) <input name="middleTouchWeight" type="number" min="0" max="100" defaultValue={d.weights.middle} required /></label>
           <label>Last touch (%) <input name="lastTouchWeight" type="number" min="0" max="100" defaultValue={d.weights.last} required /></label>
-          <s-button variant="primary" submit>Save weights</s-button>
+          <s-button variant="primary" type="submit">Save weights</s-button>
         </s-stack>
       </Form>
     </s-section>
