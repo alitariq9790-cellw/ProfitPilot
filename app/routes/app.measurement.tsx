@@ -124,6 +124,34 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     });
     return redirect("/app/measurement");
   }
+  if (intent === "save-result-snapshot") {
+    const experimentId = String(form.get("experimentId") ?? "");
+    const rawSnapshot = String(form.get("snapshot") ?? "");
+    if (!experimentId || !rawSnapshot || rawSnapshot.length > 16000) throw new Response("A valid experiment and analysis snapshot are required.", { status: 400 });
+    let snapshot: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(rawSnapshot);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid snapshot");
+      snapshot = parsed as Record<string, unknown>;
+    } catch { throw new Response("The analysis snapshot is invalid.", { status: 400 }); }
+    const experiment = await prisma.geoExperiment.findFirst({ where: { id: experimentId, shop: session.shop }, select: { id: true, treatment: true, control: true, postStart: true, postEnd: true, preDays: true } });
+    if (!experiment) throw new Response("Experiment not found.", { status: 404 });
+    const treatment = Array.isArray(snapshot.treatment) ? snapshot.treatment : [];
+    const control = Array.isArray(snapshot.control) ? snapshot.control : [];
+    const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((value, index) => value === b[index]);
+    const requiredNumbers = ["treatmentPre", "treatmentPost", "controlPre", "controlPost", "liftPerRegionDay", "incrementalRevenue", "postDays", "assignmentsTested"];
+    if (snapshot.available !== true || !same(treatment, experiment.treatment as string[]) || !same(control, experiment.control as string[]) ||
+        snapshot.postStart !== dayKey(experiment.postStart) || snapshot.postEnd !== dayKey(experiment.postEnd) ||
+        snapshot.preDays !== experiment.preDays || !requiredNumbers.every((key) => typeof snapshot[key] === "number" && Number.isFinite(snapshot[key]))) {
+      throw new Response("The current analysis does not match this saved experiment or contains invalid metrics.", { status: 400 });
+    }
+    const allowed = new Set(["available", "treatment", "control", "preDays", "preStart", "postStart", "postEnd", "treatmentPre", "treatmentPost", "controlPre", "controlPost", "liftPerRegionDay", "liftPercent", "incrementalRevenue", "postDays", "permutationPValue", "assignmentsTested", "syntheticLiftPerRegionDay", "syntheticIncrementalRevenue", "syntheticPreRmspe", "syntheticPlaceboPValue", "syntheticPlacebosTested", "syntheticPostPreRatio", "minimumDetectableLift", "minimumDetectableLiftPercent", "preTrendGap", "treatedPreTrend", "controlPreTrend", "syntheticWeights", "preTrendGapPercent", "preTrendStatus", "note"]);
+    const safeResult = Object.fromEntries(Object.entries(snapshot).filter(([key]) => allowed.has(key)));
+    const currency = String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Response("Invalid snapshot currency.", { status: 400 });
+    await prisma.geoExperimentRun.create({ data: { shop: session.shop, experimentId, result: safeResult, currency, source: "measurement_lab" } });
+    return redirect("/app/measurement");
+  }
   if (intent === "update-status") {
     const id = String(form.get("id") ?? "");
     const status = String(form.get("status") ?? "");
@@ -181,6 +209,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
 
   const savedExperiments = await prisma.geoExperiment.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 50 });
+  const savedRuns = savedExperiments.length ? await prisma.geoExperimentRun.findMany({
+    where: { shop: session.shop, experimentId: { in: savedExperiments.map((experiment) => experiment.id) } },
+    orderBy: { createdAt: "desc" }, take: 100,
+  }) : [];
+  const savedExperimentsWithRuns = savedExperiments.map((experiment) => ({
+    ...experiment, runs: savedRuns.filter((run) => run.experimentId === experiment.id),
+  }));
   const [providerSpend, manualSpend] = await Promise.all([
     prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
     prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
@@ -633,11 +668,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const valid = treatment.length >= 2 && control.length >= 2 && disjointGroups && postStart > preStart && postEnd >= postStart && postStart <= now && postEnd <= now && preStart >= since && !hasNext;
     geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticPlaceboPValue, syntheticPlacebosTested, syntheticPostPreRatio, minimumDetectableLift, minimumDetectableLiftPercent, preTrendGap, treatedPreTrend, controlPreTrend, preTrendGapPercent, preTrendStatus, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and an exhaustive region-label permutation diagnostic. The assignment was not randomized, so its p-value is not a randomized-trial causal p-value; confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two distinct treatment and two control regions, dates within the 365-day data window, past test dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
-  return { currency, today, model, geo, savedExperiments, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
+  return { currency, today, model, geo, savedExperiments: savedExperimentsWithRuns, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
 
 export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
+  const matchingExperiment = d.geo?.available ? d.savedExperiments.find((experiment) =>
+    JSON.stringify(experiment.treatment) === JSON.stringify(d.geo!.treatment) &&
+    JSON.stringify(experiment.control) === JSON.stringify(d.geo!.control) &&
+    dayKey(experiment.postStart) === d.geo!.postStart && dayKey(experiment.postEnd) === d.geo!.postEnd && experiment.preDays === d.geo!.preDays
+  ) : undefined;
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
       <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, channel-specific adstock decay rates selected using expanding-window rolling validation, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
@@ -680,10 +720,25 @@ export default function MeasurementLab() {
           <s-table-cell>{experiment.name}</s-table-cell>
           <s-table-cell>{experiment.status}</s-table-cell>
           <s-table-cell>T: {(experiment.treatment as string[]).join(", ")} · C: {(experiment.control as string[]).join(", ")}</s-table-cell>
-          <s-table-cell>{dayKey(experiment.postStart)} to {dayKey(experiment.postEnd)} · {experiment.preDays} pre-days<br /><a href={`/app/measurement?treatment=${encodeURIComponent((experiment.treatment as string[]).join(","))}&control=${encodeURIComponent((experiment.control as string[]).join(","))}&postStart=${dayKey(experiment.postStart)}&postEnd=${dayKey(experiment.postEnd)}&preDays=${experiment.preDays}`}>Run analysis</a></s-table-cell>
+          <s-table-cell>{dayKey(experiment.postStart)} to {dayKey(experiment.postEnd)} · {experiment.preDays} pre-days<br /><a href={`/app/measurement?treatment=${encodeURIComponent((experiment.treatment as string[]).join(","))}&control=${encodeURIComponent((experiment.control as string[]).join(","))}&postStart=${dayKey(experiment.postStart)}&postEnd=${dayKey(experiment.postEnd)}&preDays=${experiment.preDays}`}>Run analysis</a><br />{experiment.runs.length} snapshots</s-table-cell>
           <s-table-cell><Form method="post"><input type="hidden" name="intent" value="update-status" /><input type="hidden" name="id" value={experiment.id} /><select name="status" defaultValue={experiment.status}><option value="planned">Planned</option><option value="running">Running</option><option value="completed">Completed</option><option value="archived">Archived</option></select><s-button submit>Update</s-button></Form></s-table-cell>
         </s-table-row>)}</s-table-body>
       </s-table>}
+      {d.savedExperiments.some((experiment) => experiment.runs.length > 0) && <s-section heading="Saved result history">
+        {d.savedExperiments.filter((experiment) => experiment.runs.length > 0).map((experiment) => <s-section key={experiment.id} heading={experiment.name}>
+          <s-table><s-table-header-row><s-table-header>Captured</s-table-header><s-table-header>Estimated lift</s-table-header><s-table-header>Incremental revenue</s-table-header><s-table-header>Pre-trend</s-table-header></s-table-header-row>
+            <s-table-body>{experiment.runs.map((run) => {
+              const result = run.result as Record<string, unknown>;
+              return <s-table-row key={run.id}>
+                <s-table-cell>{run.createdAt.toISOString()}</s-table-cell>
+                <s-table-cell>{typeof result.liftPercent === "number" ? result.liftPercent.toFixed(1) + "%" : "—"}</s-table-cell>
+                <s-table-cell>{typeof result.incrementalRevenue === "number" ? money(result.incrementalRevenue, run.currency) : "—"}</s-table-cell>
+                <s-table-cell>{String(result.preTrendStatus ?? "not assessed")}</s-table-cell>
+              </s-table-row>;
+            })}</s-table-body>
+          </s-table>
+        </s-section>)}
+      </s-section>}
     </s-section>
     <s-section heading="Geo lift / incrementality study">
       <s-paragraph>Compare revenue changes in selected treatment regions against control regions using a difference-in-differences estimator. Enter Shopify shipping-region codes such as US-CA, US-NY or GB-LND. Use comparable regions with similar pre-test trends.</s-paragraph>
@@ -709,6 +764,13 @@ export default function MeasurementLab() {
             <s-table-body><s-table-row><s-table-cell>Treatment ({d.geo.treatment.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.treatmentPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.treatmentPost, d.currency)}</s-table-cell></s-table-row><s-table-row><s-table-cell>Control ({d.geo.control.join(", ")})</s-table-cell><s-table-cell>{money(d.geo.controlPre, d.currency)}</s-table-cell><s-table-cell>{money(d.geo.controlPost, d.currency)}</s-table-cell></s-table-row></s-table-body>
           </s-table>
         </>}
+        {matchingExperiment && <Form method="post">
+          <input type="hidden" name="intent" value="save-result-snapshot" />
+          <input type="hidden" name="experimentId" value={matchingExperiment.id} />
+          <input type="hidden" name="currency" value={d.currency} />
+          <input type="hidden" name="snapshot" value={JSON.stringify(d.geo)} />
+          <s-button variant="primary" submit>Save immutable result snapshot</s-button>
+        </Form>}
         <s-paragraph>Synthetic-control lift per treatment region/day: {d.geo.syntheticLiftPerRegionDay === null ? "Unavailable" : money(d.geo.syntheticLiftPerRegionDay, d.currency)} · Incremental revenue: {d.geo.syntheticIncrementalRevenue === null ? "Unavailable" : money(d.geo.syntheticIncrementalRevenue, d.currency)} · Pre-period RMSPE: {d.geo.syntheticPreRmspe === null ? "Unavailable" : money(d.geo.syntheticPreRmspe, d.currency)}</s-paragraph>
         <s-paragraph>In-space placebo diagnostic: {d.geo.syntheticPlaceboPValue === null ? "Unavailable (need a valid donor-region placebo fit)" : "p ≈ " + d.geo.syntheticPlaceboPValue.toFixed(3) + " across " + d.geo.syntheticPlacebosTested + " donor placebos"} · Observed post/pre RMSPE ratio: {d.geo.syntheticPostPreRatio === null ? "Unavailable" : d.geo.syntheticPostPreRatio.toFixed(2) + "x"}</s-paragraph>
         <s-paragraph>Approximate 80%-power minimum detectable lift: {d.geo.minimumDetectableLift === null ? "Unavailable" : money(d.geo.minimumDetectableLift, d.currency) + " per region/day"}{d.geo.minimumDetectableLiftPercent === null ? "" : " (" + d.geo.minimumDetectableLiftPercent.toFixed(1) + "% of treatment pre-period revenue)"}. This rough calculation assumes independent daily observations and does not adjust for serial correlation.</s-paragraph>
