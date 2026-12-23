@@ -33,6 +33,11 @@ assert.throws(() => recalculateGeoSnapshot({
   preStart: "2026-01-01", postStart: "2026-01-15", postEnd: "2026-01-28", preDays: 14,
 }), /Invalid geo experiment inputs/);
 assert.throws(() => recalculateGeoSnapshot({
+  orders: [...orders, { date: "2026-02-30", region: "US-CA", revenue: 10 }],
+  treatment: ["US-CA", "US-NY"], control: ["US-TX", "US-FL"],
+  preStart: "2026-01-01", postStart: "2026-01-15", postEnd: "2026-01-28", preDays: 14,
+}), /Invalid geo experiment inputs/);
+assert.throws(() => recalculateGeoSnapshot({
   orders: [...orders, { date: "2026-01-01", region: "US-CA", revenue: -1 }],
   treatment: ["US-CA", "US-NY"], control: ["US-TX", "US-FL"],
   preStart: "2026-01-01", postStart: "2026-01-15", postEnd: "2026-01-28", preDays: 14,
