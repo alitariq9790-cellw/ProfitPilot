@@ -26,14 +26,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
-  let currency = "USD";
-  try {
-    const response = await admin.graphql(`#graphql query ExpenseActionShopCurrency { shop { currencyCode } }`);
-    const body = await response.json();
-    currency = body.data?.shop?.currencyCode ?? currency;
-  } catch {
-    return { success: false, message: "Could not verify the Shopify store currency. Please retry." };
-  }
   const formData = await request.formData();
   const intent = String(formData.get("intent") ?? "create");
 
@@ -41,6 +33,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const id = String(formData.get("id") ?? "");
     await prisma.expense.deleteMany({ where: { id, shop: session.shop } });
     return { success: true, message: "Expense deleted." };
+  }
+
+  let currency = "USD";
+  try {
+    const response = await admin.graphql(`#graphql query ExpenseActionShopCurrency { shop { currencyCode } }`);
+    const body = await response.json();
+    currency = body.data?.shop?.currencyCode ?? currency;
+  } catch {
+    return { success: false, message: "Could not verify the Shopify store currency. Please retry." };
   }
 
   const description = String(formData.get("description") ?? "").trim();
