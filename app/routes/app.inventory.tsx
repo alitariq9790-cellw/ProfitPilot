@@ -3,6 +3,7 @@ import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
+import { calculateReorderPlan } from "../lib/inventory-intelligence.server";
 
 const VARIANTS_QUERY = `#graphql
   query InventoryVariants($after: String) {
@@ -210,15 +211,22 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const demandMean = values.slice(-90).reduce((sum, value) => sum + value, 0) / 90;
       const demandVariance = values.slice(-90).reduce((sum, value) => sum + (value - demandMean) ** 2, 0) / 89;
       const dailyDemandStd = Math.sqrt(Math.max(0, demandVariance));
-      const safetyStock = Math.ceil(1.645 * dailyDemandStd * Math.sqrt(leadTimeDays));
-      const reorderPoint = Math.ceil(forecastDailyDemand * leadTimeDays + safetyStock);
-      // A 14-day review cycle avoids generating a new PO every day while retaining a
-      // separate supplier lead-time protection buffer.
-      const reviewPeriodDays = 14;
-      const orderUpToLevel = Math.ceil(forecastDailyDemand * (leadTimeDays + reviewPeriodDays) + safetyStock);
-      const reorderTargetDays = leadTimeDays + reviewPeriodDays;
+      // Apply the validated 95% service-level policy to the forecast and observed volatility.
+      const reorderPlan = calculateReorderPlan({
+        forecastDailyDemand,
+        dailyDemandStd,
+        leadTimeDays,
+        available,
+        incoming,
+        reviewPeriodDays: 14,
+        serviceLevelZ: 1.645,
+      });
+      const safetyStock = reorderPlan.safetyStock;
+      const reorderPoint = reorderPlan.reorderPoint;
+      const orderUpToLevel = reorderPlan.orderUpToLevel;
+      const reorderTargetDays = leadTimeDays + reorderPlan.reviewPeriodDays;
       const demandTrend = baseline > 0 ? (recent / baseline - 1) * 100 : null;
-      const suggestedReorder = forecastDailyDemand > 0 ? Math.max(0, orderUpToLevel - inventoryPosition) : null;
+      const suggestedReorder = reorderPlan.suggestedReorder;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
