@@ -3,24 +3,8 @@ import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
+import { parseCsvRows, parseStrictIsoDate } from "../lib/csv-import.server";
 
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = []; let row: string[] = []; let cell = ""; let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"' && quoted && text[i + 1] === '"') { cell += '"'; i++; }
-    else if (ch === '"') quoted = !quoted;
-    else if (ch === "," && !quoted) { row.push(cell.trim()); cell = ""; }
-    else if ((ch === "\n" || ch === "\r") && !quoted) {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell.trim()); cell = "";
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-    } else cell += ch;
-  }
-  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
 function parseDate(value: string) {
   if (!value) return new Date();
   const date = new Date(value);
@@ -64,7 +48,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (intent === "import") {
       const file: any = form.get("file");
       if (!file || typeof file.text !== "function" || !String(file.name ?? "").toLowerCase().endsWith(".csv")) throw new Error("Choose a carrier invoice CSV file.");
-      const parsed = parseCsv(await file.text());
+      const parsed = parseCsvRows(await file.text(), { maxRows: 1000 });
       if (parsed.length < 2) throw new Error("The CSV has no data rows.");
       const headers = parsed[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
       const dateIndex = headers.findIndex((h) => ["date","shipdate","invoicedate","transactiondate"].includes(h));
