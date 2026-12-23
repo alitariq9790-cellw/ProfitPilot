@@ -630,7 +630,7 @@ model GeoExperimentRun {
   experimentId String
   result       Json
   currency     String
-  source       String   @default("measurement_lab")
+  source       String   @default("server_recalculated")
   createdAt    DateTime @default(now())
   experiment   GeoExperiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
 
