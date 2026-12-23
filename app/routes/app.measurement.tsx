@@ -148,8 +148,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const orders: DailyOrder[] = [];
     let after: string | null = null, hasNext = true, scanned = 0, currency = "USD";
     while (hasNext && scanned < 10000) {
-      const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
-      const body = await response.json();
+      const response: { json: () => Promise<any> } = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+      const body: any = await response.json();
       if (body.errors?.length) throw new Response("Shopify order scan failed: " + body.errors.map((error: { message: string }) => error.message).join("; "), { status: 502 });
       currency = body.data?.shop?.currencyCode ?? currency;
       for (const edge of body.data?.orders?.edges ?? []) {
@@ -218,8 +218,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const orders: DailyOrder[] = [];
   let after: string | null = null, hasNext = true, scanned = 0, currency = "USD";
   while (hasNext && scanned < 10000) {
-    const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
-    const body = await response.json();
+    const response: { json: () => Promise<any> } = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+    const body: any = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((error: { message: string }) => error.message).join("; "));
     currency = body.data?.shop?.currencyCode ?? currency;
     for (const edge of body.data?.orders?.edges ?? []) {
