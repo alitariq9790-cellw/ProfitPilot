@@ -195,11 +195,31 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const txs = await prisma.bankTransaction.findMany({ where: { shop, provider: "plaid", currency: payout.currency, matchedPayoutRef: null, postedAt: { gte: new Date(payout.settlementDate.getTime()-5*86400000), lte: new Date(payout.settlementDate.getTime()+5*86400000) }, amount: { lt: 0 } }, take: 100 });
         const tx = txs.find((t) => Math.abs(Math.abs(t.amount) - payout.expectedAmount) < 0.01 && /stripe/i.test(t.description || ""));
         if (!tx) continue;
-        await prisma.$transaction([
-          prisma.bankTransaction.update({ where: { id: tx.id }, data: { matchedPayoutRef: payout.externalRef } }),
-          prisma.settlementRecord.update({ where: { id: payout.id }, data: { receivedAmount: payout.expectedAmount, status: "matched", notes: "Automatically matched to an inbound Stripe credit from the connected bank feed." } }),
-        ]);
-        matched++;
+        // Conditional claims prevent overlapping syncs from reusing one bank credit.
+        const claimed = await prisma.$transaction(async (db) => {
+          const bankClaim = await db.bankTransaction.updateMany({
+            where: { id: tx.id, shop, matchedPayoutRef: null },
+            data: { matchedPayoutRef: payout.externalRef },
+          });
+          if (bankClaim.count !== 1) return false;
+          const payoutClaim = await db.settlementRecord.updateMany({
+            where: { id: payout.id, shop, status: "needs_review" },
+            data: {
+              receivedAmount: payout.expectedAmount,
+              status: "matched",
+              notes: "Automatically matched to an inbound Stripe credit using exact amount, currency and a plus/minus 5-day posting window.",
+            },
+          });
+          if (payoutClaim.count !== 1) {
+            await db.bankTransaction.updateMany({
+              where: { id: tx.id, shop, matchedPayoutRef: payout.externalRef },
+              data: { matchedPayoutRef: null },
+            });
+            return false;
+          }
+          return true;
+        });
+        if (claimed) matched++;
       }
       return { ok: true, message: `Imported/updated ${imported} bank transactions across ${pages} page(s); matched ${matched} Stripe payout(s). More transactions may remain if Plaid reported additional pages.` };
     }
