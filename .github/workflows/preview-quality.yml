@@ -40,6 +40,8 @@ jobs:
         run: npx prisma validate
       - name: Apply the complete migration history to a clean PostgreSQL database
         run: npx prisma migrate deploy
+      - name: Generate Node.js Prisma client for Vercel typecheck
+        run: node scripts/generate-prisma-node.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: MMM regression tests
