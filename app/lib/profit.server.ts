@@ -98,6 +98,12 @@ function amount(money?: Money | null) {
   return Number.isFinite(value) ? value : 0;
 }
 
+function categoryTotal(expenses: Array<{ category: string; amount: number }>, terms: string[]) {
+  return expenses
+    .filter((expense) => terms.some((term) => expense.category.trim().toLowerCase().includes(term)))
+    .reduce((sum, expense) => sum + expense.amount, 0);
+}
+
 async function graphQL<T>(admin: any, query: string, variables: Record<string, unknown>) {
   const response = await admin.graphql(query, { variables });
   const body = (await response.json()) as GraphQLResult<T>;
