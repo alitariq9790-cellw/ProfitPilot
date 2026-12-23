@@ -3,6 +3,7 @@ import { Form, redirect, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { buildDailyRevenueSeries, detectDailySpikes, evaluateMmmDecisionReadiness, mergeDailySpend, validateCurrentOrderRevenue, fitBayesianRidge, solve, transformSpendWithAdstock } from "../lib/mmm.server";
+import { recalculateGeoSnapshot } from "../lib/geo-snapshot.server";
 
 const ORDERS_QUERY = `#graphql
   query MeasurementOrders($after: String, $query: String!) {
@@ -101,7 +102,7 @@ function splitRegions(value: string | null) {
 
  
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
   if (intent === "create-experiment") {
@@ -126,30 +127,57 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
   if (intent === "save-result-snapshot") {
     const experimentId = String(form.get("experimentId") ?? "");
-    const rawSnapshot = String(form.get("snapshot") ?? "");
-    if (!experimentId || !rawSnapshot || rawSnapshot.length > 16000) throw new Response("A valid experiment and analysis snapshot are required.", { status: 400 });
-    let snapshot: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(rawSnapshot);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid snapshot");
-      snapshot = parsed as Record<string, unknown>;
-    } catch { throw new Response("The analysis snapshot is invalid.", { status: 400 }); }
-    const experiment = await prisma.geoExperiment.findFirst({ where: { id: experimentId, shop: session.shop }, select: { id: true, treatment: true, control: true, postStart: true, postEnd: true, preDays: true } });
+    if (!experimentId) throw new Response("A saved experiment is required.", { status: 400 });
+    const experiment = await prisma.geoExperiment.findFirst({
+      where: { id: experimentId, shop: session.shop },
+      select: { id: true, treatment: true, control: true, postStart: true, postEnd: true, preDays: true },
+    });
     if (!experiment) throw new Response("Experiment not found.", { status: 404 });
-    const treatment = Array.isArray(snapshot.treatment) ? snapshot.treatment : [];
-    const control = Array.isArray(snapshot.control) ? snapshot.control : [];
-    const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((value, index) => value === b[index]);
-    const requiredNumbers = ["treatmentPre", "treatmentPost", "controlPre", "controlPost", "liftPerRegionDay", "incrementalRevenue", "postDays", "assignmentsTested"];
-    if (snapshot.available !== true || !same(treatment, experiment.treatment as string[]) || !same(control, experiment.control as string[]) ||
-        snapshot.postStart !== dayKey(experiment.postStart) || snapshot.postEnd !== dayKey(experiment.postEnd) ||
-        snapshot.preDays !== experiment.preDays || !requiredNumbers.every((key) => typeof snapshot[key] === "number" && Number.isFinite(snapshot[key]))) {
-      throw new Response("The current analysis does not match this saved experiment or contains invalid metrics.", { status: 400 });
+    const treatment = experiment.treatment as string[];
+    const control = experiment.control as string[];
+    const postStartValue = dayKey(experiment.postStart);
+    const postEndValue = dayKey(experiment.postEnd);
+    const preStartDate = new Date(experiment.postStart);
+    preStartDate.setUTCDate(preStartDate.getUTCDate() - experiment.preDays);
+    const preStartValue = dayKey(preStartDate);
+    const since = new Date(Date.now() - 365 * 86400000);
+    if (preStartDate < since || experiment.postEnd > new Date()) {
+      throw new Response("This experiment is outside the available 365-day Shopify measurement window.", { status: 400 });
     }
-    const allowed = new Set(["available", "treatment", "control", "preDays", "preStart", "postStart", "postEnd", "treatmentPre", "treatmentPost", "controlPre", "controlPost", "liftPerRegionDay", "liftPercent", "incrementalRevenue", "postDays", "permutationPValue", "assignmentsTested", "syntheticLiftPerRegionDay", "syntheticIncrementalRevenue", "syntheticPreRmspe", "syntheticPlaceboPValue", "syntheticPlacebosTested", "syntheticPostPreRatio", "minimumDetectableLift", "minimumDetectableLiftPercent", "preTrendGap", "treatedPreTrend", "controlPreTrend", "syntheticWeights", "preTrendGapPercent", "preTrendStatus", "note"]);
-    const safeResult = Object.fromEntries(Object.entries(snapshot).filter(([key]) => allowed.has(key)));
-    const currency = String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase();
-    if (!/^[A-Z]{3}$/.test(currency)) throw new Response("Invalid snapshot currency.", { status: 400 });
-    await prisma.geoExperimentRun.create({ data: { shop: session.shop, experimentId, result: safeResult, currency, source: "measurement_lab" } });
+    const query = `created_at:>=${since.toISOString()}`;
+    const orders: DailyOrder[] = [];
+    let after: string | null = null, hasNext = true, scanned = 0, currency = "USD";
+    while (hasNext && scanned < 10000) {
+      const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+      const body = await response.json();
+      if (body.errors?.length) throw new Response("Shopify order scan failed: " + body.errors.map((error: { message: string }) => error.message).join("; "), { status: 502 });
+      currency = body.data?.shop?.currencyCode ?? currency;
+      for (const edge of body.data?.orders?.edges ?? []) {
+        const order = edge.node;
+        const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+        const revenue = validateCurrentOrderRevenue(amount);
+        const country = order.shippingAddress?.countryCodeV2 ?? "";
+        const province = order.shippingAddress?.provinceCode ?? "";
+        orders.push({ date: dayKey(new Date(order.createdAt)), revenue: revenue ?? 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
+        scanned++;
+      }
+      hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
+      after = body.data?.orders?.pageInfo?.endCursor ?? null;
+      if (!after && hasNext) throw new Response("Shopify order pagination stopped unexpectedly.", { status: 502 });
+    }
+    if (hasNext) throw new Response("Snapshot not saved: Shopify order scan exceeded 10,000 orders and is incomplete.", { status: 409 });
+    let recalculated: ReturnType<typeof recalculateGeoSnapshot>;
+    try {
+      recalculated = recalculateGeoSnapshot({
+        orders, treatment, control, preStart: preStartValue, postStart: postStartValue,
+        postEnd: postEndValue, preDays: experiment.preDays,
+      });
+    } catch (error) {
+      throw new Response(error instanceof Error ? error.message : "Unable to recalculate experiment.", { status: 400 });
+    }
+    await prisma.geoExperimentRun.create({
+      data: { shop: session.shop, experimentId, result: recalculated, currency, source: "server_recalculated" },
+    });
     return redirect("/app/measurement");
   }
   if (intent === "update-status") {
