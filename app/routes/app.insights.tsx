@@ -146,7 +146,7 @@ export default function ProfitManager() {
       <s-paragraph>{data.orderCount} orders · {data.missingCostLines} order lines with missing product costs · {data.expenseCount} recorded expense entries.</s-paragraph>
     </s-section>
     <s-section heading="Rule-based recommendations">
-      {data.insights.map((insight, index) => <s-section key={index}><s-text>{insight}</s-text></s-section>)}
+      {data.insights.map((insight: string, index: number) => <s-section key={index}><s-text>{insight}</s-text></s-section>)}
     </s-section>
     <s-section heading="Data quality and calculation notes">
       <s-paragraph>ProfitPilot's current profit is an estimate, not a reconciled accounting statement. Shipping, payment fees, taxes and other costs may be incomplete unless synced or entered. Product-level operating costs are allocated by revenue share.</s-paragraph>
