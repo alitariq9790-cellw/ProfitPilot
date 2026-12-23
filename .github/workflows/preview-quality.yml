@@ -60,6 +60,6 @@ jobs:
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials
-      - name: Production build
+      - name: Vercel production build
         if: always()
-        run: npm run build
+        run: VERCEL=1 npx react-router build
