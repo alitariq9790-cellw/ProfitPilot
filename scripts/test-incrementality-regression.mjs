@@ -16,7 +16,7 @@ for (let pair = 0; pair < 12; pair++) {
   });
 }
 const result = evaluateGeoIncrementality(observations);
-assert.equal(result.status, "decision_ready");
+assert.equal(result.status, "estimate_only");
 assert.equal(result.matchedPairs, 12);
 assert.ok(Math.abs(result.estimate - 10) < 1e-9, "DiD should remove the shared control trend");
 assert.ok(Math.abs(result.liftPercent - 10) < 1e-9, "lift should use treatment pre-period daily revenue");
