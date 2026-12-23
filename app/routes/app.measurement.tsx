@@ -154,11 +154,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       currency = body.data?.shop?.currencyCode ?? currency;
       for (const edge of body.data?.orders?.edges ?? []) {
         const order = edge.node;
-        const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+        const rawAmount = order.currentTotalPriceSet?.shopMoney?.amount;
+        const amount = rawAmount === null || rawAmount === undefined ? Number.NaN : Number(rawAmount);
         const revenue = validateCurrentOrderRevenue(amount);
+        if (revenue === null) throw new Response("Snapshot not saved: Shopify returned an invalid order revenue value.", { status: 422 });
         const country = order.shippingAddress?.countryCodeV2 ?? "";
         const province = order.shippingAddress?.provinceCode ?? "";
-        orders.push({ date: dayKey(new Date(order.createdAt)), revenue: revenue ?? 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
+        orders.push({ date: dayKey(new Date(order.createdAt)), revenue, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
         scanned++;
       }
       hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
@@ -224,11 +226,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     currency = body.data?.shop?.currencyCode ?? currency;
     for (const edge of body.data?.orders?.edges ?? []) {
       const order = edge.node;
-      const amount = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
+      const rawAmount = order.currentTotalPriceSet?.shopMoney?.amount;
+      const amount = rawAmount === null || rawAmount === undefined ? Number.NaN : Number(rawAmount);
       const netRevenue = validateCurrentOrderRevenue(amount);
+      if (netRevenue === null) throw new Error("Shopify returned an invalid order revenue value; measurement was stopped to avoid treating missing revenue as zero.");
       const country = order.shippingAddress?.countryCodeV2 ?? "";
       const province = order.shippingAddress?.provinceCode ?? "";
-      orders.push({ date: dayKey(new Date(order.createdAt)), revenue: netRevenue ?? 0, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
+      orders.push({ date: dayKey(new Date(order.createdAt)), revenue: netRevenue, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
       scanned++;
     }
     hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
@@ -238,19 +242,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   const savedExperiments = await prisma.geoExperiment.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 50 });
   const savedRuns = savedExperiments.length ? await prisma.geoExperimentRun.findMany({
-    where: { shop: session.shop, experimentId: { in: savedExperiments.map((experiment) => experiment.id) } },
+    where: { shop: session.shop, experimentId: { in: savedExperiments.map((experiment: any) => experiment.id) } },
     orderBy: { createdAt: "desc" }, take: 100,
   }) : [];
-  const savedExperimentsWithRuns = savedExperiments.map((experiment) => ({
-    ...experiment, runs: savedRuns.filter((run) => run.experimentId === experiment.id),
+  const savedExperimentsWithRuns = savedExperiments.map((experiment: any) => ({
+    ...experiment, runs: savedRuns.filter((run: any) => run.experimentId === experiment.id),
   }));
   const [providerSpend, manualSpend] = await Promise.all([
     prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
     prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
   ]);
   const mergedSpend = mergeDailySpend(
-    providerSpend.map((item) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.provider), amount: Number(item.spend) })),
-    manualSpend.map((item) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.channel), amount: Number(item.amount) })),
+    providerSpend.map((item: any) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.provider), amount: Number(item.spend) })),
+    manualSpend.map((item: any) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.channel), amount: Number(item.amount) })),
   );
   const spendPoints: SpendPoint[] = mergedSpend.points.map((point) => ({ date: point.date, channel: point.channel, spend: point.amount }));
 
@@ -701,7 +705,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export default function MeasurementLab() {
   const d = useLoaderData<typeof loader>();
-  const matchingExperiment = d.geo?.available ? d.savedExperiments.find((experiment) =>
+  const matchingExperiment = d.geo?.available ? d.savedExperiments.find((experiment: any) =>
     JSON.stringify(experiment.treatment) === JSON.stringify(d.geo!.treatment) &&
     JSON.stringify(experiment.control) === JSON.stringify(d.geo!.control) &&
     dayKey(experiment.postStart) === d.geo!.postStart && dayKey(experiment.postEnd) === d.geo!.postEnd && experiment.preDays === d.geo!.preDays
@@ -710,7 +714,7 @@ export default function MeasurementLab() {
     <s-section heading="Marketing mix modeling (MMM)">
       <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, channel-specific adstock decay rates selected using expanding-window rolling validation, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
-        {!d.model.decisionReady && <s-banner tone="warning"><s-stack gap="tight"><s-text>Exploratory results only — do not use these channel rankings as automated budget recommendations.</s-text>{d.model.decisionReasons.map((reason: string) => <s-text key={reason}>{reason}</s-text>)}</s-stack></s-banner>}
+        {!d.model.decisionReady && <s-banner tone="warning"><s-stack gap="base"><s-text>Exploratory results only — do not use these channel rankings as automated budget recommendations.</s-text>{d.model.decisionReasons.map((reason: string) => <s-text key={reason}>{reason}</s-text>)}</s-stack></s-banner>}
         {d.model.decisionReady && <s-banner tone="success">Reliability checks passed for this dataset. Channel estimates are suitable for further review, but remain observational and are not causal ROAS.</s-banner>}
         <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-section heading="Model fit (R²)"><s-heading>{(d.model.r2! * 100).toFixed(1)}%</s-heading><s-text>In-sample fit; posterior df {d.model.posteriorDf?.toFixed(0) ?? "—"}</s-text></s-section></s-grid-item>
@@ -725,7 +729,7 @@ export default function MeasurementLab() {
       </>}
       {d.model.bestBaselineWape !== null && <s-paragraph>Holdout benchmark — MMM WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%; weekly seasonal-naive: {d.model.weeklyNaiveWape?.toFixed(1) ?? "—"}%; training-mean: {d.model.trainingMeanWape?.toFixed(1) ?? "—"}%. {d.model.mmmBeatsBaseline ? "MMM outperformed" : "MMM did not outperform"} the best simple baseline{d.model.baselineImprovementPercent === null ? "" : " by " + d.model.baselineImprovementPercent.toFixed(1) + "%"}. This compares forecasts, not causal marketing impact.</s-paragraph>}
       {d.model.holdoutR2 !== null && <s-paragraph>Out-of-time holdout R²: {(d.model.holdoutR2 * 100).toFixed(1)}%. Holdout WAPE: {d.model.holdoutWape?.toFixed(1) ?? "—"}%. Approximate 95% posterior predictive interval coverage: {d.model.holdoutCoverage?.toFixed(1) ?? "—"}% (nominal target 95%); mean interval width: {d.model.holdoutIntervalWidth === null ? "—" : money(d.model.holdoutIntervalWidth, d.currency)} per day. Lag-1 residual correlation: {d.model.residualLagOne === null ? "—" : d.model.residualLagOne.toFixed(2)} · Lag-7 residual correlation: {d.model.residualLagSeven === null ? "—" : d.model.residualLagSeven.toFixed(2)} · Mean holdout bias: {d.model.residualBiasPercent === null ? "—" : d.model.residualBiasPercent.toFixed(1) + "%"}. Coverage is a diagnostic, not a guarantee of calibrated forecasts.</s-paragraph>}
-      {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="tight">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}
+      {d.model.diagnostics.length > 0 && <s-banner tone="warning"><s-stack gap="base">{d.model.diagnostics.map((warning: string) => <s-text key={warning}>{warning}</s-text>)}</s-stack></s-banner>}
       <s-banner tone="info">Posterior predictive intervals include observation noise and coefficient uncertainty, but the model assumes conditionally independent Gaussian errors. Residual autocorrelation, promotions, pricing, stock availability, holidays, correlated spend and omitted variables can undermine calibration. This remains observational, not causal.</s-banner>
     </s-section>
     <s-section heading="Saved experiments">
@@ -739,23 +743,23 @@ export default function MeasurementLab() {
           <label>Test start <input name="postStart" type="date" required defaultValue={d.params.postStart} /></label>
           <label>Test end <input name="postEnd" type="date" required defaultValue={d.params.postEnd} /></label>
           <label>Pre-test days <input name="preDays" type="number" min="14" max="90" defaultValue={d.params.preDays} /></label>
-          <s-button variant="primary" submit>Save experiment plan</s-button>
+          <s-button variant="primary" type="submit">Save experiment plan</s-button>
         </s-stack>
       </Form>
       {d.savedExperiments.length === 0 ? <s-text>No saved experiments yet.</s-text> : <s-table>
         <s-table-header-row><s-table-header>Experiment</s-table-header><s-table-header>Status</s-table-header><s-table-header>Regions</s-table-header><s-table-header>Test window</s-table-header><s-table-header>Update status</s-table-header></s-table-header-row>
-        <s-table-body>{d.savedExperiments.map((experiment) => <s-table-row key={experiment.id}>
+        <s-table-body>{d.savedExperiments.map((experiment: any) => <s-table-row key={experiment.id}>
           <s-table-cell>{experiment.name}</s-table-cell>
           <s-table-cell>{experiment.status}</s-table-cell>
           <s-table-cell>T: {(experiment.treatment as string[]).join(", ")} · C: {(experiment.control as string[]).join(", ")}</s-table-cell>
           <s-table-cell>{dayKey(experiment.postStart)} to {dayKey(experiment.postEnd)} · {experiment.preDays} pre-days<br /><a href={`/app/measurement?treatment=${encodeURIComponent((experiment.treatment as string[]).join(","))}&control=${encodeURIComponent((experiment.control as string[]).join(","))}&postStart=${dayKey(experiment.postStart)}&postEnd=${dayKey(experiment.postEnd)}&preDays=${experiment.preDays}`}>Run analysis</a><br />{experiment.runs.length} snapshots</s-table-cell>
-          <s-table-cell><Form method="post"><input type="hidden" name="intent" value="update-status" /><input type="hidden" name="id" value={experiment.id} /><select name="status" defaultValue={experiment.status}><option value="planned">Planned</option><option value="running">Running</option><option value="completed">Completed</option><option value="archived">Archived</option></select><s-button submit>Update</s-button></Form></s-table-cell>
+          <s-table-cell><Form method="post"><input type="hidden" name="intent" value="update-status" /><input type="hidden" name="id" value={experiment.id} /><select name="status" defaultValue={experiment.status}><option value="planned">Planned</option><option value="running">Running</option><option value="completed">Completed</option><option value="archived">Archived</option></select><s-button type="submit">Update</s-button></Form></s-table-cell>
         </s-table-row>)}</s-table-body>
       </s-table>}
-      {d.savedExperiments.some((experiment) => experiment.runs.length > 0) && <s-section heading="Saved result history">
-        {d.savedExperiments.filter((experiment) => experiment.runs.length > 0).map((experiment) => <s-section key={experiment.id} heading={experiment.name}>
+      {d.savedExperiments.some((experiment: any) => experiment.runs.length > 0) && <s-section heading="Saved result history">
+        {d.savedExperiments.filter((experiment: any) => experiment.runs.length > 0).map((experiment) => <s-section key={experiment.id} heading={experiment.name}>
           <s-table><s-table-header-row><s-table-header>Captured</s-table-header><s-table-header>Estimated lift</s-table-header><s-table-header>Incremental revenue</s-table-header><s-table-header>Pre-trend</s-table-header></s-table-header-row>
-            <s-table-body>{experiment.runs.map((run) => {
+            <s-table-body>{experiment.runs.map((run: any) => {
               const result = run.result as Record<string, unknown>;
               return <s-table-row key={run.id}>
                 <s-table-cell>{run.createdAt.toISOString()}</s-table-cell>
@@ -777,7 +781,7 @@ export default function MeasurementLab() {
           <label>Test start date <input name="postStart" type="date" defaultValue={d.params.postStart} required /></label>
           <label>Test end date <input name="postEnd" type="date" defaultValue={d.params.postEnd} required /></label>
           <label>Pre-test period (days) <input name="preDays" type="number" min="14" max="90" defaultValue={d.params.preDays} /></label>
-          <s-button variant="primary" submit>Run geo lift analysis</s-button>
+          <s-button variant="primary" type="submit">Run geo lift analysis</s-button>
         </s-stack>
       </Form>
       {d.geo && <>
@@ -795,9 +799,7 @@ export default function MeasurementLab() {
         {matchingExperiment && <Form method="post">
           <input type="hidden" name="intent" value="save-result-snapshot" />
           <input type="hidden" name="experimentId" value={matchingExperiment.id} />
-          <input type="hidden" name="currency" value={d.currency} />
-          <input type="hidden" name="snapshot" value={JSON.stringify(d.geo)} />
-          <s-button variant="primary" submit>Save server-recalculated result snapshot</s-button>
+          <s-button variant="primary" type="submit">Save server-recalculated result snapshot</s-button>
         </Form>}
         <s-paragraph>Synthetic-control lift per treatment region/day: {d.geo.syntheticLiftPerRegionDay === null ? "Unavailable" : money(d.geo.syntheticLiftPerRegionDay, d.currency)} · Incremental revenue: {d.geo.syntheticIncrementalRevenue === null ? "Unavailable" : money(d.geo.syntheticIncrementalRevenue, d.currency)} · Pre-period RMSPE: {d.geo.syntheticPreRmspe === null ? "Unavailable" : money(d.geo.syntheticPreRmspe, d.currency)}</s-paragraph>
         <s-paragraph>In-space placebo diagnostic: {d.geo.syntheticPlaceboPValue === null ? "Unavailable (need a valid donor-region placebo fit)" : "p ≈ " + d.geo.syntheticPlaceboPValue.toFixed(3) + " across " + d.geo.syntheticPlacebosTested + " donor placebos"} · Observed post/pre RMSPE ratio: {d.geo.syntheticPostPreRatio === null ? "Unavailable" : d.geo.syntheticPostPreRatio.toFixed(2) + "x"}</s-paragraph>
