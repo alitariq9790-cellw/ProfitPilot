@@ -16,6 +16,8 @@ export type IncrementalityResult = {
   confidenceInterval95: [number, number] | null;
   pValue: number | null;
   treatmentPreDailyRevenue: number | null;
+  placeboEstimate: number | null;
+  preTrendStatus: "not_assessed" | "no_obvious_drift" | "warning";
   pairEffects: Array<{ pairId: string; effect: number }>;
 };
 
@@ -34,7 +36,7 @@ export function evaluateGeoIncrementality(
   const empty = (status: IncrementalityResult["status"], reason: string): IncrementalityResult => ({
     status, reason, matchedPairs: 0, estimate: null, liftPercent: null,
     standardError: null, confidenceInterval95: null, pValue: null,
-    treatmentPreDailyRevenue: null, pairEffects: [],
+    treatmentPreDailyRevenue: null, placeboEstimate: null, preTrendStatus: "not_assessed", pairEffects: [],
   });
   if (!Array.isArray(observations) || !Number.isInteger(minimumDaysPerPeriod) ||
       minimumDaysPerPeriod < 2 || !Number.isInteger(minimumMatchedPairs) || minimumMatchedPairs < 2) {
@@ -57,6 +59,7 @@ export function evaluateGeoIncrementality(
   }
   const pairEffects: Array<{ pairId: string; effect: number }> = [];
   const treatmentPreMeans: number[] = [];
+  const placeboEffects: number[] = [];
   for (const [pairId, pair] of grouped) {
     if (pair.length !== 2 || new Set(pair.map((item) => item.treatment)).size !== 2 ||
         new Set(pair.map((item) => item.geoId)).size !== 2) continue;
@@ -76,6 +79,13 @@ export function evaluateGeoIncrementality(
       return empty("invalid_data", "Revenue aggregation produced a non-finite result.");
     }
     treatmentPreMeans.push(treatedPre);
+    // Split the pre-period into two chronological halves and run a placebo DiD.
+    // A large apparent effect before treatment is evidence against parallel trends.
+    const split = Math.floor(treated.preDailyRevenue.length / 2);
+    const placeboEffect =
+      (mean(treated.preDailyRevenue.slice(split)) - mean(treated.preDailyRevenue.slice(0, split))) -
+      (mean(control.preDailyRevenue.slice(split)) - mean(control.preDailyRevenue.slice(0, split)));
+    if (Number.isFinite(placeboEffect)) placeboEffects.push(placeboEffect);
     pairEffects.push({ pairId, effect });
   }
   if (pairEffects.length < minimumMatchedPairs) {
@@ -83,6 +93,12 @@ export function evaluateGeoIncrementality(
   }
   const estimate = mean(pairEffects.map((pair) => pair.effect));
   const treatmentPreDailyRevenue = mean(treatmentPreMeans);
+  const placeboEstimate = placeboEffects.length === pairEffects.length ? mean(placeboEffects) : null;
+  const preTrendStatus = placeboEstimate === null
+    ? "not_assessed"
+    : Math.abs(placeboEstimate) > treatmentPreDailyRevenue * 0.05
+      ? "warning"
+      : "no_obvious_drift";
   if (treatmentPreDailyRevenue <= 0) {
     return { ...empty("insufficient_data", "Treatment geos need positive pre-period revenue to calculate a percentage lift."), matchedPairs: pairEffects.length, pairEffects };
   }
@@ -105,6 +121,8 @@ export function evaluateGeoIncrementality(
     confidenceInterval95: [lower, upper],
     pValue,
     treatmentPreDailyRevenue,
+    placeboEstimate,
+    preTrendStatus,
     pairEffects,
   };
 }
