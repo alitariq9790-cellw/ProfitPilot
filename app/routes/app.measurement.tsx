@@ -797,7 +797,7 @@ export default function MeasurementLab() {
           <input type="hidden" name="experimentId" value={matchingExperiment.id} />
           <input type="hidden" name="currency" value={d.currency} />
           <input type="hidden" name="snapshot" value={JSON.stringify(d.geo)} />
-          <s-button variant="primary" submit>Save immutable result snapshot</s-button>
+          <s-button variant="primary" submit>Save server-recalculated result snapshot</s-button>
         </Form>}
         <s-paragraph>Synthetic-control lift per treatment region/day: {d.geo.syntheticLiftPerRegionDay === null ? "Unavailable" : money(d.geo.syntheticLiftPerRegionDay, d.currency)} · Incremental revenue: {d.geo.syntheticIncrementalRevenue === null ? "Unavailable" : money(d.geo.syntheticIncrementalRevenue, d.currency)} · Pre-period RMSPE: {d.geo.syntheticPreRmspe === null ? "Unavailable" : money(d.geo.syntheticPreRmspe, d.currency)}</s-paragraph>
         <s-paragraph>In-space placebo diagnostic: {d.geo.syntheticPlaceboPValue === null ? "Unavailable (need a valid donor-region placebo fit)" : "p ≈ " + d.geo.syntheticPlaceboPValue.toFixed(3) + " across " + d.geo.syntheticPlacebosTested + " donor placebos"} · Observed post/pre RMSPE ratio: {d.geo.syntheticPostPreRatio === null ? "Unavailable" : d.geo.syntheticPostPreRatio.toFixed(2) + "x"}</s-paragraph>
