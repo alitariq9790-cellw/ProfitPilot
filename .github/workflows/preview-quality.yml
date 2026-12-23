@@ -51,6 +51,9 @@ jobs:
       - name: Server-recalculated geo snapshot regression tests
         if: always()
         run: npm run test:geo-snapshot
+      - name: Inventory reorder intelligence regression tests
+        if: always()
+        run: npm run test:inventory-intelligence
       - name: Production build
         if: always()
         run: npm run build
