@@ -1,0 +1,52 @@
+name: Preview quality and migration checks
+
+on:
+  push:
+    branches: [test-mode-no-payments]
+  pull_request:
+    branches: [test-mode-no-payments]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: profitpilot
+          POSTGRES_PASSWORD: profitpilot
+          POSTGRES_DB: profitpilot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U profitpilot -d profitpilot_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://profitpilot:profitpilot@localhost:5432/profitpilot_test?schema=public
+      DIRECT_URL: postgresql://profitpilot:profitpilot@localhost:5432/profitpilot_test?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Generate Prisma client
+        run: npx prisma generate
+      - name: Validate Prisma schema
+        run: npx prisma validate
+      - name: Apply the complete migration history to a clean PostgreSQL database
+        run: npx prisma migrate deploy
+      - name: Typecheck
+        run: npm run typecheck
+      - name: MMM regression tests
+        run: npm run test:mmm
+      - name: Incrementality regression tests
+        run: npm run test:incrementality
+      - name: Server-recalculated geo snapshot regression tests
+        run: npm run test:geo-snapshot
+      - name: Production build
+        run: npm run build
