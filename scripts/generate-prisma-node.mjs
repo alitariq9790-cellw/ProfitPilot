@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const schemaPath = path.join(root, "prisma", "schema.prisma");
 const typecheckSchemaPath = path.join(root, "prisma", "schema.typecheck.prisma");
 const schema = await readFile(schemaPath, "utf8");
-const runtimeLine = /(^\\s*runtime\\s*=\\s*)"workerd"(\\s*$)/m;
+const runtimeLine = /(^\s*runtime\s*=\s*)"workerd"(\s*$)/m;
 
 if (!runtimeLine.test(schema)) {
   throw new Error('Expected Prisma generator runtime = "workerd" in prisma/schema.prisma.');
