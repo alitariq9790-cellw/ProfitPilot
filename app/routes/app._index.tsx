@@ -21,15 +21,20 @@ function money(value: number, currency: string) {
 
 export default function ProfitDashboard() {
   const data = useLoaderData<typeof loader>();
-  const margin = data.revenue > 0 ? (data.estimatedProfit / data.revenue) * 100 : 0;
+  const totalNetRevenue = data.revenue + data.shippingRevenue;
+  const margin = totalNetRevenue > 0 ? (data.estimatedProfit / totalNetRevenue) * 100 : 0;
   const adShare = data.revenue > 0 ? (data.adSpend / data.revenue) * 100 : 0;
   const lossMakingOrders = data.orderContributions.filter((order) => order.contribution < 0);
   const negativeOrderContribution = lossMakingOrders.reduce((total, order) => total + order.contribution, 0);
-  const profitLeakProducts = data.products
+  const allProfitLeakProducts = data.products
     .filter((product) => product.netProfit != null && (product.netProfit < 0 || (product.netMargin != null && product.netMargin < 10)))
-    .sort((a, b) => (a.netProfit ?? 0) - (b.netProfit ?? 0))
-    .slice(0, 10);
+    .sort((a, b) => (a.netProfit ?? 0) - (b.netProfit ?? 0));
+  const profitLeakProducts = allProfitLeakProducts.slice(0, 10);
   const incompleteProductCosts = data.products.filter((product) => product.missingCostUnits > 0).length;
+  const scenarioRevenueLift = data.revenue * data.priceUpliftPercent / 100;
+  const scenarioProfit = data.estimatedProfit + scenarioRevenueLift;
+  const scenarioRevenue = totalNetRevenue + scenarioRevenueLift;
+  const scenarioMargin = scenarioRevenue > 0 ? (scenarioProfit / scenarioRevenue) * 100 : 0;
   return (
     <s-page heading="Profit dashboard">
       <s-section>
