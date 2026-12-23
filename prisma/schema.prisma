@@ -597,6 +597,30 @@ model MetaAdAttributionDaily {
 }
 
 
+
+// TikTok Ads ad-level daily creative performance. Metrics are provider-reported
+// and remain separate from reconciled Shopify revenue and profit.
+model TikTokAdCreativeDaily {
+  id             String   @id @default(cuid())
+  shop           String
+  advertiserId   String
+  adId           String
+  creativeId     String?
+  creativeName   String?
+  videoId        String?
+  spendDate      DateTime
+  spend          Float    @default(0)
+  impressions    Int      @default(0)
+  clicks         Int      @default(0)
+  conversions    Int      @default(0)
+  attributedGmv  Float    @default(0)
+  currency       String
+  syncedAt       DateTime @default(now())
+
+  @@unique([shop, advertiserId, adId, spendDate])
+  @@index([shop, spendDate])
+}
+
 // Saved geo incrementality experiment plans and immutable analysis snapshots.
 // Every record is scoped to a Shopify shop; status changes are explicit merchant actions.
 model GeoExperiment {
