@@ -70,7 +70,7 @@ export default function ProfitDashboard() {
               <label htmlFor="priceUplift">Average price increase (%)</label>
               <input id="priceUplift" name="priceUplift" type="number" defaultValue={data.priceUpliftPercent} min={0} max={50} step={0.5} />
             </s-box>
-            <s-button submit variant="primary">Run scenario</s-button>
+            <s-button type="submit" variant="primary">Run scenario</s-button>
           </s-stack>
         </Form>
         <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
