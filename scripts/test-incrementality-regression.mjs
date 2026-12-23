@@ -22,6 +22,17 @@ assert.ok(Math.abs(result.estimate - 10) < 1e-9, "DiD should remove the shared c
 assert.ok(Math.abs(result.liftPercent - 10) < 1e-9, "lift should use treatment pre-period daily revenue");
 assert.ok(result.confidenceInterval95[0] <= result.estimate && result.confidenceInterval95[1] >= result.estimate);
 assert.ok(result.pValue >= 0 && result.pValue <= 1);
+assert.equal(result.preTrendStatus, "no_obvious_drift", "flat pre-periods should pass the placebo screen");
+assert.ok(Math.abs(result.placeboEstimate) < 1e-9, "flat pre-periods should have a zero placebo effect");
+
+const preTrendDrift = structuredClone(observations);
+for (const item of preTrendDrift) {
+  if (item.treatment === "treatment") {
+    item.preDailyRevenue = [...Array(14).fill(90), ...Array(14).fill(110)];
+  }
+}
+const driftResult = evaluateGeoIncrementality(preTrendDrift);
+assert.equal(driftResult.preTrendStatus, "warning", "large pre-treatment placebo effects should raise a warning");
 
 assert.equal(evaluateGeoIncrementality(observations.slice(0, 12)).status, "insufficient_data", "too few complete geo pairs must not produce a decision");
 const missingDays = structuredClone(observations);
