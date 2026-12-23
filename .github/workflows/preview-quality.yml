@@ -43,10 +43,14 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
       - name: MMM regression tests
+        if: always()
         run: npm run test:mmm
       - name: Incrementality regression tests
+        if: always()
         run: npm run test:incrementality
       - name: Server-recalculated geo snapshot regression tests
+        if: always()
         run: npm run test:geo-snapshot
       - name: Production build
+        if: always()
         run: npm run build
