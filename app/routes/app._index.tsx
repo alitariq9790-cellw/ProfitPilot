@@ -15,6 +15,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return { ...snapshot, priceUpliftPercent };
 };
 
+type DashboardOrderRow = { id: string; name: string; createdAt: string | Date; revenue: number; shippingRevenue: number; costComplete: boolean; cogs: number; missingCostUnits: number; linkedShippingCost: number; allocatedAdvertising: number; directPaymentFees: number; allocatedPaymentFees: number; contribution: number; margin: number | null };
+type DashboardProductRow = { id: string; title: string; units: number; revenue: number; profit: number; missingCostUnits: number; netProfit: number | null; netMargin: number | null };
+
 function money(value: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 }
@@ -24,13 +27,13 @@ export default function ProfitDashboard() {
   const totalNetRevenue = data.revenue + data.shippingRevenue;
   const margin = totalNetRevenue > 0 ? (data.estimatedProfit / totalNetRevenue) * 100 : 0;
   const adShare = data.revenue > 0 ? (data.adSpend / data.revenue) * 100 : 0;
-  const lossMakingOrders = data.orderContributions.filter((order) => order.contribution < 0);
-  const negativeOrderContribution = lossMakingOrders.reduce((total, order) => total + order.contribution, 0);
+  const lossMakingOrders = data.orderContributions.filter((order: DashboardOrderRow) => order.contribution < 0);
+  const negativeOrderContribution = lossMakingOrders.reduce((total: number, order: DashboardOrderRow) => total + order.contribution, 0);
   const allProfitLeakProducts = data.products
-    .filter((product) => product.netProfit != null && (product.netProfit < 0 || (product.netMargin != null && product.netMargin < 10)))
-    .sort((a, b) => (a.netProfit ?? 0) - (b.netProfit ?? 0));
+    .filter((product: DashboardProductRow) => product.netProfit != null && (product.netProfit < 0 || (product.netMargin != null && product.netMargin < 10)))
+    .sort((a: DashboardProductRow, b: DashboardProductRow) => (a.netProfit ?? 0) - (b.netProfit ?? 0));
   const profitLeakProducts = allProfitLeakProducts.slice(0, 10);
-  const incompleteProductCosts = data.products.filter((product) => product.missingCostUnits > 0).length;
+  const incompleteProductCosts = data.products.filter((product: DashboardProductRow) => product.missingCostUnits > 0).length;
   const scenarioRevenueLift = data.revenue * data.priceUpliftPercent / 100;
   const scenarioProfit = data.estimatedProfit + scenarioRevenueLift;
   const scenarioRevenue = totalNetRevenue + scenarioRevenueLift;
@@ -97,13 +100,13 @@ export default function ProfitDashboard() {
           <s-text>Units with known cost: {data.profitDataQuality.knownCostUnits} / {data.profitDataQuality.totalCogsUnits}</s-text>
           <s-text>Refund data: {data.profitDataQuality.refundStatus}</s-text>
           <s-text>Expense data: {data.profitDataQuality.expenseStatus}</s-text>
-          {data.profitDataQuality.issues.map((issue) => <s-banner key={issue} tone="warning">{issue}</s-banner>)}
+          {data.profitDataQuality.issues.map((issue: string) => <s-banner key={issue} tone="warning">{issue}</s-banner>)}
           <s-paragraph>{data.profitDataQuality.disclaimer}</s-paragraph>
         </s-stack>
       </s-section>
       <s-section heading="Profit alerts">
         {data.refundDataIncomplete && <s-banner tone="warning" heading="Refund data needs review">Some refunds could not be confirmed as fully processed, or Shopify returned a page limit. They are not silently deducted from sales. Check the affected orders in Shopify before relying on the estimate.</s-banner>}
-        {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
+        {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert: {title: string; severity: string; detail: string}) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
       </s-section>
       <s-section heading="Profit leak monitor">
         <s-paragraph>Highlights orders with negative estimated contribution and products with negative or under-10% net margin. These are prioritization signals based on currently recorded costs, not accounting adjustments.</s-paragraph>
@@ -131,7 +134,7 @@ export default function ProfitDashboard() {
         </s-grid>
         {profitLeakProducts.length === 0 ? <s-banner tone="success">No low-margin or loss-making products were identified among products with complete cost calculations.</s-banner> : <s-table>
           <s-table-header-row><s-table-header listSlot="primary">Product to review</s-table-header><s-table-header>Estimated net profit</s-table-header><s-table-header>Net margin</s-table-header><s-table-header>Units</s-table-header></s-table-header-row>
-          <s-table-body>{profitLeakProducts.map((product) => <s-table-row key={product.id}>
+          <s-table-body>{profitLeakProducts.map((product: DashboardProductRow) => <s-table-row key={product.id}>
             <s-table-cell>{product.title}</s-table-cell>
             <s-table-cell>{money(product.netProfit ?? 0, data.currency)}</s-table-cell>
             <s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell>
@@ -145,7 +148,7 @@ export default function ProfitDashboard() {
         <s-paragraph>{data.orderContributionMethod} General unlinked operating overhead is not included in this order-level view. Advertising and unlinked payment fees are allocated by each order's share of net product revenue.</s-paragraph>
         {data.orderContributions.length === 0 ? <s-paragraph>No order contributions are available for this period.</s-paragraph> : <s-table>
           <s-table-header-row><s-table-header listSlot="primary">Order</s-table-header><s-table-header>Net sales</s-table-header><s-table-header>COGS</s-table-header><s-table-header>Shipping cost</s-table-header><s-table-header>Ad allocation</s-table-header><s-table-header>Payment fees</s-table-header><s-table-header>Contribution</s-table-header><s-table-header>Margin</s-table-header></s-table-header-row>
-          <s-table-body>{data.orderContributions.slice(0, 30).map((order) => <s-table-row key={order.id}>
+          <s-table-body>{data.orderContributions.slice(0, 30).map((order: DashboardOrderRow) => <s-table-row key={order.id}>
             <s-table-cell><s-stack direction="block" gap="none"><s-text>{order.name}</s-text><s-text color="subdued">{new Date(order.createdAt).toLocaleDateString()}</s-text></s-stack></s-table-cell>
             <s-table-cell>{money(order.revenue + order.shippingRevenue, data.currency)}</s-table-cell>
             <s-table-cell>{order.costComplete ? money(order.cogs, data.currency) : `Incomplete · ${order.missingCostUnits} units`}</s-table-cell>
@@ -161,7 +164,7 @@ export default function ProfitDashboard() {
       <s-section heading="Top products by sales">
         {data.products.length === 0 ? <s-paragraph>No orders found in the last 30 days.</s-paragraph> : <s-table>
           <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>Units</s-table-header><s-table-header>Sales</s-table-header><s-table-header>Gross profit</s-table-header><s-table-header>Allocated net profit</s-table-header><s-table-header>Net margin</s-table-header></s-table-header-row>
-          <s-table-body>{data.products.slice(0, 8).map((product) => <s-table-row key={product.id}><s-table-cell>{product.title}</s-table-cell><s-table-cell>{product.units}</s-table-cell><s-table-cell>{money(product.revenue, data.currency)}</s-table-cell><s-table-cell>{product.missingCostUnits ? "Incomplete cost" : money(product.profit, data.currency)}</s-table-cell><s-table-cell>{product.netProfit == null ? "Incomplete cost" : money(product.netProfit, data.currency)}</s-table-cell><s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell></s-table-row>)}</s-table-body>
+          <s-table-body>{data.products.slice(0, 8).map((product: DashboardProductRow) => <s-table-row key={product.id}><s-table-cell>{product.title}</s-table-cell><s-table-cell>{product.units}</s-table-cell><s-table-cell>{money(product.revenue, data.currency)}</s-table-cell><s-table-cell>{product.missingCostUnits ? "Incomplete cost" : money(product.profit, data.currency)}</s-table-cell><s-table-cell>{product.netProfit == null ? "Incomplete cost" : money(product.netProfit, data.currency)}</s-table-cell><s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>}
       </s-section>
       <s-section heading="Refund and return reconciliation">
@@ -193,7 +196,7 @@ export default function ProfitDashboard() {
         </s-stack>
       </s-section>
       <s-section heading="Expense breakdown">
-        {data.expenseBreakdown.length === 0 ? <s-paragraph>Add expenses to see where your money is going.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Category</s-table-header><s-table-header>Amount</s-table-header></s-table-header-row><s-table-body>{data.expenseBreakdown.map((item) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+        {data.expenseBreakdown.length === 0 ? <s-paragraph>Add expenses to see where your money is going.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Category</s-table-header><s-table-header>Amount</s-table-header></s-table-header-row><s-table-body>{data.expenseBreakdown.map((item: {category: string; amount: number}) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
       </s-section>
       {(data.missingCostLines > 0 || data.reachedSafetyLimit) && <s-section><s-banner tone="warning" heading="Profit data is incomplete">{data.missingCostLines > 0 ? `${data.missingCostLines} order line(s) are missing product costs. ` : ""}{data.reachedSafetyLimit ? "The dashboard reached its 10,000-order safety limit; background syncing is needed for larger stores." : ""}</s-banner></s-section>}
       <s-section slot="aside" heading="Improve accuracy"><s-unordered-list><s-list-item>Enter accurate unit costs for every product in Shopify.</s-list-item><s-list-item>Record actual carrier charges and payment processing fees under Expenses; customer-paid shipping is not the same as carrier cost.</s-list-item><s-list-item>Use the Shipping and Payment fees expense categories for these costs.</s-list-item><s-list-item>Connect Meta Ads and sync ad-level spend; product allocations remain blended until reliable SKU-level attribution is available.</s-list-item><s-list-item>Review the estimate; it is not a reconciled accounting statement.</s-list-item></s-unordered-list></s-section>
