@@ -1,5 +1,5 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import { Form, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getProfitSnapshot } from "../lib/profit.server";
@@ -9,7 +9,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const requestedRange = url.searchParams.get("range");
   const range = (["7", "30", "90", "365"].includes(requestedRange ?? "") ? requestedRange : "30") as "7" | "30" | "90" | "365";
-  return getProfitSnapshot(admin, session.shop, range);
+  const snapshot = await getProfitSnapshot(admin, session.shop, range);
+  const rawUplift = Number(url.searchParams.get("priceUplift") ?? 5);
+  const priceUpliftPercent = Number.isFinite(rawUplift) ? Math.max(0, Math.min(50, rawUplift)) : 5;
+  return { ...snapshot, priceUpliftPercent };
 };
 
 function money(value: number, currency: string) {
@@ -53,6 +56,24 @@ export default function ProfitDashboard() {
         <s-grid-item><s-section heading="Advertising spend"><s-heading>{money(data.adSpend, data.currency)}</s-heading><s-text color="subdued">{adShare.toFixed(1)}% of revenue · {data.adSpendSource}</s-text></s-section></s-grid-item>
         <s-grid-item><s-section heading="Profit after recorded costs"><s-heading>{money(data.estimatedProfit, data.currency)}</s-heading><s-text color="subdued">Net product sales + shipping revenue − known product costs − recorded expenses</s-text></s-section></s-grid-item>
       </s-grid>
+      <s-section heading="Pricing what-if simulator">
+        <s-paragraph>Estimate the effect of a price increase while holding order volume, product mix, refunds, unit costs and recorded expenses constant. This is a simple sensitivity scenario, not a demand or elasticity forecast.</s-paragraph>
+        <Form method="get">
+          <input type="hidden" name="range" value={String(data.rangeDays)} />
+          <s-stack direction="inline" gap="base" alignItems="end">
+            <s-box>
+              <s-text>Average price increase (%)</s-text>
+              <s-number-field name="priceUplift" label="Price increase" value={String(data.priceUpliftPercent)} min={0} max={50} step={0.5} />
+            </s-box>
+            <s-button submit variant="primary">Run scenario</s-button>
+          </s-stack>
+        </Form>
+        <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
+          <s-grid-item><s-section heading="Estimated additional revenue"><s-heading>{money(scenarioRevenueLift, data.currency)}</s-heading><s-text>At {data.priceUpliftPercent.toFixed(1)}% higher prices</s-text></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Scenario profit"><s-heading>{money(scenarioProfit, data.currency)}</s-heading><s-text>{scenarioMargin.toFixed(1)}% estimated margin</s-text></s-section></s-grid-item>
+        </s-grid>
+        <s-text color="subdued">Assumes no change in conversion, units sold, discounts, refunds, shipping, payment fees or ad spend. Real outcomes may be materially different.</s-text>
+      </s-section>
       <s-section heading="Profit calculation">
         <s-stack direction="block" gap="small">
           <s-text>Gross product sales after discounts: {money(data.grossProductSales, data.currency)}</s-text>
@@ -94,7 +115,7 @@ export default function ProfitDashboard() {
           </s-box></s-grid-item>
           <s-grid-item><s-box border="base" borderRadius="base" padding="base">
             <s-text color="subdued">Products needing margin review</s-text>
-            <s-heading>{profitLeakProducts.length}</s-heading>
+            <s-heading>{allProfitLeakProducts.length}</s-heading>
             <s-text color="subdued">Negative or below 10% estimated net margin</s-text>
           </s-box></s-grid-item>
           <s-grid-item><s-box border="base" borderRadius="base" padding="base">
