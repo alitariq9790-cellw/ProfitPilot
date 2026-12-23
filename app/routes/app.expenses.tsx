@@ -53,7 +53,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { success: false, message: "Enter a description and a valid positive amount." };
   }
 
-  const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
   const incurredAt = dateValue ? new Date(`${dateValue}T12:00:00.000Z`) : new Date();
   if (dateValue && (!datePattern.test(dateValue) || Number.isNaN(incurredAt.getTime()) || incurredAt.toISOString().slice(0, 10) !== dateValue)) {
     return { success: false, message: "Enter a real calendar date in YYYY-MM-DD format." };
