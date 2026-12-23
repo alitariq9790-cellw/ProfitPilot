@@ -63,23 +63,67 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const apiHeaders = { Authorization: `Bearer ${accessToken}`, Accept: "application/json" };
       const companyResponse = await fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/companyinfo/${encodeURIComponent(tokenData.realmId)}?minorversion=75`, { headers: apiHeaders }); const companyBody: any = await companyResponse.json(); if (!companyResponse.ok) throw new Error(companyBody.Fault?.Error?.[0]?.Message || "QuickBooks company details could not be loaded.");
       const end = new Date(); const start = new Date(end); start.setDate(start.getDate() - 30); const fmt = (d: Date) => d.toISOString().slice(0,10);
-      const reportResponse = await fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/reports/ProfitAndLoss?start_date=${fmt(start)}&end_date=${fmt(end)}&accounting_method=Accrual&minorversion=75`, { headers: apiHeaders }); const reportBody: any = await reportResponse.json(); if (!reportResponse.ok) throw new Error(reportBody.Fault?.Error?.[0]?.Message || "QuickBooks Profit and Loss report could not be loaded.");
+      const reportUrl = (name: string) => `${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/reports/${name}?start_date=${fmt(start)}&end_date=${fmt(end)}&accounting_method=Accrual&minorversion=75`;
+      const [reportResponse, cashFlowResponse, balanceResponse, accountsResponse] = await Promise.all([
+        fetch(reportUrl("ProfitAndLoss"), { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+        fetch(reportUrl("CashFlow"), { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+        fetch(reportUrl("BalanceSheet"), { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+        fetch(`${base}/v3/company/${encodeURIComponent(tokenData.realmId)}/query?query=${encodeURIComponent("select * from Account maxresults 1000")}&minorversion=75`, { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+      ]);
+      const [reportBody, cashFlowBody, balanceBody, accountsBody]: any[] = await Promise.all([reportResponse.json(), cashFlowResponse.json(), balanceResponse.json(), accountsResponse.json()]);
+      if (!reportResponse.ok) throw new Error(reportBody.Fault?.Error?.[0]?.Message || "QuickBooks Profit and Loss report could not be loaded.");
       const company = companyBody.CompanyInfo || {};
-      const reportLines: Array<{ section: string; label: string; amount: string }> = [];
-      const walkRows = (rows: any[], section = "Other") => {
-        for (const row of rows || []) {
-          const nextSection = row.Header?.ColData?.[0]?.value || row.Header?.ColData?.[0]?.id || section;
-          const cells = row.Summary?.ColData || row.ColData || [];
-          if (cells.length >= 2) {
-            const label = String(cells[0]?.value || row.Header?.ColData?.[0]?.value || "").trim();
-            const amount = String(cells[cells.length - 1]?.value || "").trim();
-            if (label && amount) reportLines.push({ section: String(nextSection).slice(0, 100), label: label.slice(0, 120), amount: amount.slice(0, 60) });
+      const collectReportLines = (body: any) => {
+        const lines: Array<{ section: string; label: string; amount: string }> = [];
+        const walkRows = (rows: any[], section = "Other") => {
+          for (const row of rows || []) {
+            const nextSection = row.Header?.ColData?.[0]?.value || row.Header?.ColData?.[0]?.id || section;
+            const cells = row.Summary?.ColData || row.ColData || [];
+            if (cells.length >= 2) {
+              const label = String(cells[0]?.value || row.Header?.ColData?.[0]?.value || "").trim();
+              const amount = String(cells[cells.length - 1]?.value || "").trim();
+              if (label && amount) lines.push({ section: String(nextSection).slice(0, 100), label: label.slice(0, 120), amount: amount.slice(0, 60) });
+            }
+            if (Array.isArray(row.Rows?.Row)) walkRows(row.Rows.Row, String(nextSection));
           }
-          if (Array.isArray(row.Rows?.Row)) walkRows(row.Rows.Row, String(nextSection));
-        }
+        };
+        walkRows(body?.Rows?.Row || []);
+        return lines.slice(0, 200);
       };
-      walkRows(reportBody.Rows?.Row || []);
-      const nextConfig = { realmId: tokenData.realmId, companyName: company.CompanyName || "QuickBooks company", country: company.Country || null, currency: company.CurrencyRef?.value || null, lastReportStart: fmt(start), lastReportEnd: fmt(end), lastReportName: reportBody.Header?.ReportName || "ProfitAndLoss", lastReportGeneratedAt: new Date().toISOString(), lastReportRows: reportLines.length, profitAndLossLines: reportLines.slice(0, 100) };
+      const reportLines = collectReportLines(reportBody);
+      const cashFlowLines = cashFlowResponse.ok ? collectReportLines(cashFlowBody) : [];
+      const balanceSheetLines = balanceResponse.ok ? collectReportLines(balanceBody) : [];
+      const accounts = accountsResponse.ok && Array.isArray(accountsBody?.QueryResponse?.Account)
+        ? accountsBody.QueryResponse.Account.slice(0, 1000).map((account: any) => ({
+            id: String(account.Id || ""),
+            name: String(account.Name || "").slice(0, 120),
+            type: String(account.AccountType || "").slice(0, 80),
+            subtype: String(account.AccountSubType || "").slice(0, 80),
+            active: account.Active !== false,
+            currency: String(account.CurrencyRef?.value || company.CurrencyRef?.value || "").slice(0, 8),
+          })).filter((account: any) => account.id && account.name)
+        : [];
+      const nextConfig = {
+        realmId: tokenData.realmId,
+        companyName: company.CompanyName || "QuickBooks company",
+        country: company.Country || null,
+        currency: company.CurrencyRef?.value || null,
+        lastReportStart: fmt(start),
+        lastReportEnd: fmt(end),
+        lastReportName: reportBody.Header?.ReportName || "ProfitAndLoss",
+        lastReportGeneratedAt: new Date().toISOString(),
+        lastReportRows: reportLines.length,
+        profitAndLossLines: reportLines,
+        cashFlowLines,
+        balanceSheetLines,
+        accounts,
+        accountCount: accounts.length,
+        financialSyncWarnings: [
+          ...(!cashFlowResponse.ok ? ["Cash Flow report unavailable; P&L sync succeeded."] : []),
+          ...(!balanceResponse.ok ? ["Balance Sheet report unavailable; P&L sync succeeded."] : []),
+          ...(!accountsResponse.ok ? ["Chart of Accounts unavailable; P&L sync succeeded."] : []),
+        ],
+      };
       tokenData.expires_at = Number(tokenData.expires_at || Date.now()); await prisma.externalIntegration.update({ where: { id: integration.id }, data: { encryptedSecret: encryptIntegrationSecret(JSON.stringify(tokenData)), status: "connected", config: nextConfig, lastSyncedAt: new Date(), lastError: null } });
       return { ok: true, message: `QuickBooks connected: ${nextConfig.companyName}. Synced ${nextConfig.lastReportRows} Profit & Loss report lines for ${fmt(start)} to ${fmt(end)}.` };
     }
