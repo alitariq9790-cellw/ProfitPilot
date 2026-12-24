@@ -43,19 +43,64 @@ async function fetchQuickBooksAccounts(base: string, realmId: string, headers: R
   }
   return { accounts, pagesFetched, truncated: accounts.length === pageSize * maxPages };
 }
+
+function parseShippingAddress(form: FormData, prefix: "from" | "to") {
+  const value = (key: string, max = 160) => clean(form.get(prefix + key), max);
+  const address = {
+    name: value("Name", 120), street1: value("Street1", 200), street2: value("Street2", 200),
+    city: value("City", 100), state: value("State", 100), zip: value("Zip", 30),
+    country: value("Country", 2).toUpperCase(), phone: value("Phone", 40), email: value("Email", 160),
+  };
+  if (!address.name || !address.street1 || !address.city || !address.zip || !/^[A-Z]{2}$/.test(address.country)) {
+    throw new Error(`Enter the ${prefix === "from" ? "sender" : "recipient"} name, street, city, postal code and 2-letter country code.`);
+  }
+  return Object.fromEntries(Object.entries(address).filter(([, v]) => Boolean(v)));
+}
+function parseShippingParcel(form: FormData) {
+  const number = (key: string) => Number(form.get(key));
+  const parcel = { length: number("length"), width: number("width"), height: number("height"), weight: number("weight") };
+  if (Object.values(parcel).some((v) => !Number.isFinite(v) || v <= 0 || v > 100000)) throw new Error("Enter positive package dimensions and weight.");
+  return parcel;
+}
+function normalizeShippingRates(provider: string, body: any) {
+  const rates = provider === "shippo" ? (Array.isArray(body?.rates) ? body.rates : []) : (Array.isArray(body?.rates) ? body.rates : []);
+  return rates.filter((r: any) => r && (r.object_id || r.id) && Number.isFinite(Number(provider === "shippo" ? r.amount : r.rate)))
+    .map((r: any) => ({
+      id: String(r.object_id || r.id),
+      carrier: String(r.provider || r.carrier || "Carrier").slice(0, 80),
+      service: String(r.servicelevel?.name || r.service || "Shipping service").slice(0, 100),
+      amount: Number(provider === "shippo" ? r.amount : r.rate),
+      currency: String(r.currency || "USD").toUpperCase().slice(0, 3),
+      deliveryDays: Number.isFinite(Number(r.estimated_days ?? r.delivery_days)) ? Number(r.estimated_days ?? r.delivery_days) : null,
+      deliveryDate: r.estimated_delivery_date || r.delivery_date || null,
+    })).sort((a: any, b: any) => a.amount - b.amount).slice(0, 100);
+}
+async function shippingProviderRequest(provider: string, secret: string, path: string, body?: unknown) {
+  const headers = provider === "shippo"
+    ? { Authorization: `ShippoToken ${secret}`, "content-type": "application/json", "Shippo-API-Version": "2018-02-08" }
+    : { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64"), "content-type": "application/json" };
+  const response = await fetch((provider === "shippo" ? "https://api.goshippo.com" : "https://api.easypost.com/v2") + path, {
+    method: body === undefined ? "GET" : "POST", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(25_000),
+  });
+  const json: any = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(json?.detail || json?.message || json?.error?.message || json?.error || `${provider} API request failed (${response.status}).`);
+  return json;
+}
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const [integrations, tracking, settlements, adConnections] = await Promise.all([
+  const [integrations, tracking, settlements, adConnections, shipments] = await Promise.all([
     prisma.externalIntegration.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, lastSyncedAt: true, lastError: true, updatedAt: true } }),
     prisma.carrierTracking.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 30 }),
     prisma.settlementRecord.findMany({ where: { shop: session.shop, channel: { in: ["Stripe", "Plaid bank feed"] } }, orderBy: { settlementDate: "desc" }, take: 30 }),
     prisma.adPlatformConnection.findMany({ where: { shop: session.shop }, select: { provider: true, status: true, accountName: true, lastSyncedAt: true } }),
+    prisma.shippingShipment.findMany({ where: { shop: session.shop }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
   const quickbooksConfig = integrations.some((x) => x.provider === "quickbooks") ? await prisma.externalIntegration.findUnique({ where: { shop_provider: { shop: session.shop, provider: "quickbooks" } }, select: { config: true } }) : null;
-  return { integrations, tracking, settlements, adConnections, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), quickbooksCallbackUrl: process.env.QUICKBOOKS_REDIRECT_URI || `${new URL(request.url).origin}/auth/quickbooks/callback`, quickbooksMessage: new URL(request.url).searchParams.get("quickbooksMessage"), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
+  return { integrations, tracking, settlements, adConnections, shipments, quickbooksConfig: quickbooksConfig?.config || null, quickbooksConfigured: Boolean(process.env.QUICKBOOKS_CLIENT_ID && process.env.QUICKBOOKS_CLIENT_SECRET), quickbooksCallbackUrl: process.env.QUICKBOOKS_REDIRECT_URI || `${new URL(request.url).origin}/auth/quickbooks/callback`, quickbooksMessage: new URL(request.url).searchParams.get("quickbooksMessage"), plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET) };
 };
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
+  const { session, admin } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
   try {
     if (intent === "quickbooks-connect") {
       const clientId = process.env.QUICKBOOKS_CLIENT_ID;
@@ -337,8 +382,8 @@ export default function Integrations() {
     { name: "Shopify", category: "Commerce", source: "shopify", detail: "Orders, products, inventory, customers and store revenue.", route: "/app", mode: "core" },
     { name: "Meta Ads", category: "Advertising", source: "meta", detail: "Campaign, ad set, ad, spend, creative and attributed conversion reporting.", route: "/app/ads", mode: "ads" },
     { name: "Google Ads", category: "Advertising", source: "google", detail: "Google campaign performance and advertising spend reporting.", route: "/app/ads", mode: "ads" },
-    { name: "Shippo", category: "Shipping", source: "shippo", detail: "Carrier tracking lookups. Rates, label purchase and fulfilment automation are not included yet.", route: "/app/integrations", mode: "external" },
-    { name: "EasyPost", category: "Shipping", source: "easypost", detail: "Carrier tracking lookups. Rates, label purchase and fulfilment automation are not included yet.", route: "/app/integrations", mode: "external" },
+    { name: "Shippo", category: "Shipping", source: "shippo", detail: "Live rate shopping, label purchase, tracking and shipping-cost capture.", route: "/app/integrations", mode: "external" },
+    { name: "EasyPost", category: "Shipping", source: "easypost", detail: "Live rate shopping, label purchase, tracking and shipping-cost capture.", route: "/app/integrations", mode: "external" },
     { name: "Stripe", category: "Payments", source: "stripe", detail: "Payout reporting; bank-side matching requires a supported bank feed.", route: "/app/integrations", mode: "external" },
     { name: "Plaid", category: "Banking", source: "plaid", detail: "Bank transaction import and cautious exact-amount payout matching; country and institution eligibility apply.", route: "/app/integrations", mode: "plaid" },
     { name: "Klaviyo", category: "Email & SMS", source: "klaviyo", detail: "Planned: campaign costs, flows, attributed revenue and customer engagement.", route: "/app/integrations", mode: "planned" },
@@ -410,7 +455,7 @@ export default function Integrations() {
       })}
       {Array.isArray((d.quickbooksConfig as any)?.accounts) && (d.quickbooksConfig as any).accounts.length > 0 && <><s-text>Chart of Accounts · {(d.quickbooksConfig as any).accountCount} accounts imported (showing up to 25)</s-text><s-paragraph>Reporting classes: {Object.entries((d.quickbooksConfig as any).accountClassCounts || {}).map(([key, count]) => key.replaceAll("_", " ") + ": " + count).join(" · ")}</s-paragraph><s-table><s-table-header-row><s-table-header>Account</s-table-header><s-table-header>Reporting class</s-table-header><s-table-header>Type / subtype</s-table-header><s-table-header>Balance</s-table-header><s-table-header>Status</s-table-header></s-table-header-row><s-table-body>{(d.quickbooksConfig as any).accounts.slice(0,25).map((account: any) => <s-table-row key={account.id}><s-table-cell>{account.name}</s-table-cell><s-table-cell>{String(account.reportingClass || "unclassified").replaceAll("_", " ")}</s-table-cell><s-table-cell>{account.type}{account.subtype ? " / " + account.subtype : ""}</s-table-cell><s-table-cell>{account.currentBalance === null ? "—" : Number(account.currentBalance).toLocaleString(undefined,{style:"currency",currency:account.currency || "USD"})}</s-table-cell><s-table-cell>{account.active ? "Active" : "Inactive"}</s-table-cell></s-table-row>)}</s-table-body></s-table></>}
     </s-section>
-    <s-section heading="Track a shipment">
+    <s-section heading="Rate shop and purchase a shipping label">\n      <s-banner tone="warning" heading="Carrier charges">Purchasing a label charges the connected carrier account. Test with provider test credentials first. ProfitPilot requires a separate confirmation click for every label purchase.</s-banner>\n      <Form method="post"><input type="hidden" name="intent" value="shipping-rates"/><s-stack direction="block" gap="base"><s-select label="Shipping provider" name="provider"><s-option value="shippo">Shippo</s-option><s-option value="easypost">EasyPost</s-option></s-select><s-text-field label="Optional Shopify order name" name="orderName" placeholder="#1001"/><s-heading>Sender address</s-heading><s-text-field label="Name" name="fromName" required/><s-text-field label="Street address" name="fromStreet1" required/><s-text-field label="Address line 2" name="fromStreet2"/><s-text-field label="City" name="fromCity" required/><s-text-field label="State / province" name="fromState"/><s-text-field label="Postal code" name="fromZip" required/><s-text-field label="Country (2-letter code)" name="fromCountry" defaultValue="US" required/><s-text-field label="Phone" name="fromPhone"/><s-heading>Recipient address</s-heading><s-text-field label="Name" name="toName" required/><s-text-field label="Street address" name="toStreet1" required/><s-text-field label="Address line 2" name="toStreet2"/><s-text-field label="City" name="toCity" required/><s-text-field label="State / province" name="toState"/><s-text-field label="Postal code" name="toZip" required/><s-text-field label="Country (2-letter code)" name="toCountry" required/><s-text-field label="Phone" name="toPhone"/><s-heading>Package dimensions (inches) and weight (ounces)</s-heading><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-number-field label="Length" name="length" min={0.01} step={0.1} required/></s-grid-item><s-grid-item><s-number-field label="Width" name="width" min={0.01} step={0.1} required/></s-grid-item><s-grid-item><s-number-field label="Height" name="height" min={0.01} step={0.1} required/></s-grid-item><s-grid-item><s-number-field label="Weight (oz)" name="weight" min={0.01} step={0.1} required/></s-grid-item></s-grid><s-button type="submit" variant="primary">Compare live shipping rates</s-button></s-stack></Form>\n      {d.shipments.filter((shipment) => shipment.status === "quoted").map((shipment) => <s-section key={shipment.id} heading={`${shipment.provider} quote · ${new Date(shipment.createdAt).toLocaleString()}`}>{(Array.isArray(shipment.rates) ? shipment.rates as any[] : []).map((rate) => <s-stack key={rate.id} direction="inline" gap="base" alignItems="center"><s-text>{rate.carrier} · {rate.service} · {rate.amount.toFixed(2)} {rate.currency}{rate.deliveryDays ? ` · ${rate.deliveryDays} days` : ""}</s-text><Form method="post"><input type="hidden" name="intent" value="shipping-buy"/><input type="hidden" name="quoteId" value={shipment.id}/><input type="hidden" name="rateId" value={rate.id}/><s-button type="submit" variant="primary">Purchase label</s-button></Form></s-stack>)}</s-section>)}\n      {d.shipments.filter((shipment) => shipment.status !== "quoted").map((shipment) => <s-section key={shipment.id} heading={`${shipment.provider} · ${shipment.status}`}>{shipment.trackingCode && <s-text>Tracking: {shipment.trackingCode}</s-text>}{shipment.amount !== null && <s-text>Cost: {shipment.amount} {shipment.currency}</s-text>}{shipment.status === "purchased" && shipment.labelUrl && <s-link href={shipment.labelUrl} target="_blank">Open shipping label</s-link>}{shipment.status === "purchase_unknown" && <s-banner tone="warning">Purchase result is uncertain. Check your carrier dashboard before taking further action; ProfitPilot has locked this quote to prevent duplicate charges.</s-banner>}</s-section>)}\n    </s-section>\n    <s-section heading="Track a shipment">
       <Form method="post"><input type="hidden" name="intent" value="track"/><s-stack direction="block" gap="base"><s-select label="Tracking provider" name="provider"><s-option value="shippo">Shippo</s-option><s-option value="easypost">EasyPost</s-option></s-select><s-text-field label="Carrier (required for Shippo; optional for EasyPost)" name="carrier" placeholder="usps, ups, fedex"/><s-text-field label="Tracking number" name="trackingCode" required/><s-button type="submit" variant="primary">Look up tracking</s-button></s-stack></Form>
       {d.tracking.length > 0 && <s-table><s-table-header-row><s-table-header>Tracking number</s-table-header><s-table-header>Provider</s-table-header><s-table-header>Carrier</s-table-header><s-table-header>Status</s-table-header><s-table-header>Updated</s-table-header></s-table-header-row><s-table-body>{d.tracking.map((t) => <s-table-row key={t.id}><s-table-cell>{t.trackingCode}</s-table-cell><s-table-cell>{t.provider}</s-table-cell><s-table-cell>{t.carrier}</s-table-cell><s-table-cell>{t.status}{t.statusDetail ? ` · ${t.statusDetail}` : ""}</s-table-cell><s-table-cell>{new Date(t.updatedAt).toLocaleString()}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
     </s-section>
