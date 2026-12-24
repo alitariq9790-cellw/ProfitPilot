@@ -16,6 +16,31 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+
+// A merchant account groups explicitly linked Shopify stores. Store membership
+// is never inferred from matching email addresses or Shopify shop names.
+model MerchantAccount {
+  id        String          @id @default(cuid())
+  name      String
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  stores    MerchantStore[]
+}
+
+model MerchantStore {
+  id          String         @id @default(cuid())
+  accountId   String
+  shop        String         @unique
+  displayName String?
+  currency    String?
+  status      String         @default("active")
+  linkedAt    DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  account     MerchantAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  @@index([accountId, status])
+}
+
 model Session {
   id            String    @id
   shop          String
