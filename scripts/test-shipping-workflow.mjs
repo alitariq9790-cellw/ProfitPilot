@@ -6,6 +6,9 @@ import {
   resolveShopifyFulfillmentOrder,
   validateShopifyFulfillmentResponse,
   shippingExpenseReference,
+  validateShippingRefund,
+  shippingRefundExpenseReference,
+  classifyShippingException,
 } from "../app/lib/shipping.server.ts";
 
 const shippoRates = normalizeShippingRates("shippo", {
@@ -94,3 +97,14 @@ assert.equal(shippingExpenseReference("shippo", purchased.purchasedId), expenseR
 assert.throws(() => shippingExpenseReference("", "txn"), /required/);
 
 console.log("Shipping workflow regression tests passed: quote normalization, rate selection, purchase confirmation, tracking persistence data, Shopify fulfillment validation, and idempotent expense reference.");
+
+assert.deepEqual(validateShippingRefund("shippo", { object_id: "rf_1", status: "QUEUED" }), { id: "rf_1", status: "queued", completed: false });
+assert.deepEqual(validateShippingRefund("shippo", { object_id: "rf_2", status: "SUCCESS" }), { id: "rf_2", status: "success", completed: true });
+assert.throws(() => validateShippingRefund("shippo", { object_id: "rf_3", status: "ERROR" }));
+assert.deepEqual(validateShippingRefund("easypost", { id: "shp_1", refund_status: "submitted" }), { id: "shp_1", status: "submitted", completed: false });
+assert.deepEqual(validateShippingRefund("easypost", { id: "shp_1", refund_status: "refunded" }), { id: "shp_1", status: "refunded", completed: true });
+assert.throws(() => validateShippingRefund("easypost", { id: "shp_1", refund_status: "rejected" }));
+assert.equal(shippingRefundExpenseReference("shippo", "txn_123"), "shipping-refund:shippo:txn_123");
+assert.equal(classifyShippingException("failure"), "failure");
+assert.equal(classifyShippingException("return_to_sender"), "return_to_sender");
+assert.equal(classifyShippingException("in_transit"), null);
