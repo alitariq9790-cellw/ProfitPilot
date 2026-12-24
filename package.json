@@ -42,7 +42,8 @@
     "test:geo-snapshot": "node --experimental-strip-types scripts/test-geo-snapshot-regression.mjs",
     "test:inventory-intelligence": "node --experimental-strip-types scripts/test-inventory-intelligence.mjs",
     "test:csv-import": "node --experimental-strip-types scripts/test-csv-import.mjs",
-    "test:quickbooks-financials": "node --experimental-strip-types scripts/test-quickbooks-financials.mjs"
+    "test:quickbooks-financials": "node --experimental-strip-types scripts/test-quickbooks-financials.mjs",
+    "test:shipping-workflow": "node --experimental-strip-types scripts/test-shipping-workflow.mjs"
   },
   "type": "module",
   "engines": {
