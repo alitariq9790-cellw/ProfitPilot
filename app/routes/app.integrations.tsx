@@ -6,7 +6,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { decryptIntegrationSecret, encryptIntegrationSecret, plaidBaseUrl } from "../lib/external-integrations.server";
 import { normalizeQuickBooksAccount, summarizeQuickBooksAccounts } from "../lib/quickbooks-financials.server";
-import { normalizeShippingRates, validateShippingPurchase, selectShippingRate, resolveShopifyFulfillmentOrder, validateShopifyFulfillmentResponse, shippingExpenseReference } from "../lib/shipping.server";
+import { normalizeShippingRates, validateShippingPurchase, selectShippingRate, resolveShopifyFulfillmentOrder, validateShopifyFulfillmentResponse, shippingExpenseReference, validateShippingRefund, shippingRefundExpenseReference, classifyShippingException } from "../lib/shipping.server";
 
 const PROVIDERS = ["shippo", "easypost", "stripe"] as const;
 type Provider = typeof PROVIDERS[number];
@@ -147,6 +147,55 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const record = await prisma.shippingShipment.create({ data: { shop, provider, providerShipmentId, status: "quoted", fromAddress, toAddress, parcel, rates, orderId, orderName: orderName || null } });
       return { ok: true, message: `Retrieved ${rates.length} shipping rates. Select a service below to purchase a label.`, shippingQuoteId: record.id };
     }
+    if (intent === "shipping-cancel") {
+      const shipmentId = clean(form.get("shipmentId"), 100);
+      const cancelled = await prisma.shippingShipment.updateMany({
+        where: { id: shipmentId, shop, status: "quoted" },
+        data: { status: "cancelled", cancelledAt: new Date() },
+      });
+      if (cancelled.count !== 1) throw new Error("Only an unused quote can be cancelled here. Purchased labels must be voided with the carrier.");
+      return { ok: true, message: "Unused shipping quote cancelled. No carrier label was purchased." };
+    }
+    if (intent === "shipping-void") {
+      const shipmentId = clean(form.get("shipmentId"), 100);
+      const shipment = await prisma.shippingShipment.findFirst({ where: { id: shipmentId, shop } });
+      if (!shipment || shipment.status !== "purchased" || !shipment.providerPurchaseId) {
+        throw new Error("Only a confirmed purchased label can be voided. Uncertain or already-refunded purchases require carrier-dashboard reconciliation.");
+      }
+      const claimed = await prisma.shippingShipment.updateMany({
+        where: { id: shipment.id, shop, status: "purchased", refundStatus: null },
+        data: { status: "voiding" },
+      });
+      if (claimed.count !== 1) throw new Error("This label is already being voided or has a refund request in progress.");
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: shipment.provider, status: "connected" } });
+      if (!integration) { await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { status: "purchased" } }); throw new Error(`Reconnect ${shipment.provider} before voiding this label.`); }
+      let refund: ReturnType<typeof validateShippingRefund>;
+      try {
+        const secret = decryptIntegrationSecret(integration.encryptedSecret);
+        const result = shipment.provider === "shippo"
+          ? await shippingProviderRequest("shippo", secret, "/refunds/", { transaction: shipment.providerPurchaseId })
+          : await shippingProviderRequest("easypost", secret, `/shipments/${encodeURIComponent(shipment.providerShipmentId)}/refund`, {});
+        refund = validateShippingRefund(shipment.provider, result);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown carrier refund error.";
+        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { status: /timeout|timed out|fetch failed|network/i.test(message) ? "void_unknown" : "purchased", lastException: message.slice(0, 500) } });
+        throw error;
+      }
+      await prisma.shippingShipment.update({ where: { id: shipment.id }, data: {
+        status: refund.completed ? "voided" : "refund_pending",
+        refundId: refund.id || null, refundStatus: refund.status,
+        ...(refund.completed ? { refundedAt: new Date() } : {}),
+        lastException: null,
+      } });
+      if (refund.completed && shipment.amount !== null) {
+        await prisma.expense.upsert({
+          where: { shop_externalRef: { shop, externalRef: shippingRefundExpenseReference(shipment.provider, shipment.providerPurchaseId) } },
+          create: { shop, description: `Shipping label refund · ${shipment.carrier || shipment.provider}`, category: "Shipping refund", amount: -Math.abs(shipment.amount), incurredAt: new Date(), orderId: shipment.orderId, orderName: shipment.orderName, trackingCode: shipment.trackingCode, currencyCode: shipment.currency, externalRef: shippingRefundExpenseReference(shipment.provider, shipment.providerPurchaseId) },
+          update: {},
+        });
+      }
+      return { ok: true, message: refund.completed ? "Carrier confirmed the label void. A matching refund credit was recorded once." : "Carrier accepted the refund request. ProfitPilot will not record a refund credit until the carrier confirms completion." };
+    }
     if (intent === "shipping-buy") {
       const quoteId = clean(form.get("quoteId"), 100);
       const rateId = clean(form.get("rateId"), 160);
@@ -182,7 +231,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       }
       const { tracker, trackingCode, labelUrl, purchasedId, trackingUrl } = purchase;
       await prisma.$transaction(async (db) => {
-        await db.shippingShipment.update({ where: { id: quote.id }, data: { status: "purchased", labelUrl, trackingCode: trackingCode || null, trackingUrl: trackingUrl || null, purchasedAt: new Date() } });
+        await db.shippingShipment.update({ where: { id: quote.id }, data: { status: "purchased", providerPurchaseId: purchasedId, labelUrl, trackingCode: trackingCode || null, trackingUrl: trackingUrl || null, purchasedAt: new Date() } });
         if (trackingCode) await db.carrierTracking.upsert({
           where: { shop_provider_trackingCode: { shop, provider: quote.provider, trackingCode } },
           create: { shop, provider: quote.provider, carrier: selected.carrier, trackingCode, externalId: tracker.id || purchasedId, status: "pre_transit", statusDetail: "Label purchased through ProfitPilot.", rawStatus: result },
