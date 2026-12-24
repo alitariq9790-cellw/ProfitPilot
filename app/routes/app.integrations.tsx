@@ -6,7 +6,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { decryptIntegrationSecret, encryptIntegrationSecret, plaidBaseUrl } from "../lib/external-integrations.server";
 import { normalizeQuickBooksAccount, summarizeQuickBooksAccounts } from "../lib/quickbooks-financials.server";
-import { normalizeShippingRates, validateShippingPurchase, shippingExpenseReference } from "../lib/shipping.server";
+import { normalizeShippingRates, validateShippingPurchase, selectShippingRate, resolveShopifyFulfillmentOrder, validateShopifyFulfillmentResponse, shippingExpenseReference } from "../lib/shipping.server";
 
 const PROVIDERS = ["shippo", "easypost", "stripe"] as const;
 type Provider = typeof PROVIDERS[number];
@@ -104,16 +104,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const orderErrors = orderBody.errors || [];
         if (orderErrors.length) throw new Error(orderErrors.map((e: any) => e.message).join("; "));
         const nodes = orderBody.data?.order?.fulfillmentOrders?.nodes || [];
-        const openOrders = nodes.filter((node: any) => ["OPEN", "IN_PROGRESS"].includes(String(node.status)));
-        if (!openOrders.length) throw new Error("Shopify has no open fulfillment orders remaining for this order.");
-        if (openOrders.length !== 1) throw new Error("This order has multiple open fulfillment orders. ProfitPilot will not attach one parcel's tracking number to several fulfillment groups; split and fulfill those shipments separately in Shopify.");
-        const lineItemsByFulfillmentOrder = [{ fulfillmentOrderId: openOrders[0].id }];
+        const fulfillmentOrderId = resolveShopifyFulfillmentOrder(nodes);
+        const lineItemsByFulfillmentOrder = [{ fulfillmentOrderId }];
         const mutation = await admin.graphql("#graphql mutation CreateShippingFulfillment($fulfillment: FulfillmentInput!) { fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id status } userErrors { field message } } }", { variables: { fulfillment: { lineItemsByFulfillmentOrder, trackingInfo: { company: shipment.carrier || shipment.provider, number: shipment.trackingCode, ...(shipment.trackingUrl ? { url: shipment.trackingUrl } : {}) }, notifyCustomer: String(form.get("notifyCustomer") || "") === "true" } } });
         const mutationBody: any = await mutation.json();
-        const payload = mutationBody.data?.fulfillmentCreate;
-        const errors = [...(mutationBody.errors || []).map((e: any) => e.message), ...(payload?.userErrors || []).map((e: any) => e.message)];
-        if (errors.length || !payload?.fulfillment?.id) throw new Error(errors.join("; ") || "Shopify did not confirm fulfillment creation.");
-        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { fulfillmentStatus: "fulfilled", shopifyFulfillmentId: String(payload.fulfillment.id), fulfilledAt: new Date() } });
+        const shopifyFulfillmentId = validateShopifyFulfillmentResponse(mutationBody);
+        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { fulfillmentStatus: "fulfilled", shopifyFulfillmentId, fulfilledAt: new Date() } });
         return { ok: true, message: `Shopify fulfillment created for ${shipment.orderName || "the linked order"} with tracking ${shipment.trackingCode}.` };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown Shopify fulfillment error.";
@@ -158,8 +154,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const quote = await prisma.shippingShipment.findFirst({ where: { id: quoteId, shop } });
       if (!quote || quote.status !== "quoted") throw new Error("This quote is no longer available for purchase. Refresh shipping quotes before retrying.");
       const savedRates = Array.isArray(quote.rates) ? quote.rates as Array<{id:string;carrier:string;service:string;amount:number;currency:string}> : [];
-      const selected = savedRates.find((rate) => rate.id === rateId);
-      if (!selected) throw new Error("The selected rate does not belong to this quote.");
+      const selected = selectShippingRate(savedRates, rateId);
       const claimed = await prisma.shippingShipment.updateMany({ where: { id: quote.id, shop, status: "quoted" }, data: { status: "purchasing", selectedRateId: rateId, carrier: selected.carrier, service: selected.service, amount: selected.amount, currency: selected.currency } });
       if (claimed.count !== 1) throw new Error("This label is already being purchased. Refresh before trying again.");
       const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: quote.provider, status: "connected" } });
