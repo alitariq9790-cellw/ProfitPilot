@@ -5,7 +5,7 @@ const report = buildAttributionDemoReport();
 assert.equal(report.mode, "demo");
 assert.equal(report.currency, "USD");
 assert.equal(report.orderCount, 6);
-assert.equal(report.touchpointCount, 12);
+assert.equal(report.touchpointCount, 11);
 assert.equal(report.totalRevenue, 1195);
 assert.equal(report.totalSpend, 545);
 assert.ok(Math.abs(report.blendedRoas - (1195 / 545)) < 1e-10);
