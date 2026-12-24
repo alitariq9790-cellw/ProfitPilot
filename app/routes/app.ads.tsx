@@ -84,6 +84,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (cost != null) { row.knownCosts += cost; row.ordersWithCost += 1; }
     campaignShopifyMap.set(key, row);
   }
+  const creativeIntelligence = analyzeCreativePerformance(metaAds);
   return { connections, spend, metaAds, metaAttribution, creativeIntelligence, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows: [...campaignShopifyMap.values()], shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
 };
 
@@ -208,7 +209,6 @@ export default function AdsConnections() {
     if (!signals.length) return [];
     return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
-  const creativeIntelligence = analyzeCreativePerformance(metaAds);
   const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
   const campaignNameIdentities = new Map<string, Set<string>>();
   for (const row of metaAds) {
