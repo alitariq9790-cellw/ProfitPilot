@@ -43,7 +43,8 @@
     "test:inventory-intelligence": "node --experimental-strip-types scripts/test-inventory-intelligence.mjs",
     "test:csv-import": "node --experimental-strip-types scripts/test-csv-import.mjs",
     "test:quickbooks-financials": "node --experimental-strip-types scripts/test-quickbooks-financials.mjs",
-    "test:shipping-workflow": "node --experimental-strip-types scripts/test-shipping-workflow.mjs"
+    "test:shipping-workflow": "node --experimental-strip-types scripts/test-shipping-workflow.mjs",
+    "test:creative-intelligence": "node --experimental-strip-types scripts/test-creative-intelligence.mjs"
   },
   "type": "module",
   "engines": {
