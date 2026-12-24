@@ -76,7 +76,7 @@ function normalizeShippingRates(provider: string, body: any) {
     })).sort((a: any, b: any) => a.amount - b.amount).slice(0, 100);
 }
 async function shippingProviderRequest(provider: string, secret: string, path: string, body?: unknown) {
-  const headers = provider === "shippo"
+  const headers: Record<string, string> = provider === "shippo"
     ? { Authorization: `ShippoToken ${secret}`, "content-type": "application/json", "Shippo-API-Version": "2018-02-08" }
     : { Authorization: "Basic " + Buffer.from(secret + ":").toString("base64"), "content-type": "application/json" };
   const response = await fetch((provider === "shippo" ? "https://api.goshippo.com" : "https://api.easypost.com/v2") + path, {
@@ -111,7 +111,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (claimed.count !== 1) throw new Error("A Shopify fulfillment update is already in progress.");
       try {
         const orderResponse = await admin.graphql("#graphql query ShippingFulfillmentOrders($id: ID!) { order(id: $id) { fulfillmentOrders(first: 50) { nodes { id status requestStatus assignedLocation { location { id } } } } } }", { variables: { id: shipment.orderId } });
-        const orderBody = await orderResponse.json();
+        const orderBody: any = await orderResponse.json();
         const orderErrors = orderBody.errors || [];
         if (orderErrors.length) throw new Error(orderErrors.map((e: any) => e.message).join("; "));
         const nodes = orderBody.data?.order?.fulfillmentOrders?.nodes || [];
@@ -120,7 +120,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         if (openOrders.length !== 1) throw new Error("This order has multiple open fulfillment orders. ProfitPilot will not attach one parcel's tracking number to several fulfillment groups; split and fulfill those shipments separately in Shopify.");
         const lineItemsByFulfillmentOrder = [{ fulfillmentOrderId: openOrders[0].id }];
         const mutation = await admin.graphql("#graphql mutation CreateShippingFulfillment($fulfillment: FulfillmentInput!) { fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id status } userErrors { field message } } }", { variables: { fulfillment: { lineItemsByFulfillmentOrder, trackingInfo: { company: shipment.carrier || shipment.provider, number: shipment.trackingCode, ...(shipment.trackingUrl ? { url: shipment.trackingUrl } : {}) }, notifyCustomer: String(form.get("notifyCustomer") || "") === "true" } } });
-        const mutationBody = await mutation.json();
+        const mutationBody: any = await mutation.json();
         const payload = mutationBody.data?.fulfillmentCreate;
         const errors = [...(mutationBody.errors || []).map((e: any) => e.message), ...(payload?.userErrors || []).map((e: any) => e.message)];
         if (errors.length || !payload?.fulfillment?.id) throw new Error(errors.join("; ") || "Shopify did not confirm fulfillment creation.");
