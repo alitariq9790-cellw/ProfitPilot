@@ -15,7 +15,7 @@ for (let creative = 1; creative <= 4; creative++) {
   }
 }
 const result = analyzeCreativePerformance(rows);
-assert.equal(result.benchmark.eligibleCreatives, 4);
+assert.equal(result.benchmarks[0].eligibleCreatives, 4);
 assert.equal(result.comparisons.length, 4);
 assert.ok(result.fatigue.some((item) => item.adId === "ad_1"));
 assert.equal(analyzeCreativePerformance(rows.filter((r) => r.externalAccountId === "act_2")).benchmark.eligibleCreatives, 0);
