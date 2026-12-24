@@ -113,7 +113,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         return { ok: true, message: `Shopify fulfillment created for ${shipment.orderName || "the linked order"} with tracking ${shipment.trackingCode}.` };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown Shopify fulfillment error.";
-        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { fulfillmentStatus: /timeout|timed out|fetch failed|network|\\b5\\d\\d\\b/i.test(message) ? "unknown" : "failed" } });
+        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { fulfillmentStatus: /timeout|timed out|fetch failed|network|\b5\d\d\b/i.test(message) ? "unknown" : "failed" } });
         throw error;
       }
     }
@@ -178,7 +178,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         refund = validateShippingRefund(shipment.provider, result);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown carrier refund error.";
-        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { status: /timeout|timed out|fetch failed|network|\\b5\\d\\d\\b/i.test(message) ? "void_unknown" : "purchased", lastException: message.slice(0, 500) } });
+        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { status: /timeout|timed out|fetch failed|network|\b5\d\d\b/i.test(message) ? "void_unknown" : "purchased", lastException: message.slice(0, 500) } });
         throw error;
       }
       await prisma.$transaction(async (db) => {
@@ -254,7 +254,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           : await shippingProviderRequest("easypost", secret, `/shipments/${encodeURIComponent(quote.providerShipmentId)}/buy`, { rate: { id: rateId } });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown carrier error";
-        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: /timed out|timeout|fetch failed|network|\\b5\\d\\d\\b/i.test(message) ? "purchase_unknown" : "quoted" } });
+        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: /timed out|timeout|fetch failed|network|\b5\d\d\b/i.test(message) ? "purchase_unknown" : "quoted" } });
         throw error;
       }
       let purchase;
