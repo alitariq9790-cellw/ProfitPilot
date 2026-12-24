@@ -2,9 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const STORE_LINK_INVITE_TTL_MS = 15 * 60 * 1000;
 
+export function normalizeShopDomain(shop: string): string {
   const normalized = shop.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(normalized)) {
-  if (!/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(normalized)) {
     throw new Error("A valid Shopify myshopify.com domain is required.");
   }
   return normalized;
