@@ -99,3 +99,31 @@ export function shippingExpenseReference(provider: string, purchasedId: string):
   if (!provider || !purchasedId) throw new Error("A provider and purchased label reference are required.");
   return `shipping-label:${provider}:${purchasedId}`;
 }
+
+export type ShippingRefundResult = { id: string; status: string; completed: boolean };
+export function validateShippingRefund(provider: string, result: any): ShippingRefundResult {
+  if (provider === "shippo") {
+    const status = String(result?.status || "").toUpperCase();
+    if (!result?.object_id || !["QUEUED", "SUCCESS"].includes(status)) {
+      throw new Error(result?.messages?.[0]?.text || "Shippo did not accept the label void request.");
+    }
+    return { id: String(result.object_id), status: status.toLowerCase(), completed: status === "SUCCESS" };
+  }
+  if (provider === "easypost") {
+    const status = String(result?.refund_status || "").toLowerCase();
+    if (!["submitted", "refunded"].includes(status)) {
+      throw new Error(status === "rejected" ? "EasyPost rejected the label refund." : "EasyPost did not confirm the label refund request.");
+    }
+    return { id: String(result?.id || ""), status, completed: status === "refunded" };
+  }
+  throw new Error("Unsupported shipping provider.");
+}
+export function shippingRefundExpenseReference(provider: string, purchaseId: string): string {
+  if (!provider || !purchaseId) throw new Error("A provider and purchased label reference are required.");
+  return `shipping-refund:${provider}:${purchaseId}`;
+}
+export function classifyShippingException(status: string): string | null {
+  const normalized = String(status || "").toLowerCase().replace(/[ -]+/g, "_");
+  if (["failure", "exception", "delivery_exception", "return_to_sender", "returned", "cancelled", "canceled"].includes(normalized)) return normalized;
+  return null;
+}
