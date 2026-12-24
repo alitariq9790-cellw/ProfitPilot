@@ -3,7 +3,7 @@ import { aggregateMerchantStores } from "../app/lib/multi-store-analytics.server
 
 const memberships = [
   { accountId: "merchant-a", shop: "alpha.myshopify.com", status: "active" },
-  { accountId: "merchant-a", shop: "beta.myshopify.com", status: "active" },
+  { accountId: "merchant-a", shop: "beta.myshopify.com", status: "active" },\n  { accountId: "merchant-a", shop: "euro.myshopify.com", status: "active" },
   { accountId: "merchant-a", shop: "paused.myshopify.com", status: "suspended" },
   { accountId: "merchant-b", shop: "private.myshopify.com", status: "active" },
 ];
