@@ -18,7 +18,7 @@ const result = analyzeCreativePerformance(rows);
 assert.equal(result.benchmarks[0].eligibleCreatives, 4);
 assert.equal(result.comparisons.length, 4);
 assert.ok(result.fatigue.some((item) => item.adId === "ad_1"));
-assert.equal(analyzeCreativePerformance(rows.filter((r) => r.externalAccountId === "act_2")).benchmark.eligibleCreatives, 0);
+assert.equal(analyzeCreativePerformance(rows.filter((r) => r.externalAccountId === "act_2")).benchmarks.length, 0);
 assert.equal(analyzeCreativePerformance(rows, { minImpressions: 100000 }).comparisons[0].label, "Insufficient benchmark sample");
 const currencies = analyzeCreativePerformance([...rows, ...rows.map((r) => ({ ...r, currency: "EUR" }))]);
 assert.equal(currencies.comparisons.length, 8);
