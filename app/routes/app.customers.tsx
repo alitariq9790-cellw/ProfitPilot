@@ -2,11 +2,12 @@ import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { summarizeCustomerCosts } from "../lib/customer-profitability.server";
 
 const QUERY = `#graphql
   query CustomerIntelligenceOrders($after: String, $query: String!) {
     orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
-      edges { cursor node { id createdAt currentTotalPriceSet { shopMoney { amount currencyCode } } customer { id numberOfOrders amountSpent { amount currencyCode } } } }
+      edges { cursor node { id createdAt currentTotalPriceSet { shopMoney { amount currencyCode } } currentSubtotalPriceSet { shopMoney { amount currencyCode } } lineItems(first: 100) { edges { node { quantity currentQuantity variant { inventoryItem { unitCost { amount currencyCode } } } } } } customer { id numberOfOrders amountSpent { amount currencyCode } } } }
       pageInfo { hasNextPage endCursor }
     }
     shop { currencyCode }
@@ -33,6 +34,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!after && hasNext) throw new Error("Shopify customer analytics pagination stopped unexpectedly.");
   }
   capped = orders.length >= 10000 && hasNext;
+  const costSummary = summarizeCustomerCosts(orders.map((order) => ({ ...order, customerId: order.customer?.id ?? null })), currency);
+  const costedCustomerContributions = [...costSummary.customers.values()].filter((customer) => customer.totalUnits > 0 && customer.costedUnits === customer.totalUnits).map((customer) => customer.revenue - customer.cogs);
+  const averageFullyCostedCustomerContribution = costedCustomerContributions.length ? costedCustomerContributions.reduce((sum, value) => sum + value, 0) / costedCustomerContributions.length : null;
   const buyers = new Map<string, { orders: number; revenue: number; lifetimeSpend: number; orderCountLifetime: number; lastOrderAt: Date }>();
   let guestOrders = 0; let revenue = 0;
   for (const order of orders) {
@@ -109,7 +113,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     else { segments.lapsed++; lapsedValue += c.lifetimeSpend; }
     if (c.lifetimeSpend >= vipThreshold && c.orderCountLifetime >= 2) segments.vip++;
   }
-  return { days, currency, cohorts, orderCount: orders.length, buyerCount: customers.length, firstTime, repeat, repeatRate: customers.length ? repeat / customers.length * 100 : 0, averageOrderValue: orders.length ? revenue / orders.length : 0, averageLifetimeValue, guestOrders, revenue, capped, segments, atRiskValue, lapsedValue, vipThreshold };
+  return { days, currency, cohorts, orderCount: orders.length, buyerCount: customers.length, firstTime, repeat, repeatRate: customers.length ? repeat / customers.length * 100 : 0, averageOrderValue: orders.length ? revenue / orders.length : 0, averageLifetimeValue, guestOrders, revenue, capped, segments, atRiskValue, lapsedValue, vipThreshold, estimatedCogs: costSummary.cogs, costedUnits: costSummary.costedUnits, totalUnits: costSummary.totalUnits, costCoveragePercent: costSummary.totalUnits ? costSummary.costedUnits / costSummary.totalUnits * 100 : 0, fullyCostedCustomerCount: costedCustomerContributions.length, averageFullyCostedCustomerContribution };
 };
 function money(value: number, currency: string) { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
 export default function CustomerIntelligence() {
@@ -137,7 +141,7 @@ export default function CustomerIntelligence() {
         </s-table-row>)}</s-table-body>
       </s-table> : <s-paragraph>Not enough identified customer orders to build monthly cohorts.</s-paragraph>}
     </s-section>
-    <s-section heading="Customer revenue"><s-heading>{money(d.revenue,d.currency)}</s-heading><s-text>{d.orderCount} orders · {d.guestOrders} guest orders without a customer profile</s-text></s-section>
+    <s-section heading="Customer product-cost intelligence"><s-paragraph>Estimated product COGS uses Shopify variant inventory-item unit costs multiplied by current line quantities, in the shop currency. Missing or foreign-currency costs are excluded and reduce coverage. This is a merchandise contribution estimate, not net profit: advertising, payment fees, shipping, tax, overhead and other costs are not deducted.</s-paragraph><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Estimated product COGS"><s-heading>{money(d.estimatedCogs,d.currency)}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Unit cost coverage"><s-heading>{d.costCoveragePercent.toFixed(1)}%</s-heading><s-text>{d.costedUnits.toLocaleString()} of {d.totalUnits.toLocaleString()} current units have a matching shop-currency cost</s-text></s-section></s-grid-item><s-grid-item><s-section heading="Fully costed customers"><s-heading>{d.fullyCostedCustomerCount.toLocaleString()}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Average contribution (fully costed customers)"><s-heading>{d.averageFullyCostedCustomerContribution === null ? "—" : money(d.averageFullyCostedCustomerContribution,d.currency)}</s-heading><s-text>Selected-window merchandise revenue less estimated product COGS</s-text></s-section></s-grid-item></s-grid></s-section>\n    <s-section heading="Customer revenue"><s-heading>{money(d.revenue,d.currency)}</s-heading><s-text>{d.orderCount} orders · {d.guestOrders} guest orders without a customer profile</s-text></s-section>
     <s-section slot="aside" heading="Metric definitions"><s-paragraph>Repeat customer rate uses Shopify's lifetime numberOfOrders, not just repeat orders in the selected window. Average lifetime spend uses Shopify's customer amountSpent. Cohort retention uses the first order observed inside the selected reporting window, not necessarily the customer's true first-ever order. Customer-level contribution margin is not calculated.</s-paragraph></s-section>
   </s-page>;
 }
