@@ -14,7 +14,8 @@ const shopify = shopifyApp({
   scopes: process.env.SCOPES?.split(","),
   appUrl: process.env.SHOPIFY_APP_URL || "",
   authPathPrefix: "/auth",
-  sessionStorage: new PrismaSessionStorage(prisma),\n  useOnlineTokens: true,
+  sessionStorage: new PrismaSessionStorage(prisma),
+  useOnlineTokens: true,
   distribution: AppDistribution.AppStore,
   future: {
     expiringOfflineAccessTokens: true,
