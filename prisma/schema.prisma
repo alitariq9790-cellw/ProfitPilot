@@ -484,6 +484,9 @@ model ShippingShipment {
   orderId            String?
   orderName          String?
   purchasedAt        DateTime?
+  fulfillmentStatus  String   @default("not_requested")
+  shopifyFulfillmentId String?
+  fulfilledAt        DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
