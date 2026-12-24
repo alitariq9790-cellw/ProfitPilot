@@ -21,7 +21,7 @@ async function fetchPage(admin: any, after: string | null, query: string) {
   return body.data;
 }
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const url = new URL(request.url);
   const raw = url.searchParams.get("range");
   const days = ["30", "90", "365"].includes(raw ?? "") ? Number(raw) : 90;
@@ -36,7 +36,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!after && hasNext) throw new Error("Shopify customer analytics pagination stopped unexpectedly.");
   }
   capped = orders.length >= 10000 && hasNext;
-  const marketingSpendRows = await prisma.marketingSpend.findMany({ where: { shop: (await authenticate.admin(request)).session.shop, spendDate: { gte: since } }, select: { amount: true } });
+  const marketingSpendRows = await prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } }, select: { amount: true } });
   const marketingSpend = marketingSpendRows.reduce((sum, row) => sum + (Number.isFinite(row.amount) && row.amount > 0 ? row.amount : 0), 0);
   const costSummary = summarizeCustomerCosts(orders.map((order) => ({ ...order, customerId: order.customer?.id ?? null })), currency);
   const costedCustomerContributions = [...costSummary.customers.values()].filter((customer) => customer.totalUnits > 0 && customer.costedUnits === customer.totalUnits).map((customer) => customer.revenue - customer.cogs);
