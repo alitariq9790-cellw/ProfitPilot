@@ -49,7 +49,8 @@
     "test:customer-acquisition": "node --experimental-strip-types scripts/test-customer-acquisition.mjs",
     "test:multi-store": "node --experimental-strip-types scripts/test-multi-store-analytics.mjs",
     "test:store-linking": "node --experimental-strip-types scripts/test-store-linking.mjs",
-    "test:attribution-demo": "node --experimental-strip-types scripts/test-attribution-demo.mjs"
+    "test:attribution-demo": "node --experimental-strip-types scripts/test-attribution-demo.mjs",
+    "test:attribution-ingestion": "node --experimental-strip-types scripts/test-attribution-ingestion.mjs"
   },
   "type": "module",
   "engines": {
