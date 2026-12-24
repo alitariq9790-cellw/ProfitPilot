@@ -60,7 +60,7 @@ async function rateLimit(shop: string, baseKey: string, max: number) {
 export const action = async ({ request }: ActionFunctionArgs) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { ...cors, Allow: "POST, OPTIONS" } });
-  if (!/^text\\/plain(?:;|$)/i.test(request.headers.get("content-type") || "")) return new Response("Unsupported content type", { status: 415, headers: cors });
+  if (!/^text\/plain(?:;|$)/i.test(request.headers.get("content-type") || "")) return new Response("Unsupported content type", { status: 415, headers: cors });
   try {
     const raw = await readBoundedBody(request, MAX_BODY);
     if (raw === null) return new Response("Payload too large or empty", { status: 413, headers: cors });
