@@ -17,7 +17,8 @@ async function requireVerifiedStoreOwner(shop: string) {
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const inviteToken = new URL(request.url).searchParams.get("invite") ?? "";\n  const membership = await prisma.merchantStore.findUnique({
+  const inviteToken = new URL(request.url).searchParams.get("invite") ?? "";
+  const membership = await prisma.merchantStore.findUnique({
     where: { shop: session.shop },
     include: { account: { include: { stores: { where: { status: "active" }, orderBy: { linkedAt: "asc" } } } } },
   });
