@@ -181,20 +181,58 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { status: /timeout|timed out|fetch failed|network/i.test(message) ? "void_unknown" : "purchased", lastException: message.slice(0, 500) } });
         throw error;
       }
-      await prisma.shippingShipment.update({ where: { id: shipment.id }, data: {
-        status: refund.completed ? "voided" : "refund_pending",
-        refundId: refund.id || null, refundStatus: refund.status,
-        ...(refund.completed ? { refundedAt: new Date() } : {}),
-        lastException: null,
-      } });
-      if (refund.completed && shipment.amount !== null) {
-        await prisma.expense.upsert({
-          where: { shop_externalRef: { shop, externalRef: shippingRefundExpenseReference(shipment.provider, shipment.providerPurchaseId) } },
-          create: { shop, description: `Shipping label refund · ${shipment.carrier || shipment.provider}`, category: "Shipping refund", amount: -Math.abs(shipment.amount), incurredAt: new Date(), orderId: shipment.orderId, orderName: shipment.orderName, trackingCode: shipment.trackingCode, currencyCode: shipment.currency, externalRef: shippingRefundExpenseReference(shipment.provider, shipment.providerPurchaseId) },
-          update: {},
-        });
-      }
+      await prisma.$transaction(async (db) => {
+        await db.shippingShipment.update({ where: { id: shipment.id }, data: {
+          status: refund.completed ? "voided" : "refund_pending",
+          refundId: refund.id || null, refundStatus: refund.status,
+          ...(refund.completed ? { refundedAt: new Date() } : {}),
+          lastException: null,
+        } });
+        if (refund.completed && shipment.amount !== null) {
+          const externalRef = shippingRefundExpenseReference(shipment.provider, shipment.providerPurchaseId!);
+          await db.expense.upsert({
+            where: { shop_externalRef: { shop, externalRef } },
+            create: { shop, description: `Shipping label refund · ${shipment.carrier || shipment.provider}`, category: "Shipping refund", amount: -Math.abs(shipment.amount), incurredAt: new Date(), orderId: shipment.orderId, orderName: shipment.orderName, trackingCode: shipment.trackingCode, currencyCode: shipment.currency, externalRef },
+            update: {},
+          });
+        }
+      });
       return { ok: true, message: refund.completed ? "Carrier confirmed the label void. A matching refund credit was recorded once." : "Carrier accepted the refund request. ProfitPilot will not record a refund credit until the carrier confirms completion." };
+    }
+    if (intent === "shipping-refund-sync") {
+      const shipmentId = clean(form.get("shipmentId"), 100);
+      const shipment = await prisma.shippingShipment.findFirst({ where: { id: shipmentId, shop, status: "refund_pending", refundId: { not: null } } });
+      if (!shipment || !shipment.refundId) throw new Error("No pending carrier refund was found for this shipment.");
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: shipment.provider, status: "connected" } });
+      if (!integration) throw new Error(`Reconnect ${shipment.provider} to check refund status.`);
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      const result = shipment.provider === "shippo"
+        ? await shippingProviderRequest("shippo", secret, `/refunds/${encodeURIComponent(shipment.refundId)}`)
+        : await shippingProviderRequest("easypost", `/shipments/${encodeURIComponent(shipment.providerShipmentId)}`);
+      const rawRefund = shipment.provider === "shippo" ? result : result;
+      const status = shipment.provider === "shippo" ? String(rawRefund.status || "").toUpperCase() : String(rawRefund.refund_status || "").toLowerCase();
+      if (["ERROR", "rejected", "not_applicable"].includes(status)) {
+        await prisma.shippingShipment.update({ where: { id: shipment.id }, data: { status: "refund_rejected", refundStatus: status.toLowerCase(), lastException: `Carrier refund status: ${status}` } });
+        return { ok: true, message: `Carrier refund was not approved (${status}). Review the carrier dashboard for details.` };
+      }
+      const completed = status === "SUCCESS" || status === "refunded";
+      if (!completed && !["QUEUED", "submitted"].includes(status)) throw new Error(`Carrier returned an unrecognized refund status: ${status || "missing"}.`);
+      await prisma.$transaction(async (db) => {
+        await db.shippingShipment.update({ where: { id: shipment.id }, data: {
+          status: completed ? "voided" : "refund_pending",
+          refundStatus: status.toLowerCase(),
+          ...(completed ? { refundedAt: new Date(), lastException: null } : {}),
+        } });
+        if (completed && shipment.amount !== null && shipment.providerPurchaseId) {
+          const externalRef = shippingRefundExpenseReference(shipment.provider, shipment.providerPurchaseId);
+          await db.expense.upsert({
+            where: { shop_externalRef: { shop, externalRef } },
+            create: { shop, description: `Shipping label refund · ${shipment.carrier || shipment.provider}`, category: "Shipping refund", amount: -Math.abs(shipment.amount), incurredAt: new Date(), orderId: shipment.orderId, orderName: shipment.orderName, trackingCode: shipment.trackingCode, currencyCode: shipment.currency, externalRef },
+            update: {},
+          });
+        }
+      });
+      return { ok: true, message: completed ? "Carrier confirmed the label void. Refund credit reconciled once." : "Carrier refund is still processing; no credit has been counted yet." };
     }
     if (intent === "shipping-buy") {
       const quoteId = clean(form.get("quoteId"), 100);
