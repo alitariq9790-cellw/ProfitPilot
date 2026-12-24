@@ -468,6 +468,13 @@ model ShippingShipment {
   shop               String
   provider           String
   providerShipmentId String
+  providerPurchaseId String?
+  refundId           String?
+  refundStatus       String?
+  refundedAt         DateTime?
+  cancelledAt        DateTime?
+  lastTrackingSyncAt DateTime?
+  lastException      String?
   status             String   @default("quoted")
   fromAddress        Json
   toAddress          Json
