@@ -87,6 +87,9 @@ jobs:
       - name: Attribution demo regression tests
         if: always()
         run: npm run test:attribution-demo
+      - name: Attribution ingestion rate-limit source tests
+        if: always()
+        run: npm run test:attribution-ingestion
       - name: Vercel production build
         if: always()
         run: VERCEL=1 npm run build
