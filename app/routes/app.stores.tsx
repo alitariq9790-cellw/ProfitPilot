@@ -17,7 +17,7 @@ async function requireVerifiedStoreOwner(shop: string) {
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const membership = await prisma.merchantStore.findUnique({
+  const inviteToken = new URL(request.url).searchParams.get("invite") ?? "";\n  const membership = await prisma.merchantStore.findUnique({
     where: { shop: session.shop },
     include: { account: { include: { stores: { where: { status: "active" }, orderBy: { linkedAt: "asc" } } } } },
   });
@@ -109,7 +109,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 export default function StoresPage() {
   const data = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  const inviteFromUrl = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("invite") ?? "";
+  const inviteFromUrl = data.inviteToken;
   return (
     <s-page heading="Multi-store accounts">
       {result && <s-section><s-banner tone={result.success ? "success" : "critical"} heading={result.success ? "Store linking update" : "Action needs attention"}>{result.message}</s-banner>
