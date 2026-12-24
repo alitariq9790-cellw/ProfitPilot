@@ -48,7 +48,8 @@
     "test:customer-profitability": "node --experimental-strip-types scripts/test-customer-profitability.mjs",
     "test:customer-acquisition": "node --experimental-strip-types scripts/test-customer-acquisition.mjs",
     "test:multi-store": "node --experimental-strip-types scripts/test-multi-store-analytics.mjs",
-    "test:store-linking": "node --experimental-strip-types scripts/test-store-linking.mjs"
+    "test:store-linking": "node --experimental-strip-types scripts/test-store-linking.mjs",
+    "test:attribution-demo": "node --experimental-strip-types scripts/test-attribution-demo.mjs"
   },
   "type": "module",
   "engines": {
