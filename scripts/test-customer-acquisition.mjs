@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { calculateBlendedLtvCac } from "../app/lib/customer-acquisition.server.ts";
+const result = calculateBlendedLtvCac({ lifetimeRevenue: [100, 200, 300], marketingSpend: 150, acquiredCustomers: 3 });
+assert.equal(result.averageRevenueLtv, 200);
+assert.equal(result.cac, 50);
+assert.equal(result.ratio, 4);
+assert.equal(result.sampleSize, 3);
+assert.equal(calculateBlendedLtvCac({ lifetimeRevenue: [100], marketingSpend: 0, acquiredCustomers: 1 }).ratio, null);
+assert.equal(calculateBlendedLtvCac({ lifetimeRevenue: [100], marketingSpend: 100, acquiredCustomers: 0 }).cac, null);
+assert.equal(calculateBlendedLtvCac({ lifetimeRevenue: [100, Number.NaN, -1], marketingSpend: 100, acquiredCustomers: 2 }).averageRevenueLtv, 100);
+console.log("Customer acquisition efficiency tests passed");
