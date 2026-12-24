@@ -186,10 +186,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: /timed out|timeout|fetch failed|network/i.test(message) ? "purchase_unknown" : "quoted" } });
         throw error;
       }
-      if (String(result.status || "").toUpperCase() === "ERROR" || String(result.object_state || "").toUpperCase() === "INVALID") {
+      const providerStatus = String(result.status || result.object_state || "").toUpperCase();
+      const providerRejected = providerStatus === "ERROR" || providerStatus === "INVALID" || providerStatus === "FAILED";
+      const shippoNotConfirmed = quote.provider === "shippo" && providerStatus !== "SUCCESS";
+      if (providerRejected || shippoNotConfirmed) {
         await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: "quoted" } });
         const carrierErrors = Array.isArray(result.messages) ? result.messages.map((entry: any) => entry.text || entry.message).filter(Boolean).join("; ") : "";
-        throw new Error(carrierErrors || "The carrier rejected the label purchase. The quote remains available; review the rate and carrier account before retrying.");
+        throw new Error(carrierErrors || (shippoNotConfirmed
+          ? `Shippo has not confirmed a successful label transaction (status: ${providerStatus || "missing"}). No label expense was recorded.`
+          : "The carrier rejected the label purchase. The quote remains available; review the rate and carrier account before retrying."));
       }
       const tracker = result.tracker || {};
       const trackingCode = String(result.tracking_number || tracker.tracking_code || "");
