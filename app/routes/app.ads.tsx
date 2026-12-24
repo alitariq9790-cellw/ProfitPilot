@@ -84,7 +84,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (cost != null) { row.knownCosts += cost; row.ordersWithCost += 1; }
     campaignShopifyMap.set(key, row);
   }
-  return { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows: [...campaignShopifyMap.values()], shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
+  return { connections, spend, metaAds, metaAttribution, creativeIntelligence, days, attributionWindow, metaConnected: url.searchParams.get("metaConnected") === "1", shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows: [...campaignShopifyMap.values()], shopCurrency, reconciliationCapped: shopifyTotalOrders >= 10000 && hasMoreOrders };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -127,7 +127,7 @@ function money(value: number, currency: string) {
   catch { return value.toFixed(2) + " " + currency; }
 }
 export default function AdsConnections() {
-  const { connections, spend, metaAds, metaAttribution, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
+  const { connections, spend, metaAds, metaAttribution, creativeIntelligence, days, attributionWindow, metaConnected, shopifyTotalOrders, shopifyTotalRevenue, shopifyMetaOrders, shopifyMetaRevenue, shopifyNewCustomers, campaignShopifyRows, shopCurrency, reconciliationCapped } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const metaConnections = connections.filter((item) => item.provider === "meta");
   const totalsByCurrency = new Map<string, { spend: number; purchases: number; value: number }>();
