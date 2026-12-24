@@ -1,10 +1,10 @@
-# ProfitPilot — Financial & Fundraising Assumptions
-**Version:** 24 December 2026 · USD · Planning model, not actual results
+# ProfitPilot — Acquisition Valuation Scenarios
+**Version:** 24 December 2026 · USD · Illustrative scenarios, not actual results or a valuation opinion
 
-## Core formula
+## Valuation framework
 ARR = paying customers × monthly average revenue per account × 12.  
-Illustrative valuation = ARR × assumed revenue multiple.  
-A multiple is not guaranteed; actual acquisition/investment value depends on growth, retention, gross margin, market, concentration, product quality, and diligence.
+Illustrative enterprise value = ARR × assumed revenue multiple.  
+A $2m asking price is a target, not a conclusion. Buyers may use revenue, profit, asset, or strategic value approaches; actual offers depend on verified earnings, growth, retention, margins, IP, liabilities, and diligence.
 
 ## Customer-count scenarios at $500/month
 | Paying stores | MRR | ARR | 3× ARR | 5× ARR | 7× ARR |
@@ -16,7 +16,7 @@ A multiple is not guaranteed; actual acquisition/investment value depends on gro
 | 100 | $50,000 | $600,000 | $1,800,000 | $3,000,000 | $4,200,000 |
 | 200 | $100,000 | $1,200,000 | $3,600,000 | $6,000,000 | $8,400,000 |
 
-## Customer counts required for $2m illustrative enterprise value
+## Paying customers required to support $2m illustrative enterprise value at selected ARR multiples
 | Monthly price | Annual revenue/customer | Customers at 3× ARR | Customers at 5× ARR | Customers at 7× ARR |
 |---:|---:|---:|---:|---:|
 | $99 | $1,188 | 562 | 337 | 241 |
@@ -27,15 +27,17 @@ A multiple is not guaranteed; actual acquisition/investment value depends on gro
 
 Counts rounded up. This is a simplified ARR-multiple illustration, not a valuation opinion.
 
-## Illustrative $2m fundraising use of funds
+## Revenue scenarios at $500/month
 | Category | Allocation | Amount |
 |---|---:|---:|
-| Product engineering and reliability | 35% | $700,000 |
-| Integrations, security, privacy, validation | 25% | $500,000 |
-| Design partners, customer success, GTM | 20% | $400,000 |
-| Measurement research and validation | 10% | $200,000 |
-| Legal, finance, compliance, reserve | 10% | $200,000 |
-| **Total** | **100%** | **$2,000,000** |
+| Paying stores | MRR | ARR | 3× ARR | 5× ARR | 7× ARR |
+|---:|---:|---:|---:|---:|---:|
+| 10 | $5,000 | $60,000 | $180,000 | $300,000 | $420,000 |
+| 25 | $12,500 | $150,000 | $450,000 | $750,000 | $1,050,000 |
+| 50 | $25,000 | $300,000 | $900,000 | $1,500,000 | $2,100,000 |
+| 67 | $33,500 | $402,000 | $1,206,000 | $2,010,000 | $2,814,000 |
+| 100 | $50,000 | $600,000 | $1,800,000 | $3,000,000 | $4,200,000 |
+| 200 | $100,000 | $1,200,000 | $3,600,000 | $6,000,000 | $8,400,000 |
 
 ## Model inputs to replace with actuals
 - Current paying customers: [ ]
