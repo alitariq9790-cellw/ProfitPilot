@@ -1,5 +1,5 @@
 # ProfitPilot — Investor Pitch Deck
-**Working fundraising scenario: $500,000 USD**  
+**Working fundraising target: $2,000,000 USD**  
 **Status:** Draft for founder review · 24 December 2026
 
 > This is a fundraising working document, not a claim that ProfitPilot has raised capital, achieved revenue, or completed production validation. Replace every bracketed item with verified founder/company information before sharing externally.
@@ -86,19 +86,19 @@ Insert verified figures only:
 6. Expand pricing only after support load and customer ROI are understood.
 
 ## 10. Fundraising ask — working scenario
-**Target raise: $500,000 USD.** The amount is a planning assumption, not an offer or commitment. Raise size and instrument (SAFE/equity/convertible note) require investor and legal review.
+**Target raise: $2,000,000 USD.** The amount is a planning assumption, not an offer or commitment. Raise size and instrument (SAFE/equity/convertible note) require investor and legal review.
 
 Proposed use of funds (planning allocation):
-- 40% — product engineering, reliability, data infrastructure.
-- 25% — integrations, security, privacy, and production validation.
-- 20% — design partners, customer success, and go-to-market.
-- 10% — analytics/measurement research and independent validation.
-- 5% — legal, finance, and operating reserve.
+- 35% — product engineering, reliability, and data infrastructure ($700,000).
+- 25% — integrations, security, privacy, and production validation ($500,000).
+- 20% — design partners, customer success, and go-to-market ($400,000).
+- 10% — analytics/measurement research and independent validation ($200,000).
+- 10% — legal, finance, compliance, and operating reserve ($200,000).
 
-At $500,000, this implies $200k / $125k / $100k / $50k / $25k respectively. Reforecast against hiring plan, runway, geography, and actual vendor costs before presenting.
+This is an initial allocation hypothesis, not a costed operating budget. Build a role-by-role hiring plan, vendor budget, runway model, and milestone-based drawdown before investor circulation. Consider staging capital against validated milestones.
 
 ## 11. Milestones funded
-First 6 months (proposed):
+First 6 months (proposed; budget and staffing plan required):
 - Complete live validation with 5–10 design-partner stores.
 - Close critical attribution identity/deduplication and spend-reconciliation gaps.
 - Verify multi-store owner linking and cross-store data isolation.
