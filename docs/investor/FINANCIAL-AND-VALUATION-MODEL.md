@@ -27,15 +27,15 @@ A multiple is not guaranteed; actual acquisition/investment value depends on gro
 
 Counts rounded up. This is a simplified ARR-multiple illustration, not a valuation opinion.
 
-## Illustrative $500k use of funds
+## Illustrative $2m fundraising use of funds
 | Category | Allocation | Amount |
 |---|---:|---:|
-| Product engineering and reliability | 40% | $200,000 |
-| Integrations, security, privacy, validation | 25% | $125,000 |
-| Design partners, customer success, GTM | 20% | $100,000 |
-| Measurement research and validation | 10% | $50,000 |
-| Legal, finance, reserve | 5% | $25,000 |
-| **Total** | **100%** | **$500,000** |
+| Product engineering and reliability | 35% | $700,000 |
+| Integrations, security, privacy, validation | 25% | $500,000 |
+| Design partners, customer success, GTM | 20% | $400,000 |
+| Measurement research and validation | 10% | $200,000 |
+| Legal, finance, compliance, reserve | 10% | $200,000 |
+| **Total** | **100%** | **$2,000,000** |
 
 ## Model inputs to replace with actuals
 - Current paying customers: [ ]
