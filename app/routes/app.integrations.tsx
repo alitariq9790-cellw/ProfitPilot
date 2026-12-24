@@ -187,6 +187,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: /timed out|timeout|fetch failed|network/i.test(message) ? "purchase_unknown" : "quoted" } });
         throw error;
       }
+      if (String(result.status || "").toUpperCase() === "ERROR" || String(result.object_state || "").toUpperCase() === "INVALID") {
+        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: "quoted" } });
+        const carrierErrors = Array.isArray(result.messages) ? result.messages.map((entry: any) => entry.text || entry.message).filter(Boolean).join("; ") : "";
+        throw new Error(carrierErrors || "The carrier rejected the label purchase. The quote remains available; review the rate and carrier account before retrying.");
+      }
       const tracker = result.tracker || {};
       const trackingCode = String(result.tracking_number || tracker.tracking_code || "");
       const labelUrl = String(result.label_url || result.postage_label?.label_url || "");
@@ -492,7 +497,7 @@ export default function Integrations() {
     { name: "Shopify", category: "Commerce", source: "shopify", detail: "Orders, products, inventory, customers and store revenue.", route: "/app", mode: "core" },
     { name: "Meta Ads", category: "Advertising", source: "meta", detail: "Campaign, ad set, ad, spend, creative and attributed conversion reporting.", route: "/app/ads", mode: "ads" },
     { name: "Google Ads", category: "Advertising", source: "google", detail: "Google campaign performance and advertising spend reporting.", route: "/app/ads", mode: "ads" },
-    { name: "Shippo", category: "Shipping", source: "shippo", detail: "Live rate shopping, label purchase, tracking and shipping-cost capture.", route: "/app/integrations", mode: "external" },
+    { name: "Shippo", category: "Shipping", source: "shippo", detail: "Live rate shopping, confirmed label purchase, shipment tracking, shipping-cost capture and optional Shopify fulfillment updates.", route: "/app/integrations", mode: "external" },
     { name: "EasyPost", category: "Shipping", source: "easypost", detail: "Live rate shopping, label purchase, tracking and shipping-cost capture.", route: "/app/integrations", mode: "external" },
     { name: "Stripe", category: "Payments", source: "stripe", detail: "Payout reporting; bank-side matching requires a supported bank feed.", route: "/app/integrations", mode: "external" },
     { name: "Plaid", category: "Banking", source: "plaid", detail: "Bank transaction import and cautious exact-amount payout matching; country and institution eligibility apply.", route: "/app/integrations", mode: "plaid" },
