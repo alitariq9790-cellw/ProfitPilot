@@ -66,6 +66,9 @@ jobs:
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials
+      - name: Shipping workflow regression tests
+        if: always()
+        run: npm run test:shipping-workflow
       - name: Vercel production build
         if: always()
         run: VERCEL=1 npm run build
