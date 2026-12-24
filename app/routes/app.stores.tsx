@@ -39,6 +39,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       })),
     } : null,
     pendingInvites,
+    inviteToken,
   };
 };
 
@@ -140,7 +141,7 @@ export default function StoresPage() {
             <s-table-header-row><s-table-header listSlot="primary">Store</s-table-header><s-table-header>Currency</s-table-header></s-table-header-row>
             <s-table-body>{data.membership.stores.map((store) => <s-table-row key={store.shop}><s-table-cell>{store.displayName}</s-table-cell><s-table-cell>{store.currency ?? "Not synced"}</s-table-cell></s-table-row>)}</s-table-body>
           </s-table>
-          <s-banner tone="info">Store-level analytics remain isolated. Consolidated reporting is the next step and will keep each currency in a separate total unless an explicit exchange-rate source is configured.</s-banner>
+          <s-banner tone="info">Store-level analytics remain isolated. Consolidated reporting groups stores by currency and never combines different currencies without an explicit exchange-rate source.</s-banner>
         </>}
       </s-section>
       {data.pendingInvites.length > 0 && <s-section heading="Your active invitations"><s-text>{data.pendingInvites.length} unused invitation(s) created by this store. They expire automatically after 15 minutes.</s-text></s-section>}
