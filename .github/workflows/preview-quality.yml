@@ -84,6 +84,9 @@ jobs:
       - name: Store linking security regression tests
         if: always()
         run: npm run test:store-linking
+      - name: Attribution demo regression tests
+        if: always()
+        run: npm run test:attribution-demo
       - name: Vercel production build
         if: always()
         run: VERCEL=1 npm run build
