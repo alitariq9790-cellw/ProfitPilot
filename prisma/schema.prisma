@@ -462,6 +462,36 @@ model CarrierTracking {
   @@index([shop, status, updatedAt])
 }
 
+
+model ShippingShipment {
+  id                 String   @id @default(cuid())
+  shop               String
+  provider           String
+  providerShipmentId String
+  status             String   @default("quoted")
+  fromAddress        Json
+  toAddress          Json
+  parcel             Json
+  rates              Json
+  selectedRateId     String?
+  carrier            String?
+  service            String?
+  amount             Float?
+  currency           String?
+  labelUrl           String?
+  trackingCode       String?
+  trackingUrl        String?
+  orderId            String?
+  orderName          String?
+  purchasedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([shop, provider, providerShipmentId])
+  @@index([shop, status, createdAt])
+  @@index([shop, trackingCode])
+}
+
 model BankTransaction {
   id             String   @id @default(cuid())
   shop           String
