@@ -57,23 +57,31 @@ export function analyzeCreativePerformance(input: CreativeDailyMetric[], options
       adName: rows.reduce((latestRow, row) => dayNumber(row.spendDate) >= dayNumber(latestRow.spendDate) ? row : latestRow).adName,
       total, previous, recent };
   });
-  const benchmarkEligible = creatives.filter((row) => row.total.impressions >= minImpressions && row.total.spend >= minSpend);
-  const benchmark = {
-    eligibleCreatives: benchmarkEligible.length,
-    minImpressions, minSpend,
-    medianCtr: median(benchmarkEligible.map((row) => row.total.ctr)),
-    medianCpm: median(benchmarkEligible.map((row) => row.total.cpm)),
-    medianCpa: median(benchmarkEligible.flatMap((row) => row.total.cpa == null ? [] : [row.total.cpa])),
-    medianRoas: median(benchmarkEligible.flatMap((row) => row.total.roas == null ? [] : [row.total.roas])),
-  };
+  const benchmarkGroups = new Map<string, typeof creatives>();
+  for (const row of creatives) {
+    const groupKey = row.accountId + "::" + row.currency;
+    const group = benchmarkGroups.get(groupKey) ?? [];
+    group.push(row); benchmarkGroups.set(groupKey, group);
+  }
+  const benchmarks = [...benchmarkGroups.entries()].map(([groupKey, group]) => {
+    const eligible = group.filter((row) => row.total.impressions >= minImpressions && row.total.spend >= minSpend);
+    return { groupKey, accountId: group[0]?.accountId ?? "", currency: group[0]?.currency ?? "",
+      eligibleCreatives: eligible.length, minImpressions, minSpend,
+      medianCtr: median(eligible.map((row) => row.total.ctr)),
+      medianCpm: median(eligible.map((row) => row.total.cpm)),
+      medianCpa: median(eligible.flatMap((row) => row.total.cpa == null ? [] : [row.total.cpa])),
+      medianRoas: median(eligible.flatMap((row) => row.total.roas == null ? [] : [row.total.roas])) };
+  });
+  const benchmarkByGroup = new Map(benchmarks.map((row) => [row.groupKey, row]));
   const comparisons = creatives.map((row) => {
-    const eligible = row.total.impressions >= minImpressions && row.total.spend >= minSpend && benchmarkEligible.length >= 3;
+    const benchmark = benchmarkByGroup.get(row.accountId + "::" + row.currency)!;
+    const eligible = row.total.impressions >= minImpressions && row.total.spend >= minSpend && benchmark.eligibleCreatives >= 3;
     const ctrIndex = benchmark.medianCtr > 0 ? row.total.ctr / benchmark.medianCtr : null;
     const roasIndex = benchmark.medianRoas > 0 && row.total.roas != null ? row.total.roas / benchmark.medianRoas : null;
     const label = !eligible ? "Insufficient benchmark sample" :
       (ctrIndex != null && ctrIndex >= 1.15 && roasIndex != null && roasIndex >= 1.1) ? "Above account median" :
       (ctrIndex != null && ctrIndex < 0.8 && roasIndex != null && roasIndex < 0.8) ? "Below account median" : "Mixed account signals";
-    return { key: row.key, adId: row.adId, adName: row.adName, currency: row.currency, impressions: row.total.impressions,
+    return { key: row.key, adId: row.adId, adName: row.adName, accountId: row.accountId, currency: row.currency, impressions: row.total.impressions,
       spend: row.total.spend, ctr: row.total.ctr, roas: row.total.roas, ctrIndex, roasIndex, label,
       note: eligible ? "Compared with at least three eligible creatives in the same ad account and currency." : "Need at least three eligible creatives in this account/currency, each with the configured impression and spend minimum." };
   });
@@ -87,5 +95,5 @@ export function analyzeCreativePerformance(input: CreativeDailyMetric[], options
     return signals.length ? [{ key: row.key, adId: row.adId, adName: row.adName, currency: row.currency, signals,
       previous: p, recent: r, severity: signals.length >= 2 ? "high" as const : "watch" as const }] : [];
   }).sort((a, b) => b.signals.length - a.signals.length);
-  return { benchmark, comparisons: comparisons.sort((a, b) => (b.spend - a.spend)), fatigue };
+  return { benchmarks, comparisons: comparisons.sort((a, b) => (b.spend - a.spend)), fatigue };
 }
