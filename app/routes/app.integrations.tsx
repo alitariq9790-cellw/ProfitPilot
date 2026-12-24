@@ -102,6 +102,85 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"), 40);
   try {
+    if (intent === "shipping-rates") {
+      const provider = clean(form.get("provider"), 20);
+      if (!["shippo", "easypost"].includes(provider)) throw new Error("Choose Shippo or EasyPost.");
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider, status: "connected" } });
+      if (!integration) throw new Error(`Connect and test ${provider} before requesting rates.`);
+      const fromAddress = parseShippingAddress(form, "from");
+      const toAddress = parseShippingAddress(form, "to");
+      const parcel = parseShippingParcel(form);
+      const orderName = clean(form.get("orderName"), 80);
+      let orderId: string | null = null;
+      if (orderName) {
+        const escaped = orderName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        const orderResponse = await admin.graphql("#graphql query ShippingOrderLookup($query: String!) { orders(first: 10, query: $query) { edges { node { id name } } } }", { variables: { query: `name:"${escaped}"` } });
+        const orderBody = await orderResponse.json();
+        const matches = (orderBody.data?.orders?.edges || []).map((edge: any) => edge.node).filter((order: any) => order.name === orderName);
+        if (matches.length !== 1) throw new Error(matches.length ? "Order name is ambiguous; use an exact unique Shopify order name." : "Shopify order not found. Leave the order name blank to quote without linking.");
+        orderId = String(matches[0].id);
+      }
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      const payload = provider === "shippo"
+        ? { address_from: fromAddress, address_to: toAddress, parcels: [{ length: String(parcel.length), width: String(parcel.width), height: String(parcel.height), distance_unit: "in", weight: String(parcel.weight), mass_unit: "oz" }], async: false }
+        : { shipment: { from_address: fromAddress, to_address: toAddress, parcel: { length: String(parcel.length), width: String(parcel.width), height: String(parcel.height), weight: String(parcel.weight) } } };
+      const body = await shippingProviderRequest(provider, secret, provider === "shippo" ? "/shipments/" : "/shipments", payload);
+      const rates = normalizeShippingRates(provider, body);
+      if (!rates.length) throw new Error("The carrier returned no usable rates. Check the addresses, parcel and connected carrier accounts.");
+      const providerShipmentId = String(body.object_id || body.id || "");
+      if (!providerShipmentId) throw new Error("The carrier did not return a shipment reference; no quote was saved.");
+      const record = await prisma.shippingShipment.create({ data: { shop, provider, providerShipmentId, status: "quoted", fromAddress, toAddress, parcel, rates, orderId, orderName: orderName || null } });
+      return { ok: true, message: `Retrieved ${rates.length} shipping rates. Select a service below to purchase a label.`, shippingQuoteId: record.id };
+    }
+    if (intent === "shipping-buy") {
+      const quoteId = clean(form.get("quoteId"), 100);
+      const rateId = clean(form.get("rateId"), 160);
+      if (!quoteId || !rateId) throw new Error("Select a saved quote and a shipping rate.");
+      const quote = await prisma.shippingShipment.findFirst({ where: { id: quoteId, shop } });
+      if (!quote || quote.status !== "quoted") throw new Error("This quote is no longer available for purchase. Refresh shipping quotes before retrying.");
+      const savedRates = Array.isArray(quote.rates) ? quote.rates as Array<{id:string;carrier:string;service:string;amount:number;currency:string}> : [];
+      const selected = savedRates.find((rate) => rate.id === rateId);
+      if (!selected) throw new Error("The selected rate does not belong to this quote.");
+      const claimed = await prisma.shippingShipment.updateMany({ where: { id: quote.id, shop, status: "quoted" }, data: { status: "purchasing", selectedRateId: rateId, carrier: selected.carrier, service: selected.service, amount: selected.amount, currency: selected.currency } });
+      if (claimed.count !== 1) throw new Error("This label is already being purchased. Refresh before trying again.");
+      const integration = await prisma.externalIntegration.findFirst({ where: { shop, provider: quote.provider, status: "connected" } });
+      if (!integration) { await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: "quoted" } }); throw new Error(`Reconnect ${quote.provider} before purchasing.`); }
+      const secret = decryptIntegrationSecret(integration.encryptedSecret);
+      let result: any;
+      try {
+        result = quote.provider === "shippo"
+          ? await shippingProviderRequest("shippo", secret, "/transactions/", { rate: rateId, label_file_type: "PDF_4x6", async: false, metadata: quote.orderName || quote.id })
+          : await shippingProviderRequest("easypost", secret, `/shipments/${encodeURIComponent(quote.providerShipmentId)}/buy`, { rate: { id: rateId } });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown carrier error";
+        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: /timed out|timeout|fetch failed|network/i.test(message) ? "purchase_unknown" : "quoted" } });
+        throw error;
+      }
+      const tracker = result.tracker || {};
+      const trackingCode = String(result.tracking_number || tracker.tracking_code || "");
+      const labelUrl = String(result.label_url || result.postage_label?.label_url || "");
+      const purchasedId = String(result.object_id || result.id || "");
+      if (!labelUrl || !purchasedId) {
+        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: "purchase_unknown" } });
+        throw new Error("Carrier response did not include a confirmed label reference. The quote is locked to prevent accidental duplicate charges; verify it in the carrier dashboard.");
+      }
+      const trackingUrl = String(result.tracking_url_provider || tracker.public_url || "");
+      await prisma.$transaction(async (db) => {
+        await db.shippingShipment.update({ where: { id: quote.id }, data: { status: "purchased", labelUrl, trackingCode: trackingCode || null, trackingUrl: trackingUrl || null, purchasedAt: new Date() } });
+        if (trackingCode) await db.carrierTracking.upsert({
+          where: { shop_provider_trackingCode: { shop, provider: quote.provider, trackingCode } },
+          create: { shop, provider: quote.provider, carrier: selected.carrier, trackingCode, externalId: tracker.id || purchasedId, status: "pre_transit", statusDetail: "Label purchased through ProfitPilot.", rawStatus: result },
+          update: { carrier: selected.carrier, externalId: tracker.id || purchasedId, status: "pre_transit", statusDetail: "Label purchased through ProfitPilot.", rawStatus: result, updatedAt: new Date() },
+        });
+        await db.expense.upsert({
+          where: { shop_externalRef: { shop, externalRef: `shipping-label:${quote.provider}:${purchasedId}` } },
+          create: { shop, description: `Shipping label · ${selected.carrier} ${selected.service}`, category: "Shipping", amount: selected.amount, incurredAt: new Date(), orderId: quote.orderId, orderName: quote.orderName, trackingCode: trackingCode || null, currencyCode: selected.currency, externalRef: `shipping-label:${quote.provider}:${purchasedId}` },
+          update: {},
+        });
+      });
+      await prisma.externalIntegration.update({ where: { id: integration.id }, data: { lastSyncedAt: new Date(), lastError: null } });
+      return { ok: true, message: `Label purchased from ${selected.carrier} (${selected.service}). The label cost was added to Shipping expenses.`, labelUrl };
+    }
     if (intent === "quickbooks-connect") {
       const clientId = process.env.QUICKBOOKS_CLIENT_ID;
       if (!clientId || !process.env.QUICKBOOKS_CLIENT_SECRET || !process.env.APP_ENCRYPTION_KEY) throw new Error("QuickBooks is not configured. Add QUICKBOOKS_CLIENT_ID, QUICKBOOKS_CLIENT_SECRET and APP_ENCRYPTION_KEY to Preview.");
