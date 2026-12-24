@@ -1,8 +1,8 @@
-# ProfitPilot — Investor Pitch Deck
-**Working fundraising target: $2,000,000 USD**  
+# ProfitPilot — Acquisition Overview
+**Target asking price: $2,000,000 USD**  
 **Status:** Draft for founder review · 24 December 2026
 
-> This is a fundraising working document, not a claim that ProfitPilot has raised capital, achieved revenue, or completed production validation. Replace every bracketed item with verified founder/company information before sharing externally.
+> This is a preliminary buyer-facing acquisition overview. The $2m figure is the seller's target asking price, not an independently established valuation or offer. Replace placeholders with verified evidence before sharing. Replace every bracketed item with verified founder/company information before sharing externally.
 
 ## 1. The opportunity
 Shopify merchants operate across storefront, advertising, fulfilment, inventory, and accounting tools. ProfitPilot aims to bring operating performance and decision support into one workspace, with profit-aware reporting rather than revenue-only dashboards.
@@ -85,20 +85,11 @@ Insert verified figures only:
 5. Build a repeatable acquisition channel through Shopify agencies, ecommerce operators, and founder-led outbound.
 6. Expand pricing only after support load and customer ROI are understood.
 
-## 10. Fundraising ask — working scenario
-**Target raise: $2,000,000 USD.** The amount is a planning assumption, not an offer or commitment. Raise size and instrument (SAFE/equity/convertible note) require investor and legal review.
+## 10. Acquisition objective
+**Target asking price: $2,000,000 USD.** This is the seller's desired price, not a verified market valuation or guaranteed sale price. A buyer will assess recurring revenue, growth, retention, margins, customer concentration, technical quality, IP ownership, liabilities, and integration risk. If the product has no meaningful revenue or customer base, a $2m sale may be difficult to support based on software assets alone.
 
-Proposed use of funds (planning allocation):
-- 35% — product engineering, reliability, and data infrastructure ($700,000).
-- 25% — integrations, security, privacy, and production validation ($500,000).
-- 20% — design partners, customer success, and go-to-market ($400,000).
-- 10% — analytics/measurement research and independent validation ($200,000).
-- 10% — legal, finance, compliance, and operating reserve ($200,000).
-
-This is an initial allocation hypothesis, not a costed operating budget. Build a role-by-role hiring plan, vendor budget, runway model, and milestone-based drawdown before investor circulation. Consider staging capital against validated milestones.
-
-## 11. Milestones funded
-First 6 months (proposed; budget and staffing plan required):
+## 11. Value-building milestones before sale
+First 6 months (proposed):
 - Complete live validation with 5–10 design-partner stores.
 - Close critical attribution identity/deduplication and spend-reconciliation gaps.
 - Verify multi-store owner linking and cross-store data isolation.
@@ -112,14 +103,14 @@ Months 6–12 (proposed):
 - Expand integrations based on customer demand.
 - Establish independent measurement validation for MMM/incrementality.
 
-## 12. The team
+## 12. Seller and ownership
 Founder: [Name, role, relevant experience]  
 Engineering: [Team and responsibilities]  
 Advisors: [Only confirmed advisors]
 
 Do not invent team members, credentials, partnerships, or endorsements.
 
-## 13. Closing
+## 13. Buyer proposition
 ProfitPilot's ambition is to help Shopify merchants understand not only what they sold, but what they kept, what drove it, and what operational decision to make next.
 
 **Contact:** [Founder email] · [Company/legal entity] · [Website]
