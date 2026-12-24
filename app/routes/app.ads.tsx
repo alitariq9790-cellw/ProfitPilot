@@ -208,7 +208,8 @@ export default function AdsConnections() {
     if (!signals.length) return [];
     return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
-  const creativeIntelligence = analyzeCreativePerformance(metaAds);\n  const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
+  const creativeIntelligence = analyzeCreativePerformance(metaAds);
+  const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
   const campaignNameIdentities = new Map<string, Set<string>>();
   for (const row of metaAds) {
     const key = (row.campaignName || "").trim().toLowerCase();
