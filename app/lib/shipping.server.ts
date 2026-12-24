@@ -35,7 +35,7 @@ export function normalizeShippingRates(provider: string, body: any): NormalizedS
           : null,
       };
     })
-    .sort((a, b) => a.amount - b.amount)
+    .sort((a: NormalizedShippingRate, b: NormalizedShippingRate) => a.amount - b.amount)
     .slice(0, 100);
 }
 
