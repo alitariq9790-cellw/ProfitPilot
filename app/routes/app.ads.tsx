@@ -3,6 +3,7 @@ import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server.js";
 import prisma from "../db.server.js";
 import { syncProvider } from "../lib/ad-platforms.server.js";
+import { analyzeCreativePerformance } from "../lib/creative-intelligence.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -207,7 +208,7 @@ export default function AdsConnections() {
     if (!signals.length) return [];
     return [{ id: row.adId, title: row.adName, note: "Possible creative fatigue (diagnostic, not proof): " + signals.join("; ") + ". Compare audience, placements and Shopify-confirmed orders before replacing the ad." }];
   }).slice(0, 8);
-  const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
+  const creativeIntelligence = analyzeCreativePerformance(metaAds);\n  const shopifyCampaignByName = new Map(campaignShopifyRows.map((row) => [row.campaign.toLowerCase(), row]));
   const campaignNameIdentities = new Map<string, Set<string>>();
   for (const row of metaAds) {
     const key = (row.campaignName || "").trim().toLowerCase();
@@ -381,6 +382,18 @@ export default function AdsConnections() {
       <Form method="post"><input type="hidden" name="intent" value="analyze" /><s-button type="submit">Generate AI recommendations</s-button></Form>
       {result?.message && result.intent === "analyze" ? <s-banner tone={result.ok ? "success" : "warning"}>{result.message}</s-banner> : <></>}
       <s-text>Recommendations are advisory only on this reporting page. Approved campaign pauses are managed separately in the AI Operator; ProfitPilot does not automatically change budgets.</s-text>
+    </s-section>
+    <s-section heading="Account-normalized creative intelligence">
+      <s-paragraph>Benchmarks are calculated independently for each connected ad account and currency. A comparison requires at least three eligible creatives, with 1,000 impressions and positive spend each. These are internal account benchmarks, not industry benchmarks.</s-paragraph>
+      {creativeIntelligence.benchmarks.length === 0 ? <s-banner tone="info">No creative benchmark data is available for this period.</s-banner> : creativeIntelligence.benchmarks.map((benchmark) => <s-box key={benchmark.groupKey} border="base" borderRadius="base" padding="base">
+        <s-text type="strong">{benchmark.accountId} · {benchmark.currency}</s-text>
+        <s-text>{benchmark.eligibleCreatives} eligible creatives · median CTR {benchmark.medianCtr.toFixed(2)}% · median CPM {money(benchmark.medianCpm, benchmark.currency)} · median CPA {benchmark.medianCpa ? money(benchmark.medianCpa, benchmark.currency) : "—"} · median reported ROAS {benchmark.medianRoas.toFixed(2)}x</s-text>
+      </s-box>)}
+      {creativeIntelligence.comparisons.length > 0 && <s-table>
+        <s-table-header-row><s-table-header>Creative</s-table-header><s-table-header>Account / currency</s-table-header><s-table-header>Spend</s-table-header><s-table-header>CTR</s-table-header><s-table-header>Reported ROAS</s-table-header><s-table-header>Benchmark</s-table-header></s-table-header-row>
+        {creativeIntelligence.comparisons.slice(0, 20).map((row) => <s-table-row key={row.key}><s-table-cell>{row.adName}</s-table-cell><s-table-cell>{row.accountId} · {row.currency}</s-table-cell><s-table-cell>{money(row.spend, row.currency)}</s-table-cell><s-table-cell>{row.ctr.toFixed(2)}%</s-table-cell><s-table-cell>{row.roas == null ? "—" : row.roas.toFixed(2) + "x"}</s-table-cell><s-table-cell>{row.label}</s-table-cell></s-table-row>)}
+      </s-table>}
+      {creativeIntelligence.fatigue.map((item) => <s-banner key={item.key} tone="warning">{item.adName} · {item.currency}: {item.severity === "high" ? "Multiple fatigue signals" : "Watch"} — {item.signals.join("; ")}. Compare delivery mix and Shopify-confirmed contribution before changing the ad.</s-banner>)}
     </s-section>
     <s-section heading="Campaign performance">{table(byCampaign)}</s-section>
     <s-section heading="UTM-matched campaign contribution">
