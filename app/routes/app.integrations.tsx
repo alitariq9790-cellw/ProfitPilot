@@ -6,6 +6,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { decryptIntegrationSecret, encryptIntegrationSecret, plaidBaseUrl } from "../lib/external-integrations.server";
 import { normalizeQuickBooksAccount, summarizeQuickBooksAccounts } from "../lib/quickbooks-financials.server";
+import { normalizeShippingRates, validateShippingPurchase, shippingExpenseReference } from "../lib/shipping.server";
 
 const PROVIDERS = ["shippo", "easypost", "stripe"] as const;
 type Provider = typeof PROVIDERS[number];
@@ -62,19 +63,7 @@ function parseShippingParcel(form: FormData) {
   if (Object.values(parcel).some((v) => !Number.isFinite(v) || v <= 0 || v > 100000)) throw new Error("Enter positive package dimensions and weight.");
   return parcel;
 }
-function normalizeShippingRates(provider: string, body: any) {
-  const rates = provider === "shippo" ? (Array.isArray(body?.rates) ? body.rates : []) : (Array.isArray(body?.rates) ? body.rates : []);
-  return rates.filter((r: any) => r && (r.object_id || r.id) && Number.isFinite(Number(provider === "shippo" ? r.amount : r.rate)))
-    .map((r: any) => ({
-      id: String(r.object_id || r.id),
-      carrier: String(r.provider || r.carrier || "Carrier").slice(0, 80),
-      service: String(r.servicelevel?.name || r.service || "Shipping service").slice(0, 100),
-      amount: Number(provider === "shippo" ? r.amount : r.rate),
-      currency: String(r.currency || "USD").toUpperCase().slice(0, 3),
-      deliveryDays: Number.isFinite(Number(r.estimated_days ?? r.delivery_days)) ? Number(r.estimated_days ?? r.delivery_days) : null,
-      deliveryDate: r.estimated_delivery_date || r.delivery_date || null,
-    })).sort((a: any, b: any) => a.amount - b.amount).slice(0, 100);
-}
+
 async function shippingProviderRequest(provider: string, secret: string, path: string, body?: unknown) {
   const headers: Record<string, string> = provider === "shippo"
     ? { Authorization: `ShippoToken ${secret}`, "content-type": "application/json", "Shippo-API-Version": "2018-02-08" }
@@ -186,25 +175,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: /timed out|timeout|fetch failed|network/i.test(message) ? "purchase_unknown" : "quoted" } });
         throw error;
       }
-      const providerStatus = String(result.status || result.object_state || "").toUpperCase();
-      const providerRejected = providerStatus === "ERROR" || providerStatus === "INVALID" || providerStatus === "FAILED";
-      const shippoNotConfirmed = quote.provider === "shippo" && providerStatus !== "SUCCESS";
-      if (providerRejected || shippoNotConfirmed) {
-        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: "quoted" } });
+      let purchase;
+      try {
+        purchase = validateShippingPurchase(quote.provider, result);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Carrier purchase could not be confirmed.";
+        const unknown = /did not include a confirmed label reference/i.test(message);
+        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: unknown ? "purchase_unknown" : "quoted" } });
         const carrierErrors = Array.isArray(result.messages) ? result.messages.map((entry: any) => entry.text || entry.message).filter(Boolean).join("; ") : "";
-        throw new Error(carrierErrors || (shippoNotConfirmed
-          ? `Shippo has not confirmed a successful label transaction (status: ${providerStatus || "missing"}). No label expense was recorded.`
-          : "The carrier rejected the label purchase. The quote remains available; review the rate and carrier account before retrying."));
+        throw new Error(carrierErrors || message);
       }
-      const tracker = result.tracker || {};
-      const trackingCode = String(result.tracking_number || tracker.tracking_code || "");
-      const labelUrl = String(result.label_url || result.postage_label?.label_url || "");
-      const purchasedId = String(result.object_id || result.id || "");
-      if (!labelUrl || !purchasedId) {
-        await prisma.shippingShipment.update({ where: { id: quote.id }, data: { status: "purchase_unknown" } });
-        throw new Error("Carrier response did not include a confirmed label reference. The quote is locked to prevent accidental duplicate charges; verify it in the carrier dashboard.");
-      }
-      const trackingUrl = String(result.tracking_url_provider || tracker.public_url || "");
+      const { tracker, trackingCode, labelUrl, purchasedId, trackingUrl } = purchase;
       await prisma.$transaction(async (db) => {
         await db.shippingShipment.update({ where: { id: quote.id }, data: { status: "purchased", labelUrl, trackingCode: trackingCode || null, trackingUrl: trackingUrl || null, purchasedAt: new Date() } });
         if (trackingCode) await db.carrierTracking.upsert({
@@ -213,7 +194,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           update: { carrier: selected.carrier, externalId: tracker.id || purchasedId, status: "pre_transit", statusDetail: "Label purchased through ProfitPilot.", rawStatus: result, updatedAt: new Date() },
         });
         await db.expense.upsert({
-          where: { shop_externalRef: { shop, externalRef: `shipping-label:${quote.provider}:${purchasedId}` } },
+          where: { shop_externalRef: { shop, externalRef: shippingExpenseReference(quote.provider, purchasedId) } },
           create: { shop, description: `Shipping label · ${selected.carrier} ${selected.service}`, category: "Shipping", amount: selected.amount, incurredAt: new Date(), orderId: quote.orderId, orderName: quote.orderName, trackingCode: trackingCode || null, currencyCode: selected.currency, externalRef: `shipping-label:${quote.provider}:${purchasedId}` },
           update: {},
         });
