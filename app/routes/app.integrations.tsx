@@ -117,9 +117,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const nodes = orderBody.data?.order?.fulfillmentOrders?.nodes || [];
         const openOrders = nodes.filter((node: any) => ["OPEN", "IN_PROGRESS"].includes(String(node.status)));
         if (!openOrders.length) throw new Error("Shopify has no open fulfillment orders remaining for this order.");
-        const locations = new Set(openOrders.map((node: any) => node.assignedLocation?.location?.id).filter(Boolean));
-        if (locations.size > 1) throw new Error("This order has fulfillment orders at multiple locations. Fulfill each location separately in Shopify to avoid fulfilling the wrong inventory.");
-        const lineItemsByFulfillmentOrder = openOrders.map((node: any) => ({ fulfillmentOrderId: node.id }));
+        if (openOrders.length !== 1) throw new Error("This order has multiple open fulfillment orders. ProfitPilot will not attach one parcel's tracking number to several fulfillment groups; split and fulfill those shipments separately in Shopify.");
+        const lineItemsByFulfillmentOrder = [{ fulfillmentOrderId: openOrders[0].id }];
         const mutation = await admin.graphql("#graphql mutation CreateShippingFulfillment($fulfillment: FulfillmentInput!) { fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id status } userErrors { field message } } }", { variables: { fulfillment: { lineItemsByFulfillmentOrder, trackingInfo: { company: shipment.carrier || shipment.provider, number: shipment.trackingCode, ...(shipment.trackingUrl ? { url: shipment.trackingUrl } : {}) }, notifyCustomer: String(form.get("notifyCustomer") || "") === "true" } } });
         const mutationBody = await mutation.json();
         const payload = mutationBody.data?.fulfillmentCreate;
