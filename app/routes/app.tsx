@@ -18,7 +18,7 @@ export default function App() {
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
-        <s-link href="/app">Profit dashboard</s-link>\n        <s-link href="/app/stores">Multi-store accounts</s-link>
+        <s-link href="/app">Profit dashboard</s-link>\n        <s-link href="/app/stores">Multi-store accounts</s-link>\n        <s-link href="/app/multi-store">Consolidated analytics</s-link>
         <s-link href="/app/growth">Growth Intelligence</s-link>
         <s-link href="/app/products">Product profitability</s-link>
         <s-link href="/app/inventory">Inventory intelligence</s-link>
