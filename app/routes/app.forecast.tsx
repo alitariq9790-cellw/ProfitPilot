@@ -4,11 +4,14 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { forecastRevenue, detectGrowthAlerts } from "../lib/growth-forecast.server";
 import { getProfitSnapshot } from "../lib/profit.server";
+import prisma from "../db.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const snapshot = await getProfitSnapshot(admin, session.shop, "30");
-  const start = new Date(Date.now() - 70 * 86400000);
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - 69);
   const query = `#graphql
     query ProfitPilotForecastOrders($after: String, $query: String!) {
       orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: false, query: $query) {
@@ -24,7 +27,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
   let after: string | null = null, hasMore = true, loaded = 0;
   let currency = snapshot.currency;
-  const nowMs = Date.now();
+  const now = new Date();
+  now.setUTCHours(0, 0, 0, 0);
+  const nowMs = now.getTime();
   const currentStartMs = nowMs - 30 * 86400000;
   const previousStartMs = nowMs - 60 * 86400000;
   const seenCustomers = new Set<string>();
@@ -89,10 +94,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const forecast = loaded >= 10000 && hasMore
     ? { ...forecastRevenue(points), status: "insufficient_data" as const, reason: "The Shopify order safety limit was reached; this forecast is withheld because the history may be incomplete." }
     : forecastRevenue(points);
-  const current = {
-    revenue: snapshot.revenue, estimatedProfit: snapshot.estimatedProfit, marginPercent: snapshot.storeMargin,
-    adSpend: snapshot.adSpend, newCustomers: 0, expenses: snapshot.expenseTotal,
-  };
   const alerts = detectGrowthAlerts(currentMetrics, previousMetrics);
   return {
     currency, forecast, alerts, comparisonReady: Boolean(previousMetrics), estimatedMarginPercent: snapshot.storeMargin,
@@ -123,7 +124,7 @@ export default function Forecasting() {
       <s-paragraph>{data.loadedOrders.toLocaleString()} orders checked · {data.profitDataQuality.status} · current margin {data.estimatedMarginPercent.toFixed(1)}%.</s-paragraph>
     </s-section>
     <s-section heading="Profit and efficiency alerts">
-      {data.alerts.length ? data.alerts.map((alert) => <s-banner key={alert.key} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>) : <s-banner tone="info">No current negative-profit signal. Period-over-period alerts will appear once comparison snapshots are available.</s-banner>}
+      {data.alerts.length ? data.alerts.map((alert) => <s-banner key={alert.key} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>) : <s-banner tone="info">No alerts were triggered by the available period comparison. Some comparisons require prior saved snapshots and complete ad-spend and expense records.</s-banner>}
       <s-paragraph>Inventory reorder forecasting remains available in Inventory Intelligence. A true cash-flow forecast requires dated receivables, payout schedules and payable due dates; this page does not pretend estimated profit is cash available.</s-paragraph>
     </s-section>
     <s-section slot="aside" heading="Next actions">
