@@ -96,8 +96,6 @@ function studentTQuantile95(degreesOfFreedom: number) {
   return (low + high) / 2;
 }
 
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
 
 // Matched-geo difference-in-differences. Each pair must contain one treatment
 // and one control geo with equal-length pre/post daily revenue observations.
