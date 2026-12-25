@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {calculateLandedUnitCost,compareSupplierCosts,recommendProfitFirstAdBudget,simulateMarketExpansion} from "../app/lib/profit-growth-tools.server.ts";
-const base={supplier:"A",reference:"1",currency:"USD",sku:"S",title:"Item",quantity:10,unitCost:5,freight:20,duties:10,otherCosts:0,orderSubtotal:100};
+const base={supplier:"A",reference:"1",currency:"USD",sku:"S",title:"Item",quantity:10,unitCost:5,freight:20,duties:10,otherCosts:0,orderSubtotal:50};
 assert.equal(calculateLandedUnitCost(base).landedUnitCost,8);
 const ranked=compareSupplierCosts([base,{...base,supplier:"B",unitCost:4,freight:0,duties:0,orderSubtotal:40}]);
 assert.equal(ranked[0].supplier,"B");
