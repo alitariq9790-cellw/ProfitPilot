@@ -64,9 +64,9 @@ export async function syncProvider(connection:any) {
   const account=connection.externalAccountId; if(!account) throw new Error("Select a TikTok advertiser account before syncing.");
   const infoUrl = "https://business-api.tiktok.com/open_api/v1.3/advertiser/info/";
   const infoQuery = new URLSearchParams({ advertiser_ids: JSON.stringify([account]), fields: JSON.stringify(["advertiser_id", "currency"]) });
-  const infoResponse = await fetch(\`\${infoUrl}?\${infoQuery}\`, { headers: { "Access-Token": token }, signal: AbortSignal.timeout(30000) });
+  const infoResponse = await fetch(`${infoUrl}?${infoQuery}`, { headers: { "Access-Token": token }, signal: AbortSignal.timeout(30000) });
   const infoBody: any = await infoResponse.json();
-  if (!infoResponse.ok || infoBody.code !== 0) throw new Error(infoBody.message || \`TikTok advertiser info API \${infoResponse.status}\`);
+  if (!infoResponse.ok || infoBody.code !== 0) throw new Error(infoBody.message || `TikTok advertiser info API ${infoResponse.status}`);
   const accountCurrency = String(infoBody.data?.list?.[0]?.currency || "").toUpperCase();
   if (!/^[A-Z]{3}$/.test(accountCurrency)) throw new Error("TikTok did not return a valid advertiser currency; refusing to store spend in an assumed currency.");
   const url = "https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/";
@@ -75,9 +75,9 @@ export async function syncProvider(connection:any) {
     let page = 1, totalPages = 1;
     do {
       const query = new URLSearchParams({ advertiser_id: String(account), ...parameters, page: String(page), page_size: "1000" });
-      const response = await fetch(\`\${url}?\${query}\`, { headers: { "Access-Token": token }, signal: AbortSignal.timeout(30000) });
+      const response = await fetch(`${url}?${query}`, { headers: { "Access-Token": token }, signal: AbortSignal.timeout(30000) });
       const body: any = await response.json();
-      if (!response.ok || body.code !== 0) throw new Error(body.message || \`TikTok report API \${response.status}\`);
+      if (!response.ok || body.code !== 0) throw new Error(body.message || `TikTok report API ${response.status}`);
       const pageRows = Array.isArray(body.data?.list) ? body.data.list : [];
       rows.push(...pageRows);
       const total = Number(body.data?.page_info?.total_number);

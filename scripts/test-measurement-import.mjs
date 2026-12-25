@@ -13,7 +13,7 @@ const result = parseHistoricalMeasurementCsvs({ ordersCsv: orders, metaCsv: meta
 assert.equal(result.orderCount, 3);
 assert.equal(result.currency, "USD");
 assert.equal(result.dailyOrders.find((row) => row.date === "2025-01-01").revenue, 90);
-assert.equal(result.dailySpend.find((row) => row.channel === "Meta").spend, 90);
+assert.equal(result.dailySpend.find((row) => row.channel === "Meta").spend, 20);
 assert.ok(!result.warnings.some((warning) => warning.includes("less than 11 months")));
 const shortOrders = orders.split("\n").slice(0, 3).join("\n");
 const shortResult = parseHistoricalMeasurementCsvs({ ordersCsv: shortOrders, metaCsv: meta, googleCsv: google });

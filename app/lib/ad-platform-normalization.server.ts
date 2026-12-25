@@ -5,7 +5,7 @@ export function getTikTokPageCount(totalNumber: number, pageSize = 1000, maxPage
     throw new Error("TikTok report pagination metadata is invalid.");
   }
   const pages = Math.max(1, Math.ceil(totalNumber / pageSize));
-  if (pages > maxPages) throw new Error(\`TikTok report exceeds the \${maxPages}-page safety limit; narrow the reporting range before retrying.\`);
+  if (pages > maxPages) throw new Error(`TikTok report exceeds the ${maxPages}-page safety limit; narrow the reporting range before retrying.`);
   return pages;
 }
 
