@@ -1,5 +1,5 @@
 import type { MetaFunction } from "react-router";
-import styles from "./account-login.module.css";
+import styles from "./styles.module.css";
 
 export const meta: MetaFunction = () => [
   { title: "Account sign in | ProfitPilot" },
