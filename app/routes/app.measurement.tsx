@@ -589,7 +589,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     severeVifCount: channelVifs.filter((value) => value !== null && value >= 10).length,
     adstockValidationFolds,
     adstockValidationWape,
-    dataQualityWarningCount: revenueSpikes.length + spendSpikes.length + mergedSpend.invalidRows,
+    dataQualityWarningCount: revenueSpikes.length + spendSpikes.length + mergedSpend.invalidRows + (measurementImport ? (importedData?.warnings?.length ?? 0) : 0),
   });
   const model = {
     available: modelAvailable,
@@ -616,6 +616,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     residualBiasPercent,
     diagnostics: [
       ...dataQualityDiagnostics,
+      ...(measurementImport ? ["MMM is running on an imported historical dataset; verify source exports, timezone alignment, refund treatment and currency before interpreting results."] : []),
       ...(holdoutCoverage !== null && (holdoutCoverage < 85 || holdoutCoverage > 99) ? ["Prediction intervals are poorly calibrated on the holdout period; review model assumptions and uncertainty."] : []),
       ...(residualLagOne !== null && Math.abs(residualLagOne) >= 0.3 ? ["Meaningful one-day residual autocorrelation detected; independent daily errors may be unsuitable."] : []),
       ...(residualLagSeven !== null && Math.abs(residualLagSeven) >= 0.2 ? ["Weekly residual autocorrelation detected; weekday controls may not capture the full seasonal pattern."] : []),
