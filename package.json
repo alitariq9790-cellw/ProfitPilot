@@ -50,7 +50,8 @@
     "test:multi-store": "node --experimental-strip-types scripts/test-multi-store-analytics.mjs",
     "test:store-linking": "node --experimental-strip-types scripts/test-store-linking.mjs",
     "test:attribution-demo": "node --experimental-strip-types scripts/test-attribution-demo.mjs",
-    "test:attribution-ingestion": "node --experimental-strip-types scripts/test-attribution-ingestion.mjs"
+    "test:attribution-ingestion": "node --experimental-strip-types scripts/test-attribution-ingestion.mjs",
+    "test:attribution-model": "node --experimental-strip-types scripts/test-attribution-model.mjs"
   },
   "type": "module",
   "engines": {
