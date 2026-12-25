@@ -75,6 +75,9 @@ jobs:
       - name: Scheduled executive report tests
         if: always()
         run: npm run test:scheduled-report
+      - name: Cash-flow forecast regression tests
+        if: always()
+        run: npm run test:cash-flow-forecast
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials

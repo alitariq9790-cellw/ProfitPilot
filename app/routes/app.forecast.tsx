@@ -3,6 +3,7 @@ import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { forecastRevenue, detectGrowthAlerts } from "../lib/growth-forecast.server";
+import { calculateCashFlowOutlook } from "../lib/cash-flow-forecast.server";
 import { getProfitSnapshot } from "../lib/profit.server";
 import prisma from "../db.server";
 
@@ -62,10 +63,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!after && hasMore) throw new Error("Forecast order pagination stopped unexpectedly.");
   }
   const points = [...daily.entries()].map(([date, revenue]) => ({ date, revenue, orders: 0 }));
-  const [adRows, expenseRows, previousSnapshot] = await Promise.all([
+  const [adRows, expenseRows, previousSnapshot, futureSettlements, futurePurchaseOrders, cashExpenses, cashAdSpend] = await Promise.all([
     prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: new Date(previousStartMs) } }, select: { spendDate: true, spend: true, currency: true } }),
     prisma.expense.findMany({ where: { shop: session.shop, incurredAt: { gte: new Date(previousStartMs) }, OR: [{ currencyCode: null }, { currencyCode: currency }] }, select: { incurredAt: true, amount: true } }),
     prisma.profitTrendSnapshot.findFirst({ where: { shop: session.shop, rangeDays: 30, snapshotDate: { lte: new Date(nowMs - 21 * 86400000) } }, orderBy: { snapshotDate: "desc" } }),
+    prisma.settlementRecord.findMany({ where: { shop: session.shop, settlementDate: { gte: new Date(nowMs) } }, select: { expectedAmount: true, receivedAmount: true, currency: true, settlementDate: true, status: true }, take: 500 }),
+    prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received"] }, expectedAt: { gte: new Date(nowMs) } }, select: { currency: true, status: true, expectedAt: true, subtotal: true, freight: true, duties: true, otherCosts: true, lines: { select: { quantity: true, receivedQuantity: true, unitCost: true } } }, take: 500 }),
+    prisma.expense.findMany({ where: { shop: session.shop, currencyCode: currency, incurredAt: { gte: new Date(nowMs - 30 * 86400000), lt: new Date(nowMs) } }, select: { amount: true, incurredAt: true } }),
+    prisma.adSpendDaily.findMany({ where: { shop: session.shop, currency, spendDate: { gte: new Date(nowMs - 30 * 86400000), lt: new Date(nowMs) } }, select: { spend: true, spendDate: true } }),
   ]);
   const sumPeriod = (rows: Array<{ spendDate?: Date; incurredAt?: Date; spend?: number; amount?: number }>, start: number, end: number) =>
     rows.reduce((sum, row) => {
@@ -98,6 +103,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const forecast = loaded >= 10000 && hasMore
     ? { ...forecastRevenue(points), status: "insufficient_data" as const, reason: "The Shopify order safety limit was reached; this forecast is withheld because the history may be incomplete." }
     : forecastRevenue(points);
+  const cashFlow = calculateCashFlowOutlook({
+    now: new Date(nowMs), currency, horizonDays: 30,
+    settlements: futureSettlements, purchaseOrders: futurePurchaseOrders,
+    expenses: cashExpenses, adSpend: cashAdSpend,
+  });
   const calculatedAlerts = detectGrowthAlerts(currentMetrics, previousMetrics);
   const alerts = [
     ...snapshot.alerts.map((alert: { severity: "warning" | "critical"; title: string; detail: string }) => ({
@@ -108,7 +118,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return {
     currency, forecast, alerts, comparisonReady: Boolean(previousMetrics), estimatedMarginPercent: snapshot.storeMargin,
     projectedProfit: forecast.status === "ready" ? (forecast.projectedRevenue ?? 0) * snapshot.storeMargin / 100 : null,
-    loadedOrders: loaded, profitDataQuality: snapshot.profitDataQuality,
+    loadedOrders: loaded, profitDataQuality: snapshot.profitDataQuality, cashFlow,
   };
 };
 
@@ -135,7 +145,18 @@ export default function Forecasting() {
     </s-section>
     <s-section heading="Profit and efficiency alerts">
       {data.alerts.length ? data.alerts.map((alert) => <s-banner key={alert.key} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>) : <s-banner tone="info">No alerts were triggered by the available period comparison. Some comparisons require prior saved snapshots and complete ad-spend and expense records.</s-banner>}
-      <s-paragraph>Inventory reorder forecasting remains available in Inventory Intelligence. A true cash-flow forecast requires dated receivables, payout schedules and payable due dates; this page does not pretend estimated profit is cash available.</s-paragraph>
+      <s-paragraph>Inventory reorder forecasting remains available in Inventory Intelligence.</s-paragraph>
+    </s-section>
+    <s-section heading="30-day cash movement outlook">
+      <s-paragraph>This is a cash-movement estimate, not a bank balance. It includes future-dated unreconciled payouts, ordered supplier purchase commitments, and a run-rate from the last 30 days of recorded expenses. Marketing spend is shown separately and excluded from the net movement to avoid possible double-counting with expenses.</s-paragraph>
+      <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+        <s-grid-item><s-section heading="Expected payout remainder"><s-heading>{money(data.cashFlow.expectedPayouts, data.currency)}</s-heading><s-paragraph>{data.cashFlow.scheduledPayoutCount} future payout records</s-paragraph></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Supplier commitments"><s-heading>{money(data.cashFlow.supplierCommitments, data.currency)}</s-heading><s-paragraph>{data.cashFlow.supplierCommitmentCount} ordered purchase orders</s-paragraph></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Recorded expense run-rate"><s-heading>{money(data.cashFlow.projectedRecordedExpenses, data.currency)}</s-heading></s-section></s-grid-item>
+        <s-grid-item><s-section heading="Marketing spend run-rate"><s-heading>{money(data.cashFlow.projectedMarketingSpend, data.currency)}</s-heading></s-section></s-grid-item>
+      </s-grid>
+      <s-banner tone={data.cashFlow.projectedNetMovement < 0 ? "warning" : "info"} heading="Projected net cash movement (partial)">{money(data.cashFlow.projectedNetMovement, data.currency)} over the next 30 days, before opening cash balance, unrecorded payables, taxes, payroll and other cash flows.</s-banner>
+      <s-paragraph>Only records with matching store currency are included. Add future payout dates and ordered purchase orders in Suppliers &amp; Payouts to improve this outlook. Historical expense and ad-spend run-rates are estimates, not scheduled bills.</s-paragraph>
     </s-section>
     <s-section slot="aside" heading="Next actions">
       <s-link href="/app/insights">Ask the AI growth assistant</s-link>

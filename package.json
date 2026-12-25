@@ -56,7 +56,8 @@
     "test:measurement-import": "node --experimental-strip-types scripts/test-measurement-import.mjs",
     "test:growth-forecast": "node --experimental-strip-types scripts/test-growth-forecast.mjs",
     "test:ad-platform-normalization": "node --experimental-strip-types scripts/test-ad-platform-normalization.mjs",
-    "test:scheduled-report": "node --experimental-strip-types scripts/test-scheduled-report.mjs"
+    "test:scheduled-report": "node --experimental-strip-types scripts/test-scheduled-report.mjs",
+    "test:cash-flow-forecast": "node --experimental-strip-types scripts/test-cash-flow-forecast.mjs"
   },
   "type": "module",
   "engines": {
