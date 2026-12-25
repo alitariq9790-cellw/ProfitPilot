@@ -11,9 +11,9 @@ export function compareSupplierCosts(lines:LandedCostLine[]){
  v.samples++;v.totalQuantity+=x.quantity;v.totalLanded+=c.totalLandedCost;v.weightedAverageLandedUnitCost=v.totalLanded/v.totalQuantity;m.set(k,v);}
  return [...m.values()].sort((a,b)=>a.sku.localeCompare(b.sku)||a.weightedAverageLandedUnitCost-b.weightedAverageLandedUnitCost);
 }
-export function recommendProfitFirstAdBudget(x:{revenue:number;cogs:number;shippingFees:number;paymentFees:number;currentAdSpend:number;targetProfitMarginPercent:number}){
- const v=Object.values(x);if(v.some(n=>!Number.isFinite(n))||x.revenue<0||x.cogs<0||x.shippingFees<0||x.paymentFees<0||x.currentAdSpend<0||x.targetProfitMarginPercent<0||x.targetProfitMarginPercent>=100)throw Error("Advertising budget inputs are invalid.");
- const pre=x.revenue-x.cogs-x.shippingFees-x.paymentFees, reserve=x.revenue*x.targetProfitMarginPercent/100, max=Math.max(0,pre-reserve), margin=x.revenue>0?pre/x.revenue:0;
+export function recommendProfitFirstAdBudget(x:{revenue:number;cogs:number;shippingFees:number;paymentFees:number;otherOperatingExpenses:number;currentAdSpend:number;targetProfitMarginPercent:number}){
+ const v=Object.values(x);if(v.some(n=>!Number.isFinite(n))||x.revenue<0||x.cogs<0||x.shippingFees<0||x.paymentFees<0||x.otherOperatingExpenses<0||x.currentAdSpend<0||x.targetProfitMarginPercent<0||x.targetProfitMarginPercent>=100)throw Error("Advertising budget inputs are invalid.");
+ const pre=x.revenue-x.cogs-x.shippingFees-x.paymentFees-x.otherOperatingExpenses, reserve=x.revenue*x.targetProfitMarginPercent/100, max=Math.max(0,pre-reserve), margin=x.revenue>0?pre/x.revenue:0;
  return {preAdContribution:pre,targetProfitReserve:reserve,maximumAffordableAdSpend:max,currentAdSpend:x.currentAdSpend,suggestedBudgetChange:max-x.currentAdSpend,breakEvenRoas:margin>0?1/margin:null,status:x.currentAdSpend>max?"reduce" as const:"within_limit" as const,caveat:"Blended store-level guardrail only. Inputs must cover the same period and currency; this is not campaign incrementality and does not change budgets."};
 }
 export function simulateMarketExpansion(x:{sellingPrice:number;discountPercent:number;landedUnitCost:number;fulfillmentCost:number;paymentFeePercent:number;returnRatePercent:number;importDutyPercent:number;nonRecoverableTaxPercent:number;fxBufferPercent:number;targetProfitMarginPercent:number}){
