@@ -120,6 +120,33 @@ assert.ok(missingDiagnostics.reasons.some((reason) => reason.includes("One-day r
 assert.ok(missingDiagnostics.reasons.some((reason) => reason.includes("Weekly residual autocorrelation is missing")));
 assert.ok(missingDiagnostics.reasons.some((reason) => reason.includes("Mean holdout bias is missing")));
 
+
+const cleanDiagnostics = {
+  modelAvailable: true,
+  mmmBeatsBaseline: true,
+  baselineImprovementPercent: 12,
+  holdoutWape: 18,
+  holdoutCoverage: 94,
+  residualLagOne: 0.05,
+  residualLagSeven: 0.04,
+  residualBiasPercent: 1,
+  unstableRankingCount: 0,
+  bootstrapUncertainCount: 0,
+  unstablePriorCount: 0,
+  highCorrelationCount: 0,
+  severeVifCount: 0,
+  adstockValidationFolds: 3,
+  adstockValidationWape: 18,
+};
+assert.equal(evaluateMmmDecisionReadiness(cleanDiagnostics).decisionReady, true,
+  "clean validated diagnostics should remain eligible");
+assert.equal(evaluateMmmDecisionReadiness({ ...cleanDiagnostics, dataQualityWarningCount: 1 }).decisionReady, false,
+  "unreviewed revenue or spend anomalies must block budget recommendations");
+assert.equal(evaluateMmmDecisionReadiness({ ...cleanDiagnostics, unstableRankingCount: Number.NaN }).decisionReady, false,
+  "invalid stability diagnostic counts must fail closed");
+assert.equal(evaluateMmmDecisionReadiness({ ...cleanDiagnostics, adstockValidationFolds: Number.NaN }).decisionReady, false,
+  "invalid adstock validation fold counts must fail closed");
+
 console.log("MMM end-to-end tests passed: training/holdout separation, baseline comparison, and decision-readiness gates.");
 
 
