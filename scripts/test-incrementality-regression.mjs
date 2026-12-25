@@ -49,4 +49,35 @@ const zeroBase = structuredClone(observations).map((item) => item.treatment === 
   : item);
 assert.equal(evaluateGeoIncrementality(zeroBase).status, "insufficient_data", "zero treatment baseline cannot yield percentage lift");
 
+
+const noisyEffects = [];
+for (let pair = 0; pair < 8; pair++) {
+  const effect = 8 + pair * 2;
+  noisyEffects.push({
+    pairId: `noisy-${pair}`, geoId: `noisy-t-${pair}`, treatment: "treatment",
+    preDailyRevenue: Array(28).fill(100),
+    postDailyRevenue: Array(28).fill(100 + effect),
+  });
+  noisyEffects.push({
+    pairId: `noisy-${pair}`, geoId: `noisy-c-${pair}`, treatment: "control",
+    preDailyRevenue: Array(28).fill(80),
+    postDailyRevenue: Array(28).fill(80),
+  });
+}
+const smallSample = evaluateGeoIncrementality(noisyEffects);
+assert.equal(smallSample.status, "estimate_only");
+assert.ok(smallSample.confidenceInterval95[0] < smallSample.estimate - 1.96 * smallSample.standardError,
+  "small-sample confidence intervals must use a Student-t critical value, not 1.96");
+assert.ok(smallSample.confidenceInterval95[1] > smallSample.estimate + 1.96 * smallSample.standardError,
+  "small-sample confidence intervals must be wider than normal intervals");
+assert.ok(smallSample.pValue >= 0 && smallSample.pValue <= 1,
+  "Student-t two-sided p-value must remain within [0, 1]");
+
+// A geographic unit must never be reused in another matched pair.
+const reusedGeo = structuredClone(observations);
+reusedGeo[2].geoId = reusedGeo[0].geoId;
+const reusedGeoResult = evaluateGeoIncrementality(reusedGeo);
+assert.equal(reusedGeoResult.matchedPairs, 10,
+  "a geo reused across different pairs must invalidate every affected pair");
+
 console.log("Geo incrementality regression tests passed.");
