@@ -75,7 +75,7 @@ export default function Auth() {
           </Form>
           <div className={styles.divider}><span>SECURE SHOPIFY AUTHORIZATION</span></div>
           <p className={styles.security}><span aria-hidden="true">▣</span> Your password is never shared with ProfitPilot. Shopify manages the sign-in and permission process.</p>
-          <p className={styles.signup}>New to ProfitPilot? <a href="/billing">Explore plans</a></p>
+          <p className={styles.signup}>Have a ProfitPilot account? <a href="/account/login">Account-holder sign in</a></p><p className={styles.signup}>New to ProfitPilot? <a href="/billing">Explore plans</a></p>
         </div>
       </section>
       <footer className={styles.footer}><span>© 2026 ProfitPilot</span><div><a href="/billing">Pricing</a><a href="/">Home</a></div></footer>
