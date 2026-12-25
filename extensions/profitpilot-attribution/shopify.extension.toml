@@ -1,6 +1,5 @@
 name = "ProfitPilot Attribution"
 type = "web_pixel_extension"
-uid = "8f3c2a1d7e6b4c90a5d2f1e8b7c6a403"
 runtime_context = "strict"
 
 [customer_privacy]
