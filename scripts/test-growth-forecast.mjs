@@ -24,5 +24,9 @@ assert.ok(alerts.some((alert) => alert.key === "ad_efficiency"));
 assert.ok(alerts.some((alert) => alert.key === "cac_rise"));
 assert.ok(alerts.some((alert) => alert.key === "expense_spike"));
 assert.ok(alerts.some((alert) => alert.key === "negative_profit"));
+assert.ok(detectGrowthAlerts(
+  { revenue: 100, estimatedProfit: -5, marginPercent: -5, adSpend: 0, newCustomers: 0, expenses: 0 },
+  null,
+).some((alert) => alert.key === "negative_profit"));
 assert.equal(detectGrowthAlerts({ revenue: 0, estimatedProfit: 0, marginPercent: 0, adSpend: 0, newCustomers: 0, expenses: 0 }, null).length, 0);
 console.log("Growth alerts and conservative revenue forecast tests passed.");
