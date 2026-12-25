@@ -12,10 +12,11 @@ type DemoSession = { account: DemoAccount["id"]; exp: number };
 export const meta: MetaFunction = () => [{ title: "ProfitPilot Demo Workspace" }];
 
 function configuredAccounts(): DemoAccount[] {
-  return [
+  const accounts: DemoAccount[] = [
     { id: "foundation", email: process.env.DEMO_FOUNDATION_EMAIL ?? "", password: process.env.DEMO_FOUNDATION_PASSWORD ?? "", plan: "Foundation" },
     { id: "automate", email: process.env.DEMO_AUTOMATE_EMAIL ?? "", password: process.env.DEMO_AUTOMATE_PASSWORD ?? "", plan: "Automate" },
-  ].filter((account) => account.email.trim() && account.password);
+  ];
+  return accounts.filter((account) => Boolean(account.email.trim() && account.password));
 }
 
 function digest(value: string) {
