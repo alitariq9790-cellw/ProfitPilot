@@ -720,7 +720,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const valid = treatment.length >= 2 && control.length >= 2 && disjointGroups && postStart > preStart && postEnd >= postStart && postStart <= now && postEnd <= now && preStart >= since && !hasNext;
     geo = { available: valid, treatment, control, preDays, preStart: dayKey(preStart), postStart: dayKey(postStart), postEnd: dayKey(postEnd), treatmentPre, treatmentPost, controlPre, controlPost, liftPerRegionDay, liftPercent, incrementalRevenue: liftPerRegionDay * treatment.length * postDays, postDays, permutationPValue, assignmentsTested: assignments.length, syntheticLiftPerRegionDay: syntheticLift, syntheticIncrementalRevenue: syntheticIncremental, syntheticPreRmspe: synthetic?.rmspe ?? null, syntheticPlaceboPValue, syntheticPlacebosTested, syntheticPostPreRatio, minimumDetectableLift, minimumDetectableLiftPercent, preTrendGap, treatedPreTrend, controlPreTrend, preTrendGapPercent, preTrendStatus, syntheticWeights: synthetic?.weights ?? [], note: valid ? "Difference-in-differences estimate with an exact region-label permutation test where 12 or fewer regions are selected. This includes a pre-period synthetic control and an exhaustive region-label permutation diagnostic. The assignment was not randomized, so its p-value is not a randomized-trial causal p-value; confounding may remain. The pre-trend gap is a diagnostic, not a formal parallel-trends test." : "Use at least two distinct treatment and two control regions, dates within the 365-day data window, past test dates, and a complete Shopify order scan (not capped at 10,000 orders)." };
   }
-  return { currency, today, model, geo, savedExperiments: savedExperimentsWithRuns, scanned, capped: hasNext, params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
+  if (measurementImport) geo = null; // GeoLift experiment runs are recalculated from connected Shopify orders, never imported observational CSVs.
+  return {
+    currency, today, model, geo, savedExperiments: savedExperimentsWithRuns,
+    scanned: measurementImport?.orderCount ?? scanned, capped: hasNext,
+    measurementSource: measurementImport ? "historical_csv" : "live_shopify",
+    measurementImport: measurementImport ? {
+      startDate: dayKey(measurementImport.startDate), endDate: dayKey(measurementImport.endDate),
+      orderCount: measurementImport.orderCount, warnings: (measurementImport.warnings as string[]) ?? [],
+    } : null,
+    params: { treatment: url.searchParams.get("treatment") ?? "", control: url.searchParams.get("control") ?? "", postStart: dayKey(postStart), postEnd: dayKey(postEnd), preDays } };
 };
 
 export default function MeasurementLab() {
