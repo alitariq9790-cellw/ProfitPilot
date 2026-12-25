@@ -1,4 +1,4 @@
-import { parseCsvRows, parseStrictIsoDate } from "./csv-import.server";
+import { parseCsvRows, parseStrictIsoDate } from "./csv-import.server.ts";
 
 export type ImportedDailyOrder = { date: string; revenue: number; region: string };
 export type ImportedDailySpend = { date: string; channel: "Meta" | "Google"; spend: number };

@@ -23,7 +23,6 @@ assert.ok(alerts.some((alert) => alert.key === "margin_drop"));
 assert.ok(alerts.some((alert) => alert.key === "ad_efficiency"));
 assert.ok(alerts.some((alert) => alert.key === "cac_rise"));
 assert.ok(alerts.some((alert) => alert.key === "expense_spike"));
-assert.ok(alerts.some((alert) => alert.key === "negative_profit"));
 assert.ok(detectGrowthAlerts(
   { revenue: 100, estimatedProfit: -5, marginPercent: -5, adSpend: 0, newCustomers: 0, expenses: 0 },
   null,

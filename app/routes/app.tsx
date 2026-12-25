@@ -27,7 +27,9 @@ export default function App() {
         <s-link href="/app/integrations">Carrier &amp; financial integrations</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
         <s-link href="/app/insights">AI profit manager</s-link>
+        <s-link href="/app/forecast">Forecasting &amp; growth alerts</s-link>
         <s-link href="/app/reports">Profit & loss reports</s-link>
+        <s-link href="/app/scheduled-reports">Scheduled executive emails</s-link>
         <s-link href="/app/autopilot">Autopilot</s-link>
         <s-link href="/app/customers">Customer intelligence</s-link>
         <s-link href="/app/marketing">Marketing analytics</s-link>
