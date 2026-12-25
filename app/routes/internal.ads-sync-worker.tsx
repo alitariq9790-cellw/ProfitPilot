@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import prisma from "../db.server.js";
-import { syncProvider } from "../lib/ad-platforms.server.js";
+import { syncProvider } from "../lib/ad-platforms.server";
 function authorized(request: Request) { const value = request.headers.get("authorization") || ""; const candidates = [process.env.ADS_SYNC_WORKER_SECRET, process.env.CRON_SECRET].filter((secret): secret is string => !!secret && /^[a-f0-9]{64}$/i.test(secret)); return candidates.some((secret) => value.length === 71 && value.startsWith("Bearer ") && timingSafeEqual(Buffer.from(value.slice(7)), Buffer.from(secret))); }
 async function runWorker(request: Request) {
   if (request.method !== "POST" && request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });

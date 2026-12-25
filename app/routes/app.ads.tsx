@@ -2,7 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server.js";
 import prisma from "../db.server.js";
-import { syncProvider } from "../lib/ad-platforms.server.js";
+import { syncProvider } from "../lib/ad-platforms.server";
 import { analyzeCreativePerformance } from "../lib/creative-intelligence.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {

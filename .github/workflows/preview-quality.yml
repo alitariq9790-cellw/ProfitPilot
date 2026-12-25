@@ -69,6 +69,9 @@ jobs:
       - name: Growth alert and forecasting regression tests
         if: always()
         run: npm run test:growth-forecast
+      - name: Ad platform pagination and normalization tests
+        if: always()
+        run: npm run test:ad-platform-normalization
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials
