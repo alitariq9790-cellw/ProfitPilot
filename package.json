@@ -52,7 +52,8 @@
     "test:attribution-demo": "node --experimental-strip-types scripts/test-attribution-demo.mjs",
     "test:attribution-ingestion": "node --experimental-strip-types scripts/test-attribution-ingestion.mjs",
     "test:attribution-model": "node --experimental-strip-types scripts/test-attribution-model.mjs",
-    "test:attribution-pixel": "node --experimental-strip-types scripts/test-attribution-pixel.mjs"
+    "test:attribution-pixel": "node --experimental-strip-types scripts/test-attribution-pixel.mjs",
+    "test:measurement-import": "node --experimental-strip-types scripts/test-measurement-import.mjs"
   },
   "type": "module",
   "engines": {
