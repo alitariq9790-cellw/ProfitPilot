@@ -25,6 +25,80 @@ function mean(values: number[]) {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
+// Regularized incomplete beta (continued fraction; Numerical Recipes form).
+// Used for Student-t inference so small matched-pair samples do not rely on
+// the overly optimistic normal approximation.
+function betaContinuedFraction(a: number, b: number, x: number) {
+  const maxIterations = 200;
+  const epsilon = 3e-12;
+  const floor = 1e-30;
+  const qab = a + b, qap = a + 1, qam = a - 1;
+  let c = 1;
+  let d = 1 - qab * x / qap;
+  if (Math.abs(d) < floor) d = floor;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= maxIterations; m++) {
+    const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < floor) d = floor;
+    c = 1 + aa / c; if (Math.abs(c) < floor) c = floor;
+    d = 1 / d; h *= d * c;
+    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+    d = 1 + aa * d; if (Math.abs(d) < floor) d = floor;
+    c = 1 + aa / c; if (Math.abs(c) < floor) c = floor;
+    d = 1 / d;
+    const delta = d * c;
+    h *= delta;
+    if (Math.abs(delta - 1) < epsilon) break;
+  }
+  return h;
+}
+
+function logGamma(z: number): number {
+  const coefficients = [676.5203681218851, -1259.1392167224028, 771.3234287776531,
+    -176.6150291621406, 12.507343278686905, -0.13857109526572012,
+    9.984369578019572e-6, 1.5056327351493116e-7];
+  if (z < 0.5) return Math.log(Math.PI) - Math.log(Math.sin(Math.PI * z)) - logGamma(1 - z);
+  let x = 0.9999999999998099;
+  const shifted = z - 1;
+  for (let i = 0; i < coefficients.length; i++) x += coefficients[i] / (shifted + i + 1);
+  const t = shifted + coefficients.length - 0.5;
+  return 0.5 * Math.log(2 * Math.PI) + (shifted + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function regularizedBeta(x: number, a: number, b: number) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) +
+    a * Math.log(x) + b * Math.log1p(-x));
+  if (x < (a + 1) / (a + b + 2)) return front * betaContinuedFraction(a, b, x) / a;
+  return 1 - front * betaContinuedFraction(b, a, 1 - x) / b;
+}
+
+function studentTwoSidedPValue(tStatistic: number, degreesOfFreedom: number) {
+  if (!Number.isFinite(tStatistic) || !Number.isInteger(degreesOfFreedom) || degreesOfFreedom < 1) return null;
+  if (tStatistic === 0) return 1;
+  const x = degreesOfFreedom / (degreesOfFreedom + tStatistic * tStatistic);
+  return Math.max(0, Math.min(1, regularizedBeta(x, degreesOfFreedom / 2, 0.5)));
+}
+
+function studentTQuantile95(degreesOfFreedom: number) {
+  if (!Number.isInteger(degreesOfFreedom) || degreesOfFreedom < 1) return null;
+  let low = 0, high = 100;
+  for (let i = 0; i < 80; i++) {
+    const middle = (low + high) / 2;
+    const p = studentTwoSidedPValue(middle, degreesOfFreedom);
+    if (p === null) return null;
+    if (p > 0.05) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
 // Matched-geo difference-in-differences. Each pair must contain one treatment
 // and one control geo with equal-length pre/post daily revenue observations.
 // This estimates an average daily revenue effect; it is not a randomized test.
@@ -43,6 +117,7 @@ export function evaluateGeoIncrementality(
     return empty("invalid_data", "Invalid experiment input or minimum sample settings.");
   }
   const grouped = new Map<string, GeoPeriodObservation[]>();
+  const geoOccurrences = new Map<string, number>();
   for (const item of observations) {
     if (!item || typeof item.pairId !== "string" || !item.pairId.trim() ||
         typeof item.geoId !== "string" || !item.geoId.trim() ||
@@ -53,6 +128,7 @@ export function evaluateGeoIncrementality(
         [...item.preDailyRevenue, ...item.postDailyRevenue].some((value) => !Number.isFinite(value) || value < 0)) {
       return empty("invalid_data", "Every geo needs valid, non-negative daily revenue and enough observations in both periods.");
     }
+    geoOccurrences.set(item.geoId, (geoOccurrences.get(item.geoId) ?? 0) + 1);
     const pair = grouped.get(item.pairId) ?? [];
     pair.push(item);
     grouped.set(item.pairId, pair);
@@ -62,7 +138,8 @@ export function evaluateGeoIncrementality(
   const placeboEffects: number[] = [];
   for (const [pairId, pair] of grouped) {
     if (pair.length !== 2 || new Set(pair.map((item) => item.treatment)).size !== 2 ||
-        new Set(pair.map((item) => item.geoId)).size !== 2) continue;
+        new Set(pair.map((item) => item.geoId)).size !== 2 ||
+        pair.some((item) => geoOccurrences.get(item.geoId) !== 1)) continue;
     const treated = pair.find((item) => item.treatment === "treatment")!;
     const control = pair.find((item) => item.treatment === "control")!;
     if (treated.preDailyRevenue.length !== control.preDailyRevenue.length ||
@@ -104,16 +181,18 @@ export function evaluateGeoIncrementality(
   }
   const variance = pairEffects.reduce((sum, pair) => sum + (pair.effect - estimate) ** 2, 0) / (pairEffects.length - 1);
   const standardError = Math.sqrt(variance / pairEffects.length);
-  const lower = estimate - 1.96 * standardError;
-  const upper = estimate + 1.96 * standardError;
-  const z = standardError > 0 ? Math.abs(estimate / standardError) : (estimate === 0 ? 0 : Number.POSITIVE_INFINITY);
-  const t = 1 / (1 + 0.2316419 * z);
-  const density = 0.3989422804014327 * Math.exp(-0.5 * z * z);
-  const tail = density * (0.319381530 * t - 0.356563782 * t ** 2 + 1.781477937 * t ** 3 - 1.821255978 * t ** 4 + 1.330274429 * t ** 5);
-  const pValue = Number.isFinite(z) ? Math.max(0, Math.min(1, 2 * tail)) : 0;
+  const degreesOfFreedom = pairEffects.length - 1;
+  const critical = studentTQuantile95(degreesOfFreedom);
+  if (critical === null || !Number.isFinite(standardError)) {
+    return { ...empty("insufficient_data", "Unable to calculate finite matched-pair uncertainty."), matchedPairs: pairEffects.length, pairEffects };
+  }
+  const lower = estimate - critical * standardError;
+  const upper = estimate + critical * standardError;
+  const tStatistic = standardError > 0 ? Math.abs(estimate / standardError) : (estimate === 0 ? 0 : Number.POSITIVE_INFINITY);
+  const pValue = Number.isFinite(tStatistic) ? studentTwoSidedPValue(tStatistic, degreesOfFreedom) : 0;
   return {
     status: "estimate_only",
-    reason: "Screening estimate only. Confirm pre-trends, placebo tests, power, geo assignment, and contamination before making causal or budget claims.",
+    reason: "Screening estimate only. Confidence interval and p-value use matched-pair Student-t inference; confirm pre-trends, placebo tests, statistical power, geo assignment, and contamination before causal or budget claims.",
     matchedPairs: pairEffects.length,
     estimate,
     liftPercent: estimate / treatmentPreDailyRevenue * 100,
