@@ -26,7 +26,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (existing?.pixelId) return { ok: true, message: "The attribution pixel is already installed." };
   const token = existing?.publicToken || randomBytes(32).toString("hex");
   const endpoint = `${process.env.SHOPIFY_APP_URL?.replace(/\/$/, "") || new URL(request.url).origin}/api/attribution-events`;
-  const response = await admin.graphql(CREATE_PIXEL, { variables: { settings: { endpoint, token } } });
+  const response = await admin.graphql(CREATE_PIXEL, { variables: { settings: JSON.stringify({ endpoint, token }) } });
   const body: any = await response.json();
   const result = body.data?.webPixelCreate;
   if (body.errors?.length || result?.userErrors?.length || !result?.webPixel?.id) {
