@@ -66,6 +66,9 @@ jobs:
       - name: Historical measurement CSV import tests
         if: always()
         run: npm run test:measurement-import
+      - name: Growth alert and forecasting regression tests
+        if: always()
+        run: npm run test:growth-forecast
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials
