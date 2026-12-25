@@ -17,7 +17,7 @@ const DAY_MS = 86_400_000;
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 function validDay(value: string) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
@@ -99,8 +99,8 @@ export type GrowthAlert = { key: string; severity: "warning" | "critical"; title
 
 export function detectGrowthAlerts(current: GrowthAlertMetrics, previous: GrowthAlertMetrics | null): GrowthAlert[] {
   const valid = (metrics: GrowthAlertMetrics) =>
-    Object.values(metrics).every((value) => Number.isFinite(value) && value >= 0) &&
-    Number.isFinite(metrics.marginPercent);
+    [metrics.revenue, metrics.adSpend, metrics.newCustomers, metrics.expenses].every((value) => Number.isFinite(value) && value >= 0) &&
+    Number.isFinite(metrics.estimatedProfit) && Number.isFinite(metrics.marginPercent);
   if (!valid(current) || (previous && !valid(previous))) return [];
   const alerts: GrowthAlert[] = [];
   if (previous) {
