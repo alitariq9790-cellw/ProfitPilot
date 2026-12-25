@@ -43,7 +43,7 @@ negativeRevenue[0].postDailyRevenue[0] = -1;
 assert.equal(evaluateGeoIncrementality(negativeRevenue).status, "invalid_data", "negative revenue must be rejected");
 const duplicateGeo = structuredClone(observations);
 duplicateGeo[1].geoId = duplicateGeo[0].geoId;
-assert.equal(evaluateGeoIncrementality(duplicateGeo).matchedPairs, 11, "duplicate geos must not form a matched pair");
+assert.equal(evaluateGeoIncrementality(duplicateGeo).matchedPairs, 10, "a geo reused across pairs must invalidate both affected pairs");
 const zeroBase = structuredClone(observations).map((item) => item.treatment === "treatment"
   ? { ...item, preDailyRevenue: Array(28).fill(0) }
   : item);
