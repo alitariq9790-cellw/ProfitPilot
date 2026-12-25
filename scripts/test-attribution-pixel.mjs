@@ -21,7 +21,6 @@ assert.match(source, /all_standard_events/);
 assert.match(source, /checkout\?\.order\?\.id/);
 assert.match(source, /text\/plain;charset=UTF-8/);
 assert.match(source, /keepalive: true/);
-assert.match(installRoute, /variables: \{ settings: \{ endpoint, token \} \}/);
-assert.doesNotMatch(installRoute, /settings: JSON\.stringify/);
+assert.match(installRoute, /variables: \{ settings: JSON\.stringify\(\{ endpoint, token \}\) \}/);
 assert.doesNotMatch(source, /email|phone|shippingAddress|billingAddress/i);
 console.log("Shopify attribution pixel extension contract tests passed.");
