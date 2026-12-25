@@ -10,7 +10,7 @@ const dateValue=(v:string)=>{const d=new Date(v);return Number.isFinite(d.getTim
 
 export const loader=async({request}:LoaderFunctionArgs)=>{
  const {admin,session}=await authenticate.admin(request);const shop=session.shop;
- const [currencyBody,suppliers,purchaseOrders,bankRows,payouts,returns,events,chargebacks,shipments,shippingExpenses,inventoryBody]=await Promise.all([
+ const [suppliers,purchaseOrders,bankRows,payouts,returns,events,chargebacks,shipments,shippingExpenses,inventoryBody]=await Promise.all([
   prisma.supplier.findMany({where:{shop},include:{purchaseOrders:{include:{lines:true,receipts:true},orderBy:{orderedAt:"desc"},take:100}} ,orderBy:{name:"asc"},take:200}),
   prisma.purchaseOrder.findMany({where:{shop},include:{supplier:{select:{name:true}},lines:true,receipts:true},orderBy:{orderedAt:"desc"},take:300}),
   prisma.bankTransaction.findMany({where:{shop},orderBy:{postedAt:"desc"},take:500}),
