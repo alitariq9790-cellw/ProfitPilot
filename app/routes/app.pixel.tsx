@@ -45,7 +45,7 @@ export default function AttributionPixelSettings() {
   const result = useActionData<typeof action>();
   return <s-page heading="Storefront attribution tracking">
     <s-section>
-      <s-paragraph>The Shopify app pixel records consent-governed storefront events and campaign parameters. It links a visitor's recorded touchpoints to an order when Shopify emits checkout_completed with an order ID. The dashboard then calculates first-touch, last-touch and equal-weight linear attribution. It does not use customer email or phone.</s-paragraph>
+      <s-paragraph>The Shopify Web Pixel extension records consent-governed storefront events and campaign parameters. Deploy the extension with a Shopify app version before installing it on a store. It links a visitor's recorded touchpoints to an order when Shopify emits checkout_completed with an order ID. The dashboard then calculates first-touch, last-touch and equal-weight linear attribution. It does not use customer email or phone.</s-paragraph>
       {result && <s-banner tone={result.ok ? "success" : "critical"}>{result.message}</s-banner>}
       <s-banner tone={config?.status === "active" ? "success" : "warning"} heading={config?.status === "active" ? "Pixel created" : "Pixel not installed"}>
         {config?.status === "active" ? `Pixel ID: ${config.pixelId}` : "Install the pixel to begin collecting new customer journeys. Historical journeys cannot be reconstructed."}
@@ -57,7 +57,7 @@ export default function AttributionPixelSettings() {
       <s-grid-item><s-section heading="Collection endpoint"><s-text>{endpoint}</s-text></s-section></s-grid-item>
     </s-grid>
     <s-section slot="aside" heading="Before using the report">
-      <s-paragraph>1. Deploy the app and web pixel extension.</s-paragraph><s-paragraph>2. Grant the app the write_pixels and read_customer_events scopes and reauthorize if prompted.</s-paragraph><s-paragraph>3. Confirm the pixel in Shopify Customer events and verify analytics/marketing consent behavior.</s-paragraph><s-paragraph>4. Use UTMs consistently across paid campaigns. Multi-touch data begins only after installation and consent.</s-paragraph>
+      <s-paragraph>1. Deploy a Shopify app version containing the ProfitPilot Attribution web pixel extension.</s-paragraph><s-paragraph>2. Grant the app the write_pixels and read_customer_events scopes and reauthorize if prompted.</s-paragraph><s-paragraph>3. Confirm the pixel in Shopify Customer events and verify analytics/marketing consent behavior.</s-paragraph><s-paragraph>4. Use UTMs consistently across paid campaigns. Multi-touch data begins only after installation and consent.</s-paragraph>
       <s-paragraph>Shopify controls when the pixel runs based on customer privacy consent. Browser restrictions, ad blockers, cross-device visits and checkout event delivery can still cause missing touchpoints.</s-paragraph>
     </s-section>
   </s-page>;
