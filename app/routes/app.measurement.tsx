@@ -215,29 +215,40 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const preDays = Math.min(90, Math.max(14, Number(url.searchParams.get("preDays")) || 28));
   const treatment = splitRegions(url.searchParams.get("treatment"));
   const control = splitRegions(url.searchParams.get("control"));
-  const since = new Date(now.getTime()); since.setUTCDate(since.getUTCDate() - 365);
+  const measurementImport = await prisma.measurementImport.findUnique({ where: { shop: session.shop } });
+  const importedData = measurementImport?.data as {
+    dailyOrders?: DailyOrder[]; dailySpend?: { date: string; channel: string; spend: number }[];
+    orderCount?: number; warnings?: string[];
+  } | null;
+  const anchor = measurementImport ? new Date(measurementImport.endDate) : now;
+  const since = new Date(anchor.getTime()); since.setUTCDate(since.getUTCDate() - 364);
   const query = `created_at:>=${since.toISOString()}`;
   const orders: DailyOrder[] = [];
-  let after: string | null = null, hasNext = true, scanned = 0, currency = "USD";
-  while (hasNext && scanned < 10000) {
-    const response: { json: () => Promise<any> } = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
-    const body: any = await response.json();
-    if (body.errors?.length) throw new Error(body.errors.map((error: { message: string }) => error.message).join("; "));
-    currency = body.data?.shop?.currencyCode ?? currency;
-    for (const edge of body.data?.orders?.edges ?? []) {
-      const order = edge.node;
-      const rawAmount = order.currentTotalPriceSet?.shopMoney?.amount;
-      const amount = rawAmount === null || rawAmount === undefined ? Number.NaN : Number(rawAmount);
-      const netRevenue = validateCurrentOrderRevenue(amount);
-      if (netRevenue === null) throw new Error("Shopify returned an invalid order revenue value; measurement was stopped to avoid treating missing revenue as zero.");
-      const country = order.shippingAddress?.countryCodeV2 ?? "";
-      const province = order.shippingAddress?.provinceCode ?? "";
-      orders.push({ date: dayKey(new Date(order.createdAt)), revenue: netRevenue, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
-      scanned++;
+  let after: string | null = null, hasNext = true, scanned = 0, currency = measurementImport?.currency ?? "USD";
+  if (measurementImport && importedData?.dailyOrders?.length) {
+    orders.push(...importedData.dailyOrders);
+    hasNext = false;
+  } else {
+    while (hasNext && scanned < 10000) {
+      const response: { json: () => Promise<any> } = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+      const body: any = await response.json();
+      if (body.errors?.length) throw new Error(body.errors.map((error: { message: string }) => error.message).join("; "));
+      currency = body.data?.shop?.currencyCode ?? currency;
+      for (const edge of body.data?.orders?.edges ?? []) {
+        const order = edge.node;
+        const rawAmount = order.currentTotalPriceSet?.shopMoney?.amount;
+        const amount = rawAmount === null || rawAmount === undefined ? Number.NaN : Number(rawAmount);
+        const netRevenue = validateCurrentOrderRevenue(amount);
+        if (netRevenue === null) throw new Error("Shopify returned an invalid order revenue value; measurement was stopped to avoid treating missing revenue as zero.");
+        const country = order.shippingAddress?.countryCodeV2 ?? "";
+        const province = order.shippingAddress?.provinceCode ?? "";
+        orders.push({ date: dayKey(new Date(order.createdAt)), revenue: netRevenue, region: country && province ? `${country}-${province}`.toUpperCase() : "" });
+        scanned++;
+      }
+      hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
+      after = body.data?.orders?.pageInfo?.endCursor ?? null;
+      if (!after && hasNext) throw new Error("Shopify order pagination stopped unexpectedly.");
     }
-    hasNext = Boolean(body.data?.orders?.pageInfo?.hasNextPage);
-    after = body.data?.orders?.pageInfo?.endCursor ?? null;
-    if (!after && hasNext) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
 
   const savedExperiments = await prisma.geoExperiment.findMany({ where: { shop: session.shop }, orderBy: { updatedAt: "desc" }, take: 50 });
@@ -248,19 +259,26 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const savedExperimentsWithRuns = savedExperiments.map((experiment: any) => ({
     ...experiment, runs: savedRuns.filter((run: any) => run.experimentId === experiment.id),
   }));
-  const [providerSpend, manualSpend] = await Promise.all([
-    prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
-    prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
-  ]);
-  const mergedSpend = mergeDailySpend(
-    providerSpend.map((item: any) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.provider), amount: Number(item.spend) })),
-    manualSpend.map((item: any) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.channel), amount: Number(item.amount) })),
-  );
-  const spendPoints: SpendPoint[] = mergedSpend.points.map((point) => ({ date: point.date, channel: point.channel, spend: point.amount }));
+  let mergedSpend: ReturnType<typeof mergeDailySpend>;
+  let spendPoints: SpendPoint[];
+  if (measurementImport && importedData?.dailySpend?.length) {
+    spendPoints = importedData.dailySpend.map((point) => ({ date: point.date, channel: canonicalChannel(point.channel), spend: point.spend }));
+    mergedSpend = { points: spendPoints.map((point) => ({ date: point.date, channel: point.channel, amount: point.spend })), invalidRows: 0, manualRowsOverridden: 0 };
+  } else {
+    const [providerSpend, manualSpend] = await Promise.all([
+      prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: since }, currency } }),
+      prisma.marketingSpend.findMany({ where: { shop: session.shop, spendDate: { gte: since } } }),
+    ]);
+    mergedSpend = mergeDailySpend(
+      providerSpend.map((item: any) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.provider), amount: Number(item.spend) })),
+      manualSpend.map((item: any) => ({ date: dayKey(item.spendDate), channel: canonicalChannel(item.channel), amount: Number(item.amount) })),
+    );
+    spendPoints = mergedSpend.points.map((point) => ({ date: point.date, channel: point.channel, spend: point.amount }));
+  }
 
 
   const allDates: string[] = [];
-  for (let offset = 364; offset >= 0; offset--) { const date = new Date(now.getTime()); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
+  for (let offset = 364; offset >= 0; offset--) { const date = new Date(anchor.getTime()); date.setUTCDate(date.getUTCDate() - offset); allDates.push(dayKey(date)); }
   const holdoutStart = Math.floor(allDates.length * 0.8);
   const trainingEndDate = allDates[holdoutStart] ?? today;
   const channelNames = [...new Set(spendPoints.map((point) => point.channel))];
@@ -578,7 +596,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     decisionReady,
     decisionReasons,
     days: allDates.length,
-    orders: orders.length,
+    orders: measurementImport?.orderCount ?? orders.length,
     r2: fit?.r2 ?? null,
     posteriorDf: fit?.posteriorDf ?? null,
     adstockDecay: selectedAdstock,
@@ -713,6 +731,7 @@ export default function MeasurementLab() {
   ) : undefined;
   return <s-page heading="Marketing measurement lab">
     <s-section heading="Marketing mix modeling (MMM)">
+      <s-banner tone="info" heading={d.measurementSource === "historical_csv" ? "Using imported historical data" : "Using connected Shopify data"}>{d.measurementSource === "historical_csv" ? `MMM is using ${d.measurementImport?.orderCount ?? 0} imported Shopify orders and daily Meta/Google spend (${d.measurementImport?.startDate} to ${d.measurementImport?.endDate}). Imported data is isolated from live profit reporting. GeoLift still uses connected Shopify orders and requires a real experiment.` : "You can upload historical Shopify, Meta and Google CSV exports to run MMM against a merchant's prior-year data."} <s-button href="/app/measurement-import" variant="secondary">Historical data import</s-button></s-banner>
       <s-paragraph>Bayesian ridge marketing-mix regression estimates how channel spend relates to daily Shopify order totals using connected-provider and manual spend, channel-specific adstock decay rates selected using expanding-window rolling validation, saturation, linear trend, weekday effects and smooth annual seasonal controls.  Training-period spend VIF helps flag multicollinearity across all model controls.  The outcome uses Shopify current order total, which may include shipping and taxes; it is not net product sales. For a given day/channel, connected-provider spend takes precedence and manual spend for that same key is skipped to avoid double counting.</s-paragraph>
       {!d.model.available ? <s-banner tone="warning">{d.model.note} {!d.capped && "Connect ad accounts or enter historical marketing spend to build a usable time series."}</s-banner> : <>
         {!d.model.decisionReady && <s-banner tone="warning"><s-stack gap="base"><s-text>Exploratory results only — do not use these channel rankings as automated budget recommendations.</s-text>{d.model.decisionReasons.map((reason: string) => <s-text key={reason}>{reason}</s-text>)}</s-stack></s-banner>}
