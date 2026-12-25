@@ -24,5 +24,6 @@ const duplicated = orders + "\n1001,2025-01-01,100,10,USD,US,CA";
 const duplicateResult = parseHistoricalMeasurementCsvs({ ordersCsv: duplicated, metaCsv: meta, googleCsv: google });
 assert.equal(duplicateResult.orderCount, 3);
 assert.ok(duplicateResult.warnings.some((warning) => warning.includes("deduplicated")));
-assert.throws(() => parseHistoricalMeasurementCsvs({ ordersCsv: orders.replace("1002,2025-06-01,200", "1002,2025-06-02,200"), metaCsv: meta, googleCsv: google }), /Conflicting duplicate/);
+const conflicting = orders + "\n1001,2025-01-02,100,10,USD,US,CA";
+assert.throws(() => parseHistoricalMeasurementCsvs({ ordersCsv: conflicting, metaCsv: meta, googleCsv: google }), /Conflicting duplicate/);
 console.log("Historical Shopify, Meta and Google CSV import tests passed.");
