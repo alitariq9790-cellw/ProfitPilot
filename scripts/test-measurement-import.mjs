@@ -15,7 +15,7 @@ assert.equal(result.currency, "USD");
 assert.equal(result.dailyOrders.find((row) => row.date === "2025-01-01").revenue, 90);
 assert.equal(result.dailySpend.find((row) => row.channel === "Meta").spend, 90);
 assert.ok(!result.warnings.some((warning) => warning.includes("less than 11 months")));
-const shortOrders = orders.split("\\n").slice(0, 3).join("\\n");
+const shortOrders = orders.split("\n").slice(0, 3).join("\n");
 const shortResult = parseHistoricalMeasurementCsvs({ ordersCsv: shortOrders, metaCsv: meta, googleCsv: google });
 assert.ok(shortResult.warnings.some((warning) => warning.includes("less than 11 months")));
 assert.throws(() => parseHistoricalMeasurementCsvs({ ordersCsv: orders.replace("100,10", "100,120"), metaCsv: meta, googleCsv: google }), /Refund exceeds/);
