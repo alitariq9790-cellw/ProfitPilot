@@ -1,0 +1,95 @@
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useLoaderData } from "react-router";
+import { authenticate } from "../shopify.server";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import { forecastRevenue, detectGrowthAlerts } from "../lib/growth-forecast.server";
+import { getProfitSnapshot } from "../lib/profit.server";
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { admin, session } = await authenticate.admin(request);
+  const snapshot = await getProfitSnapshot(admin, session.shop, "30");
+  const start = new Date(Date.now() - 70 * 86400000);
+  const query = `#graphql
+    query ProfitPilotForecastOrders($after: String, $query: String!) {
+      orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: false, query: $query) {
+        edges { cursor node { createdAt cancelledAt currentSubtotalPriceSet { shopMoney { amount currencyCode } } } }
+        pageInfo { hasNextPage endCursor }
+      }
+      shop { currencyCode }
+    }`;
+  const daily = new Map<string, number>();
+  for (let offset = 0; offset < 70; offset++) {
+    const date = new Date(start.getTime() + offset * 86400000).toISOString().slice(0, 10);
+    daily.set(date, 0);
+  }
+  let after: string | null = null, hasMore = true, loaded = 0;
+  let currency = snapshot.currency;
+  while (hasMore && loaded < 10000) {
+    const response = await admin.graphql(query, { variables: { after, query: `created_at:>=${start.toISOString()}` } });
+    const body: any = await response.json();
+    if (body.errors?.length) throw new Error(body.errors.map((error: any) => error.message).join("; "));
+    currency = body.data?.shop?.currencyCode || currency;
+    const connection = body.data?.orders;
+    for (const edge of connection?.edges ?? []) {
+      const order = edge.node;
+      loaded++;
+      if (order.cancelledAt) continue;
+      const date = new Date(order.createdAt).toISOString().slice(0, 10);
+      const amount = Number(order.currentSubtotalPriceSet?.shopMoney?.amount ?? 0);
+      const orderCurrency = order.currentSubtotalPriceSet?.shopMoney?.currencyCode || currency;
+      if (daily.has(date) && orderCurrency === currency && Number.isFinite(amount) && amount >= 0) daily.set(date, (daily.get(date) ?? 0) + amount);
+    }
+    hasMore = Boolean(connection?.pageInfo?.hasNextPage);
+    after = connection?.pageInfo?.endCursor ?? null;
+    if (!after && hasMore) throw new Error("Forecast order pagination stopped unexpectedly.");
+  }
+  const points = [...daily.entries()].map(([date, revenue]) => ({ date, revenue, orders: 0 }));
+  const forecast = loaded >= 10000 && hasMore
+    ? { ...forecastRevenue(points), status: "insufficient_data" as const, reason: "The Shopify order safety limit was reached; this forecast is withheld because the history may be incomplete." }
+    : forecastRevenue(points);
+  const current = {
+    revenue: snapshot.revenue, estimatedProfit: snapshot.estimatedProfit, marginPercent: snapshot.storeMargin,
+    adSpend: snapshot.adSpend, newCustomers: 0, expenses: snapshot.expenseTotal,
+  };
+  const alerts = detectGrowthAlerts(current, null);
+  return {
+    currency, forecast, alerts, estimatedMarginPercent: snapshot.storeMargin,
+    projectedProfit: forecast.status === "ready" ? (forecast.projectedRevenue ?? 0) * snapshot.storeMargin / 100 : null,
+    loadedOrders: loaded, profitDataQuality: snapshot.profitDataQuality,
+  };
+};
+
+function money(value: number, currency: string) {
+  try { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value); }
+  catch { return value.toFixed(0) + " " + currency; }
+}
+
+export default function Forecasting() {
+  const data = useLoaderData<typeof loader>();
+  return <s-page heading="Forecasting & growth alerts">
+    <s-section>
+      <s-paragraph>Revenue projections use 56 consecutive days of Shopify order history, comparing the latest 28 days with the prior 28 days. Trend is dampened and a volatility range is shown. Profit is a directional estimate using the current recorded-cost margin; it is not a cash-flow statement or a guarantee.</s-paragraph>
+      {data.forecast.status === "ready" ? <>
+        <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base">
+          <s-grid-item><s-section heading="Projected next 30-day revenue"><s-heading>{money(data.forecast.projectedRevenue ?? 0, data.currency)}</s-heading></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Projected profit (estimate)"><s-heading>{data.projectedProfit == null ? "—" : money(data.projectedProfit, data.currency)}</s-heading></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Recent daily revenue"><s-heading>{money(data.forecast.recentDailyRevenue ?? 0, data.currency)}</s-heading></s-section></s-grid-item>
+          <s-grid-item><s-section heading="Trend vs prior 28 days"><s-heading>{(data.forecast.trendPercent ?? 0).toFixed(1)}%</s-heading></s-section></s-grid-item>
+        </s-grid>
+        <s-banner tone="info" heading="Forecast range">{money(data.forecast.lowerRevenue ?? 0, data.currency)} – {money(data.forecast.upperRevenue ?? 0, data.currency)} · volatility-based directional range, not a statistical guarantee.</s-banner>
+      </> : <s-banner tone="warning" heading="Not enough reliable history">{data.forecast.reason}</s-banner>}
+      <s-paragraph>{data.loadedOrders.toLocaleString()} orders checked · {data.profitDataQuality.status} · current margin {data.estimatedMarginPercent.toFixed(1)}%.</s-paragraph>
+    </s-section>
+    <s-section heading="Profit and efficiency alerts">
+      {data.alerts.length ? data.alerts.map((alert) => <s-banner key={alert.key} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>) : <s-banner tone="info">No current negative-profit signal. Period-over-period alerts will appear once comparison snapshots are available.</s-banner>}
+      <s-paragraph>Inventory reorder forecasting remains available in Inventory Intelligence. A true cash-flow forecast requires dated receivables, payout schedules and payable due dates; this page does not pretend estimated profit is cash available.</s-paragraph>
+    </s-section>
+    <s-section slot="aside" heading="Next actions">
+      <s-link href="/app/insights">Ask the AI growth assistant</s-link>
+      <s-link href="/app/measurement">Open MMM and incrementality lab</s-link>
+      <s-link href="/app/reports">Download executive report</s-link>
+      <s-link href="/app/inventory">Review inventory forecasts</s-link>
+    </s-section>
+  </s-page>;
+}
+export const headers: HeadersFunction = (args) => boundary.headers(args);
