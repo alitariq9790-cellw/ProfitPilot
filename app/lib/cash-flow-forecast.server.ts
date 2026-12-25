@@ -46,15 +46,18 @@ export function calculateCashFlowOutlook(input: CashFlowInput) {
           line.receivedQuantity > line.quantity || !validAmount(line.unitCost)) return lineSum;
       return lineSum + (line.quantity - line.receivedQuantity) * line.unitCost;
     }, 0);
+    const outstandingItems = order.lines.length === 0
+      ? order.subtotal
+      : lineTotal;
     const ratio = order.subtotal > 0
-      ? Math.min(1, lineTotal / order.subtotal)
-      : (lineTotal > 0 ? 1 : 0);
-    return sum + lineTotal + (order.freight + order.duties + order.otherCosts) * ratio;
+      ? Math.min(1, outstandingItems / order.subtotal)
+      : (outstandingItems > 0 ? 1 : 0);
+    return sum + outstandingItems + (order.freight + order.duties + order.otherCosts) * ratio;
   }, 0);
 
   const expenseRows = input.expenses.filter((row) =>
-    due(row.incurredAt) === false && row.incurredAt instanceof Date &&
-    Number.isFinite(row.incurredAt.getTime()) && row.incurredAt.getTime() < start &&
+    row.incurredAt instanceof Date && Number.isFinite(row.incurredAt.getTime()) &&
+    row.incurredAt.getTime() < start &&
     row.incurredAt.getTime() >= start - 30 * 86400000 && validAmount(row.amount));
   const trailingExpenses = expenseRows.reduce((sum, row) => sum + row.amount, 0);
   const projectedRecordedExpenses = trailingExpenses / 30 * horizonDays;
