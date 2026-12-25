@@ -25,7 +25,7 @@ function classify(source: string, medium: string, referrer: string) {
 }
 function normalizeWeights(weights: AttributionWeights): AttributionWeights {
   const values = [weights.first, weights.middle, weights.last];
-  if (values.some((value) => !Number.isFinite(value) || value < 0) || values.reduce((sum, value) => sum + value, 0) <= 0) return { first: 40, middle: 20, last: 40 };
+  if (values.some((value) => !Number.isFinite(value) || value < 0 || value > 100) || values.reduce((sum, value) => sum + value, 0) !== 100) return { first: 40, middle: 20, last: 40 };
   return weights;
 }
 /** Allocate an order across distinct campaigns in its observed consented journey. */
