@@ -12,7 +12,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const query = `#graphql
     query ProfitPilotForecastOrders($after: String, $query: String!) {
       orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: false, query: $query) {
-        edges { cursor node { createdAt cancelledAt currentSubtotalPriceSet { shopMoney { amount currencyCode } } } }
+        edges { cursor node { createdAt cancelledAt customer { id } currentSubtotalPriceSet { shopMoney { amount currencyCode } } } }
         pageInfo { hasNextPage endCursor }
       }
       shop { currencyCode }
@@ -24,6 +24,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
   let after: string | null = null, hasMore = true, loaded = 0;
   let currency = snapshot.currency;
+  const nowMs = Date.now();
+  const currentStartMs = nowMs - 30 * 86400000;
+  const previousStartMs = nowMs - 60 * 86400000;
+  const seenCustomers = new Set<string>();
+  const currentNewCustomers = new Set<string>();
+  const previousNewCustomers = new Set<string>();
   while (hasMore && loaded < 10000) {
     const response = await admin.graphql(query, { variables: { after, query: `created_at:>=${start.toISOString()}` } });
     const body: any = await response.json();
@@ -33,6 +39,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     for (const edge of connection?.edges ?? []) {
       const order = edge.node;
       loaded++;
+      const createdAtMs = new Date(order.createdAt).getTime();
+      const customerId = order.customer?.id ? String(order.customer.id) : null;
+      if (customerId && !seenCustomers.has(customerId)) {
+        seenCustomers.add(customerId);
+        if (createdAtMs >= currentStartMs) currentNewCustomers.add(customerId);
+        else if (createdAtMs >= previousStartMs) previousNewCustomers.add(customerId);
+      }
       if (order.cancelledAt) continue;
       const date = new Date(order.createdAt).toISOString().slice(0, 10);
       const amount = Number(order.currentSubtotalPriceSet?.shopMoney?.amount ?? 0);
@@ -44,6 +57,35 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (!after && hasMore) throw new Error("Forecast order pagination stopped unexpectedly.");
   }
   const points = [...daily.entries()].map(([date, revenue]) => ({ date, revenue, orders: 0 }));
+  const [adRows, expenseRows, previousSnapshot] = await Promise.all([
+    prisma.adSpendDaily.findMany({ where: { shop: session.shop, spendDate: { gte: new Date(previousStartMs) } }, select: { spendDate: true, spend: true, currency: true } }),
+    prisma.expense.findMany({ where: { shop: session.shop, incurredAt: { gte: new Date(previousStartMs) }, OR: [{ currencyCode: null }, { currencyCode: currency }] }, select: { incurredAt: true, amount: true } }),
+    prisma.profitTrendSnapshot.findFirst({ where: { shop: session.shop, rangeDays: 30, snapshotDate: { lte: new Date(nowMs - 21 * 86400000) } }, orderBy: { snapshotDate: "desc" } }),
+  ]);
+  const sumPeriod = (rows: Array<{ spendDate?: Date; incurredAt?: Date; spend?: number; amount?: number }>, start: number, end: number) =>
+    rows.reduce((sum, row) => {
+      const date = (row.spendDate ?? row.incurredAt)?.getTime() ?? 0;
+      const value = row.spend ?? row.amount ?? 0;
+      return date >= start && date < end && Number.isFinite(value) && value >= 0 ? sum + value : sum;
+    }, 0);
+  const currentMetrics = {
+    revenue: snapshot.revenue, estimatedProfit: snapshot.estimatedProfit, marginPercent: snapshot.storeMargin,
+    adSpend: sumPeriod(adRows.filter((row) => row.currency === currency), currentStartMs, nowMs),
+    newCustomers: currentNewCustomers.size,
+    expenses: sumPeriod(expenseRows, currentStartMs, nowMs),
+  };
+  const previousRevenue = [...daily.entries()].reduce((sum, [date, value]) => {
+    const dateMs = new Date(date + "T00:00:00.000Z").getTime();
+    return dateMs >= previousStartMs && dateMs < currentStartMs ? sum + value : sum;
+  }, 0);
+  const previousMetrics = previousSnapshot ? {
+    revenue: previousRevenue,
+    estimatedProfit: previousSnapshot.estimatedProfit,
+    marginPercent: previousSnapshot.margin,
+    adSpend: sumPeriod(adRows.filter((row) => row.currency === currency), previousStartMs, currentStartMs),
+    newCustomers: previousNewCustomers.size,
+    expenses: sumPeriod(expenseRows, previousStartMs, currentStartMs),
+  } : null;
   const forecast = loaded >= 10000 && hasMore
     ? { ...forecastRevenue(points), status: "insufficient_data" as const, reason: "The Shopify order safety limit was reached; this forecast is withheld because the history may be incomplete." }
     : forecastRevenue(points);
@@ -51,9 +93,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     revenue: snapshot.revenue, estimatedProfit: snapshot.estimatedProfit, marginPercent: snapshot.storeMargin,
     adSpend: snapshot.adSpend, newCustomers: 0, expenses: snapshot.expenseTotal,
   };
-  const alerts = detectGrowthAlerts(current, null);
+  const alerts = detectGrowthAlerts(currentMetrics, previousMetrics);
   return {
-    currency, forecast, alerts, estimatedMarginPercent: snapshot.storeMargin,
+    currency, forecast, alerts, comparisonReady: Boolean(previousMetrics), estimatedMarginPercent: snapshot.storeMargin,
     projectedProfit: forecast.status === "ready" ? (forecast.projectedRevenue ?? 0) * snapshot.storeMargin / 100 : null,
     loadedOrders: loaded, profitDataQuality: snapshot.profitDataQuality,
   };
