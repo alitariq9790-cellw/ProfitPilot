@@ -8,6 +8,8 @@ const extensionPackage = JSON.parse(await readFile(new URL("../extensions/profit
 
 assert.match(manifest, /type = "web_pixel_extension"/);
 assert.match(manifest, /runtime_context = "strict"/);
+const uidMatch = manifest.match(/^uid = "([^"]+)"$/m);
+assert.ok(!uidMatch || /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{20}$/i.test(uidMatch[1]), "extension UID must be Shopify-generated or left for Shopify CLI to generate");
 assert.match(manifest, /analytics = true/);
 assert.match(manifest, /marketing = true/);
 assert.match(manifest, /sale_of_data = "disabled"/);
