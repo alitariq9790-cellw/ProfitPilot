@@ -571,6 +571,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     severeVifCount: channelVifs.filter((value) => value !== null && value >= 10).length,
     adstockValidationFolds,
     adstockValidationWape,
+    dataQualityWarningCount: revenueSpikes.length + spendSpikes.length + mergedSpend.invalidRows,
   });
   const model = {
     available: modelAvailable,
