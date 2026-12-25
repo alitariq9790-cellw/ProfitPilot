@@ -72,6 +72,9 @@ jobs:
       - name: Ad platform pagination and normalization tests
         if: always()
         run: npm run test:ad-platform-normalization
+      - name: Scheduled executive report tests
+        if: always()
+        run: npm run test:scheduled-report
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials

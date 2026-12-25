@@ -755,3 +755,18 @@ model MeasurementImport {
   updatedAt    DateTime @updatedAt
   @@index([shop, updatedAt])
 }
+
+
+model ScheduledExecutiveReport {
+  id             String   @id @default(cuid())
+  shop           String   @unique
+  recipientEmail String
+  cadence        String   @default("weekly")
+  currency       String
+  enabled        Boolean  @default(true)
+  lastSentAt     DateTime?
+  lastError      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([enabled, lastSentAt])
+}
