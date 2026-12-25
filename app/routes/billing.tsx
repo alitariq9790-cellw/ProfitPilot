@@ -9,8 +9,8 @@ const require = createRequire(import.meta.url);
 const Safepay = require("@sfpy/node-core");
 
 const plans = {
-  foundation: { code: "foundation", name: "Foundation", planId: process.env.SAFEPAY_FOUNDATION_PLAN_ID || "", amount: Number(process.env.BILLING_FOUNDATION_USD_CENTS || 0) },
-  automate: { code: "automate", name: "Automate", planId: process.env.SAFEPAY_AUTOMATE_PLAN_ID || "", amount: Number(process.env.BILLING_AUTOMATE_USD_CENTS || 0) },
+  foundation: { code: "foundation", name: "Foundation", planId: process.env.SAFEPAY_FOUNDATION_PLAN_ID || "", amount: 23900 },
+  automate: { code: "automate", name: "Automate", planId: process.env.SAFEPAY_AUTOMATE_PLAN_ID || "", amount: 54900 },
 } as const;
 function environment() { return process.env.SAFEPAY_ENV === "production" ? "production" : "sandbox"; }
 function configured() {
@@ -87,7 +87,7 @@ export default function BillingPage() {
   return <main style={{ minHeight: "100vh", background: "#0c1020", color: "#f7f7fb", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
       <a href="/" style={{ color: "#b6a9ff", textDecoration: "none" }}>← ProfitPilot</a>
-      <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1>
+      <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1><p style={{ color: "#dce5f7", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
       <p style={{ color: "#aeb4c7" }}>Choose a monthly ProfitPilot subscription. Card details are handled by Safepay's hosted checkout, not stored by ProfitPilot.</p>
       {!paymentsEnabled && <p role="status" style={{ padding: 14, border: "1px solid #8c6a32", borderRadius: 10, color: "#ffd995" }}>Pricing preview is available. Payments are disabled in test mode, so no charge can be made.</p>}
       {paymentsEnabled && !isConfigured && <p role="status" style={{ padding: 14, border: "1px solid #8c6a32", borderRadius: 10, color: "#ffd995" }}>Checkout is enabled by configuration but is not ready. Add approved Safepay credentials, monthly plan IDs and matching prices before accepting payments.</p>}
@@ -103,7 +103,7 @@ export default function BillingPage() {
         </div>
         <button type="submit" disabled={!ready} style={{ padding: 16, border: 0, borderRadius: 9, background: ready ? "#a99bff" : "#51566a", color: "#111326", fontWeight: 800, cursor: ready ? "pointer" : "not-allowed" }}>Continue to secure recurring card checkout →</button>
       </Form>
-      <p style={{ color: "#7f879e", fontSize: 12, marginTop: 24 }}>Checkout provider: Safepay. ProfitPilot never stores card numbers or CVV. Subscription activation and renewal status are confirmed by signed Safepay webhooks—not by the browser redirect.</p>
+      <p style={{ color: "#aeb4c7", fontSize: 13, marginTop: 16 }}>Need a ProfitPilot account? <a href="/account/signup" style={{ color: "#b6a9ff" }}>Create your account</a> · <a href="/account/login" style={{ color: "#b6a9ff" }}>Already registered? Sign in</a></p><p style={{ color: "#7f879e", fontSize: 12, marginTop: 24 }}>Checkout provider: Safepay. ProfitPilot never stores card numbers or CVV. Subscription activation and renewal status are confirmed by signed Safepay webhooks—not by the browser redirect.</p>
     </div>
   </main>;
 }

@@ -40,7 +40,7 @@ export default function AccountLogin() {
             <input id="password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" disabled />
             <button type="button" disabled className={styles.submit}>Account sign-in coming soon <span>→</span></button>
           </form>
-          <div className={styles.divider}><span>OTHER ACCESS OPTIONS</span></div>
+          <p className={styles.footnote}>New to ProfitPilot? <a href="/account/signup">Create an account</a></p><div className={styles.divider}><span>OTHER ACCESS OPTIONS</span></div>
           <a className={styles.secondary} href="/auth/login">Shopify merchant? Continue with Shopify <span>↗</span></a>
           <a className={styles.secondary} href="/demo">Explore the Foundation / Automate demo <span>↗</span></a>
           <p className={styles.footnote}>Already have a subscription? Account access will be enabled when the secure account system is connected. Your subscription and Shopify merchant authorization are separate.</p>

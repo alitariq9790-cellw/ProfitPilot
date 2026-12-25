@@ -24,7 +24,7 @@ export default function Home() {
     <header className={styles.header}>
       <a className={styles.brand} href="/" aria-label="ProfitPilot home"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a>
       <nav className={styles.nav} aria-label="Main navigation"><a href="#platform">Platform</a><a href="#measurement">Measurement</a><a href="#workflow">How it works</a><a href="#faq">FAQ</a><a href="/billing">Pricing</a></nav>
-      <div className={styles.headerActions}><a className={styles.signIn} href="/demo">Try demo</a><a className={styles.signIn} href="/account/login">Account sign in</a><a className={styles.signIn} href="/auth/login">Shopify sign in</a><a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a></div>
+      <div className={styles.headerActions}><a className={styles.signIn} href="/demo">Try demo</a><a className={styles.signIn} href="/account/login">Account sign in</a><a className={styles.signIn} href="/account/signup">Sign up</a><a className={styles.signIn} href="/auth/login">Shopify sign in</a><a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a></div>
     </header>
 
     <section className={styles.hero}>
