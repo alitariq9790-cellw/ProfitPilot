@@ -67,10 +67,16 @@ export type MmmDecisionDiagnostics = {
   severeVifCount: number;
   adstockValidationFolds: number;
   adstockValidationWape: number | null;
+  dataQualityWarningCount?: number;
 };
 
 export function evaluateMmmDecisionReadiness(input: MmmDecisionDiagnostics) {
+  const diagnosticCounts = [input.unstableRankingCount, input.bootstrapUncertainCount, input.unstablePriorCount, input.highCorrelationCount, input.severeVifCount];
   const reasons = [
+    ...(diagnosticCounts.some((value) => !Number.isInteger(value) || value < 0) ? ["One or more model stability diagnostic counts are invalid; decision readiness is blocked."] : []),
+    ...((input.dataQualityWarningCount !== undefined && (!Number.isInteger(input.dataQualityWarningCount) || input.dataQualityWarningCount < 0)) ? ["The data-quality warning count is invalid; decision readiness is blocked."] : []),
+    ...((input.dataQualityWarningCount ?? 0) > 0 ? ["Revenue or advertising-spend data-quality anomalies must be reviewed before budget decisions."] : []),
+    ...(!Number.isInteger(input.adstockValidationFolds) || input.adstockValidationFolds < 2 ? ["Adstock validation fold count is invalid or insufficient."] : []),
     ...(!input.modelAvailable ? ["The underlying Shopify revenue or spend data is incomplete or insufficient."] : []),
     ...(input.mmmBeatsBaseline !== true ? ["MMM must outperform the best simple holdout baseline before channel estimates are used for budget decisions."] : []),
     ...(input.baselineImprovementPercent === null || !Number.isFinite(input.baselineImprovementPercent) || input.baselineImprovementPercent < 5 ? ["Predictive improvement over the best baseline is missing or below the 5% minimum."] : []),
@@ -84,7 +90,7 @@ export function evaluateMmmDecisionReadiness(input: MmmDecisionDiagnostics) {
     ...(input.unstablePriorCount > 0 ? ["One or more channel estimates are sensitive to the Bayesian prior."] : []),
     ...(input.highCorrelationCount > 0 ? ["Channel spend is highly correlated, making separate channel contributions difficult to distinguish."] : []),
     ...(input.severeVifCount > 0 ? ["At least one channel has severe multicollinearity (VIF ≥ 10)."] : []),
-    ...(input.adstockValidationFolds < 2 || input.adstockValidationWape === null ? ["Insufficient rolling-origin validation to select adstock reliably."] : []),
+    ...(input.adstockValidationFolds < 2 || input.adstockValidationWape === null || !Number.isFinite(input.adstockValidationWape) || input.adstockValidationWape < 0 || input.adstockValidationWape >= 100 ? ["Insufficient or invalid rolling-origin validation to select adstock reliably."] : []),
   ];
   return { decisionReady: input.modelAvailable && reasons.length === 0, reasons };
 }
