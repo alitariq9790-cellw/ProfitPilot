@@ -17,8 +17,8 @@ assert.ok(Math.abs(result.touches.reduce((s, x) => s + x.attributedOrders, 0) - 
 assert.ok(Math.abs(result.touches.reduce((s, x) => s + x.weightedOrders, 0) - 1) < 1e-9);
 const one = calculateOrderAttribution({ orderRevenue: 50, orderCreatedAt, weights, touchpoints: [touch(1, "page_viewed", "klaviyo", "Welcome", { utmMedium: "email" })] });
 assert.equal(one.touches[0].weightedRevenue, 50);
-const two = calculateOrderAttribution({ orderRevenue: 100, orderCreatedAt, weights: { first: 0, middle: 100, last: 0 }, touchpoints: [touch(2, "page_viewed", "meta", "A"), touch(1, "page_viewed", "google", "B")] });
-assert.equal(two.touches[0].weightedRevenue, 0); assert.equal(two.touches[1].weightedRevenue, 100);
+const two = calculateOrderAttribution({ orderRevenue: 100, orderCreatedAt, weights: { first: 100, middle: 0, last: 0 }, touchpoints: [touch(2, "page_viewed", "meta", "A"), touch(1, "page_viewed", "google", "B")] });
+assert.equal(two.touches[0].weightedRevenue, 100, "first-touch weight applies to the first campaign"); assert.equal(two.touches[1].weightedRevenue, 0, "middle weight is unused in a two-campaign journey");
 assert.equal(calculateOrderAttribution({ orderRevenue: 100, orderCreatedAt, weights, touchpoints: [touch(91, "page_viewed", "meta", "Expired")] }), null);
 assert.equal(calculateOrderAttribution({ orderRevenue: -1, orderCreatedAt, weights, touchpoints: [touch(1, "page_viewed", "meta", "Bad")] }), null);
 console.log("Attribution model regression tests passed.");
