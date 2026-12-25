@@ -770,3 +770,62 @@ model ScheduledExecutiveReport {
   updatedAt      DateTime @updatedAt
   @@index([enabled, lastSentAt])
 }
+
+
+model ReturnIntelligenceCase {
+  id          String   @id @default(cuid())
+  shop        String
+  externalRef String
+  orderId     String?
+  orderName   String?
+  sku         String?
+  reason      String
+  resolution  String   @default("refund")
+  amount      Float    @default(0)
+  currency    String
+  status      String   @default("open")
+  notes       String?
+  occurredAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([shop, externalRef])
+  @@index([shop, occurredAt])
+  @@index([shop, reason])
+}
+
+model SupplierPerformanceEvent {
+  id             String   @id @default(cuid())
+  shop           String
+  supplierId     String
+  purchaseOrderId String?
+  eventType      String
+  severity       String   @default("medium")
+  costImpact     Float    @default(0)
+  currency       String
+  notes          String?
+  occurredAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  @@index([shop, supplierId, occurredAt])
+  @@index([shop, eventType])
+}
+
+model ChargebackCase {
+  id            String   @id @default(cuid())
+  shop          String
+  externalRef   String
+  orderId       String?
+  orderName     String?
+  reason        String
+  amount        Float
+  feeAmount     Float    @default(0)
+  currency      String
+  status        String   @default("needs_evidence")
+  dueAt         DateTime?
+  outcome       String?
+  evidenceNotes String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@unique([shop, externalRef])
+  @@index([shop, status, dueAt])
+  @@index([shop, orderId])
+}

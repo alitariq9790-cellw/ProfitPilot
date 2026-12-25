@@ -81,6 +81,9 @@ jobs:
       - name: Profit growth tools regression tests
         if: always()
         run: npm run test:profit-growth-tools
+      - name: Operations intelligence regression tests
+        if: always()
+        run: npm run test:operations-intelligence
       - name: QuickBooks financial normalization tests
         if: always()
         run: npm run test:quickbooks-financials

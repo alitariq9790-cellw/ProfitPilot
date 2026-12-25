@@ -58,7 +58,8 @@
     "test:ad-platform-normalization": "node --experimental-strip-types scripts/test-ad-platform-normalization.mjs",
     "test:scheduled-report": "node --experimental-strip-types scripts/test-scheduled-report.mjs",
     "test:cash-flow-forecast": "node --experimental-strip-types scripts/test-cash-flow-forecast.mjs",
-    "test:profit-growth-tools": "node --experimental-strip-types scripts/test-profit-growth-tools.mjs"
+    "test:profit-growth-tools": "node --experimental-strip-types scripts/test-profit-growth-tools.mjs",
+    "test:operations-intelligence": "node --experimental-strip-types scripts/test-operations-intelligence.mjs"
   },
   "type": "module",
   "engines": {
