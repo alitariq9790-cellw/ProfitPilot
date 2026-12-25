@@ -109,3 +109,16 @@
   .workspace .chartGrid>.panel{min-height:unset;padding:20px}
   .workspace .trendChart{height:165px}
 }
+
+/* Accessible metric drilldowns: native disclosure controls work with mouse, touch and keyboard. */
+.workspace .metricDetail{min-width:0;border:1px solid #dce4ef;border-radius:13px;background:#fff;box-shadow:0 5px 18px rgba(20,45,77,.045);overflow:hidden}
+.workspace .metricDetail[open]{border-color:#9eb4d0;box-shadow:0 7px 22px rgba(20,45,77,.08)}
+.workspace .metricDetail>summary{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:130px;padding:18px;list-style:none;cursor:pointer}
+.workspace .metricDetail>summary::-webkit-details-marker{display:none}
+.workspace .metricDetail>summary:focus-visible{outline:3px solid #8aa9d2;outline-offset:-3px}
+.workspace .metricDetail>summary:after{content:"＋";position:absolute;right:16px;top:14px;color:#315f96;font-size:17px;font-weight:700}
+.workspace .metricDetail[open]>summary:after{content:"−"}
+.workspace .metricDetail>summary em{margin-top:2px;color:#315f96;font-size:10px;font-style:normal;font-weight:700}
+.workspace .metricBreakdown{padding:0 18px 16px;border-top:1px solid #e6ebf2;color:#405875;font-size:11px;line-height:1.6}
+.workspace .metricBreakdown b{display:block;margin-top:12px;color:#24466f;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.workspace .metricBreakdown p{margin:4px 0 0}
