@@ -132,7 +132,7 @@ export function parseHistoricalMeasurementCsvs(input: {
   const warnings: string[] = [];
   if (orderDays < 330) warnings.push("Shopify order history covers less than 11 months; a 12-month MMM validation is not available.");
   if (duplicateOrders) warnings.push(`${duplicateOrders} repeated Shopify order row(s) were deduplicated by order ID.`);
-  if (!countryCol || !provinceCol) warnings.push("Shipping region columns are incomplete; this dataset cannot support geographic incrementality analysis.");
+  if (countryCol < 0 || provinceCol < 0) warnings.push("Shipping region columns are incomplete; this dataset cannot support geographic incrementality analysis.");
   if (refundCol < 0) warnings.push("No refund column was found; imported revenue may not be refund-adjusted.");
   return {
     currency, startDate, endDate, orderCount: orders.size, spendRowCount: spendRows.length,
