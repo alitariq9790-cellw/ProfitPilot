@@ -19,9 +19,9 @@ const money = (value: number, currency: string) => {
 
 export default function OrderProfitability() {
   const data = useLoaderData<typeof loader>();
-  const completeOrders = data.orderContributions.filter((order) => order.costComplete).length;
+  const completeOrders = data.orderContributions.filter((order: any) => order.costComplete).length;
   const incompleteOrders = data.orderContributions.length - completeOrders;
-  const contributionTotal = data.orderContributions.reduce((sum, order) => sum + order.contribution, 0);
+  const contributionTotal = data.orderContributions.reduce((sum: number, order: any) => sum + order.contribution, 0);
   return <s-page heading="Order-level profitability">
     <s-section>
       <s-paragraph>Estimated order contribution after net product sales, customer-paid shipping, known COGS, order-linked shipping charges, direct payment fees, and allocated advertising/unlinked payment fees. Allocations are estimates, not verified order-level ad attribution. Other unlinked overhead, taxes and duties are excluded.</s-paragraph>
@@ -38,7 +38,7 @@ export default function OrderProfitability() {
         <s-grid-item><s-section heading="Orders with complete COGS"><s-heading>{completeOrders} / {data.orderContributions.length}</s-heading></s-section></s-grid-item>
       </s-grid>
       <s-banner tone={data.profitDataQuality.status === "Good source coverage" ? "success" : "warning"}>{data.profitDataQuality.status}. This measures source coverage, not audited accounting accuracy.</s-banner>
-      {data.profitDataQuality.issues.map((issue) => <s-paragraph key={issue}>• {issue}</s-paragraph>)}
+      {data.profitDataQuality.issues.map((issue: string) => <s-paragraph key={issue}>• {issue}</s-paragraph>)}
       {data.reachedSafetyLimit && <s-banner tone="warning">The order query reached its safety limit; this period may be incomplete.</s-banner>}
     </s-section>
     <s-section heading="Order contribution ranking">
@@ -47,7 +47,7 @@ export default function OrderProfitability() {
         <s-table-header-row>
           <s-table-header listSlot="primary">Order</s-table-header><s-table-header>Date</s-table-header><s-table-header>Net sales</s-table-header><s-table-header>COGS</s-table-header><s-table-header>Ad allocation</s-table-header><s-table-header>Shipping cost</s-table-header><s-table-header>Payment fees</s-table-header><s-table-header>Contribution</s-table-header><s-table-header>Margin</s-table-header><s-table-header>Data status</s-table-header>
         </s-table-header-row>
-        <s-table-body>{data.orderContributions.map((order) => <s-table-row key={order.id}>
+        <s-table-body>{data.orderContributions.map((order: any) => <s-table-row key={order.id}>
           <s-table-cell>{order.name}</s-table-cell>
           <s-table-cell>{new Date(order.createdAt).toLocaleDateString()}</s-table-cell>
           <s-table-cell>{money(order.revenue + order.shippingRevenue, data.currency)}</s-table-cell>

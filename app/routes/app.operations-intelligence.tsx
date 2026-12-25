@@ -101,7 +101,6 @@ export const action=async({request}:ActionFunctionArgs)=>{
 
 export default function OperationsIntelligence(){
  const d=useLoaderData<typeof loader>();const result=useActionData<typeof action>();
- const FormCard=({title,children}:{title:string,children:React.ReactNode})=><s-section heading={title}><Form method="post">{children}</Form></s-section>;
  return <s-page heading="Operations & financial control">
   {result&&<s-section><s-banner tone={result.ok?"success":"critical"}>{result.message}</s-banner></s-section>}
   <s-section heading="Financial reconciliation">
