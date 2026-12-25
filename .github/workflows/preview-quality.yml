@@ -93,6 +93,9 @@ jobs:
       - name: Attribution model regression tests
         if: always()
         run: npm run test:attribution-model
+      - name: Shopify attribution pixel extension contract tests
+        if: always()
+        run: npm run test:attribution-pixel
       - name: Vercel production build
         if: always()
         run: VERCEL=1 npm run build
