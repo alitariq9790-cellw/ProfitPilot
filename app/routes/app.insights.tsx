@@ -41,7 +41,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       else { item.previousSpend += row.spend; item.previousPurchaseValue += row.purchaseValue; }
       campaignSummary.set(key, item);
     }
-    const marketingContext = [...campaignSummary.values()].sort((a,b) => b.currentSpend - a.currentSpend).slice(0, 15).map((item) => ({ ...item, currentRoas: item.currentSpend > 0 ? item.currentPurchaseValue / item.currentSpend : null, previousRoas: item.previousSpend > 0 ? item.previousPurchaseValue / item.previousSpend : null }));
+    const percentChange = (current: number, previous: number) => previous > 0 ? Number(((current / previous - 1) * 100).toFixed(1)) : null;
+    const marketingContext = [...campaignSummary.values()].sort((a,b) => b.currentSpend - a.currentSpend).slice(0, 15).map((item) => {
+      const currentRoas = item.currentSpend > 0 ? item.currentPurchaseValue / item.currentSpend : null;
+      const previousRoas = item.previousSpend > 0 ? item.previousPurchaseValue / item.previousSpend : null;
+      return { ...item, currentRoas, previousRoas,
+        spendChangePercent: percentChange(item.currentSpend, item.previousSpend),
+        purchaseValueChangePercent: percentChange(item.currentPurchaseValue, item.previousPurchaseValue),
+        roasChangePercent: currentRoas != null && previousRoas != null ? percentChange(currentRoas, previousRoas) : null };
+    });
     const context = {
       reportingPeriod: "Last 30 days, compared with the preceding 30 days where advertising data exists",
       attributionCoverage: { consentedPixelTouchpointsLast30Days: touchpointCount },
@@ -61,6 +69,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       missingCostLines: data.missingCostLines,
       profitDataQuality: data.profitDataQuality,
       alerts: data.alerts,
+      ruleBasedInsights: data.insights,
       topProducts: data.products.slice(0, 12).map((product: any) => ({
         product: product.title,
         variant: product.variantTitle,
@@ -86,7 +95,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       body: JSON.stringify({
         systemInstruction: {
           parts: [{
-            text: "You are ProfitPilot's careful Shopify business analyst. Analyze store profitability, product economics, marketing efficiency, Meta campaign performance and attribution coverage using only supplied data. Compare current and prior periods only where both are present. Keep Meta-attributed purchase value distinct from Shopify revenue and profit. Never invent missing costs, revenue, campaign results, forecasts, or integrations. Clearly label estimates and assumptions. If data is incomplete, explain what is missing. Give practical, prioritized actions and identify which actions require merchant approval. Do not claim to execute changes, provide accounting certification, or guarantee results. Keep the answer concise and readable.",
+            text: "You are ProfitPilot's careful ecommerce growth analyst. Use only supplied store, finance and advertising data. Structure every answer as: (1) What changed, with period-over-period figures; (2) Why it may have changed, separating observed evidence from hypotheses; (3) Three prioritized actions with expected mechanism and risk; (4) Missing data that could change the conclusion. Keep Meta-attributed value distinct from Shopify revenue and profit. Never invent costs, campaign results, forecasts or integrations. Do not claim causality from correlation. Label estimates and assumptions, and require merchant approval before external actions. Do not claim to execute changes, provide accounting certification or guarantee results. Keep the answer concise.",
           }],
         },
         contents: [{

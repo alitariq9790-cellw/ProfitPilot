@@ -37,6 +37,20 @@ const features = [
     action: "Open analytics workbench",
   },
   {
+    title: "Revenue forecasting and profit alerts",
+    status: "Directional forecasting · comparison alerts",
+    detail: "Project revenue from consecutive Shopify history, surface falling margins, rising blended CAC, unusual expenses and ad spend outpacing revenue. Forecast ranges are directional and profit uses the current recorded-cost margin.",
+    href: "/app/forecast",
+    action: "Open forecasts and alerts",
+  },
+  {
+    title: "Executive reporting and scheduled email",
+    status: "CSV exports · recurring email setup",
+    detail: "Download profit-and-loss CSV reports, use custom analytics workspaces, and configure daily or weekly executive summaries. Email delivery requires Resend sender verification and Vercel environment secrets.",
+    href: "/app/scheduled-reports",
+    action: "Schedule executive reports",
+  },
+  {
     title: "Marketing, carrier and financial integrations",
     status: "Shopify connected · ad connections optional",
     detail: "Connect advertising accounts, Shippo or EasyPost tracking, Stripe payout reporting and Plaid bank transactions. Provider API keys, account eligibility and permissions are required.",
@@ -52,8 +66,8 @@ const features = [
   },
   {
     title: "Multi-store and business intelligence",
-    status: "Business intelligence available · multi-store planned",
-    detail: "Use product profitability, customer cohorts, P&L reports and marketing analytics for the connected Shopify store. A consolidated multi-store portfolio is not enabled yet.",
+    status: "Multi-store analytics available",
+    detail: "Link multiple Shopify stores to a merchant account and review individual stores or consolidated currency-separated performance, alongside customer cohorts and P&L reports.",
     href: "/app/customers",
     action: "Open customer intelligence",
   },
@@ -83,6 +97,8 @@ export default function GrowthIntelligence() {
         <s-paragraph>Multi-store reporting, fully editable dashboard widgets and automatic execution of external AI actions require further development. No unavailable integration is represented as connected.</s-paragraph>
         <s-link href="/app/insights">Open AI Profit Manager</s-link>
         <s-link href="/app/reports">Open Profit &amp; Loss reports</s-link>
+        <s-link href="/app/forecast">Open forecasting and alerts</s-link>
+        <s-link href="/app/scheduled-reports">Schedule executive emails</s-link>
         <s-link href="/app/marketing">Open Marketing Analytics</s-link>
         <s-link href="/app/operations">Open supplier and payout operations</s-link>
         <s-link href="/app/integrations">Open carrier and financial integrations</s-link>
