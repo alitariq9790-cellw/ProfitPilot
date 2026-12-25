@@ -3,6 +3,7 @@ import { Form, useActionData, useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
+import { calculateOrderAttribution } from "../lib/attribution-model.server";
 
 const ORDERS_QUERY = `#graphql
   query AttributionOrders($after: String, $query: String!) {
@@ -113,41 +114,32 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let journeyOrderCount = 0, totalJourneyDays = 0, totalJourneyTouches = 0;
   const weights = { first: pixelConfig?.firstTouchWeight ?? 40, middle: pixelConfig?.middleTouchWeight ?? 20, last: pixelConfig?.lastTouchWeight ?? 40 };
   for (const order of orderRefs) {
-    // Only credit consented touchpoints that happened before the order and inside the 90-day lookback.
-    const lookbackStart = new Date(order.createdAt.getTime() - 90 * 86400000);
-    const journey = (touchpointsByOrder.get(order.id) ?? []).filter((touch) => touch.occurredAt >= lookbackStart && touch.occurredAt <= order.createdAt && touch.eventName !== "checkout_completed");
-    const distinct = new Map<string, { channel: string; campaign: string }>();
-    for (const touch of journey) {
-      
-      const channel = classify(touch.utmSource ?? "", touch.utmMedium ?? "", touch.referrer ?? "");
-      const campaign = touch.utmCampaign || (touch.utmSource ? `${touch.utmSource} (no campaign)` : channel === "Unattributed" ? "Direct / unattributed" : touch.referrer || channel);
-      const key = `${channel.toLowerCase()}::${campaign.toLowerCase()}`;
-      if (!distinct.has(key)) distinct.set(key, { channel, campaign });
-    }
-    const touches = [...distinct.entries()];
-    if (!touches.length) continue;
-    const path = touches.map(([, item]) => item.channel + " · " + item.campaign).join(" → ");
-    const firstEligibleTouch = journey[0];
-    const conversionDays = firstEligibleTouch ? Math.max(0, (order.createdAt.getTime() - firstEligibleTouch.occurredAt.getTime()) / 86400000) : 0;
-    const pathRow = journeyPathMap.get(path) || { path, orders: 0, revenue: 0, conversionDays: 0, touchCount: 0 };
-    pathRow.orders += 1; pathRow.revenue += order.revenue; pathRow.conversionDays += conversionDays; pathRow.touchCount += journey.length;
-    journeyPathMap.set(path, pathRow);
-    journeyOrderCount += 1; totalJourneyDays += conversionDays; totalJourneyTouches += journey.length;
-    const credit = order.revenue / touches.length;
-    touches.forEach(([key, item], index) => {
-      const row = multiTouchMap.get(key) ?? { key, channel: item.channel, campaign: item.campaign, firstTouchRevenue: 0, lastTouchRevenue: 0, linearRevenue: 0, weightedRevenue: 0, attributedOrders: 0, weightedOrders: 0, touchpoints: 0 };
-      if (index === 0) row.firstTouchRevenue += order.revenue;
-      if (index === touches.length - 1) row.lastTouchRevenue += order.revenue;
-      row.linearRevenue += credit;
-      const positionalWeights = touches.length === 1 ? [100] : touches.length === 2 ? [weights.first, weights.last] : [weights.first, ...Array(touches.length - 2).fill(weights.middle / (touches.length - 2)), weights.last];
-      const weightTotal = positionalWeights.reduce((sum, value) => sum + value, 0);
-      const weightedShare = weightTotal > 0 ? positionalWeights[index] / weightTotal : 1 / touches.length;
-      row.weightedRevenue += order.revenue * weightedShare;
-      row.attributedOrders += 1 / touches.length;
-      row.weightedOrders += weightedShare;
-      row.touchpoints += journey.length;
-      multiTouchMap.set(key, row);
+    const result = calculateOrderAttribution({
+      orderRevenue: order.revenue, orderCreatedAt: order.createdAt,
+      touchpoints: touchpointsByOrder.get(order.id) ?? [], weights, lookbackDays: 90,
     });
+    if (!result) continue;
+    const path = result.touches.map((item) => item.channel + " · " + item.campaign).join(" → ");
+    const pathRow = journeyPathMap.get(path) || { path, orders: 0, revenue: 0, conversionDays: 0, touchCount: 0 };
+    pathRow.orders += 1; pathRow.revenue += order.revenue;
+    pathRow.conversionDays += result.conversionDays; pathRow.touchCount += result.touchpointCount;
+    journeyPathMap.set(path, pathRow);
+    journeyOrderCount += 1; totalJourneyDays += result.conversionDays; totalJourneyTouches += result.touchpointCount;
+    for (const credit of result.touches) {
+      const row = multiTouchMap.get(credit.key) ?? {
+        key: credit.key, channel: credit.channel, campaign: credit.campaign,
+        firstTouchRevenue: 0, lastTouchRevenue: 0, linearRevenue: 0,
+        weightedRevenue: 0, attributedOrders: 0, weightedOrders: 0, touchpoints: 0,
+      };
+      row.firstTouchRevenue += credit.firstTouchRevenue;
+      row.lastTouchRevenue += credit.lastTouchRevenue;
+      row.linearRevenue += credit.linearRevenue;
+      row.weightedRevenue += credit.weightedRevenue;
+      row.attributedOrders += credit.attributedOrders;
+      row.weightedOrders += credit.weightedOrders;
+      row.touchpoints += credit.touchpoints;
+      multiTouchMap.set(credit.key, row);
+    }
   }
   const multiTouch = [...multiTouchMap.values()].sort((a, b) => b.linearRevenue - a.linearRevenue);
   const journeyPaths = [...journeyPathMap.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 20).map((row) => ({ ...row, averageConversionDays: row.orders ? row.conversionDays / row.orders : 0, averageTouchpoints: row.orders ? row.touchCount / row.orders : 0 }));
