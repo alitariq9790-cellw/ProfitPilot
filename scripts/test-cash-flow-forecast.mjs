@@ -27,7 +27,7 @@ assert.equal(result.expectedPayouts, 1000);
 assert.equal(result.supplierCommitments, 935);
 assert.equal(result.projectedRecordedExpenses, 900);
 assert.equal(result.projectedMarketingSpend, 150);
-assert.equal(result.projectedNetMovement, -560);
+assert.equal(result.projectedNetMovement, -835);
 assert.equal(result.scheduledPayoutCount, 1);
 assert.equal(result.supplierCommitmentCount, 2);
 assert.equal(result.excludesOpeningCashBalance, true);

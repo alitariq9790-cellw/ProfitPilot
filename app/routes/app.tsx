@@ -22,6 +22,7 @@ export default function App() {
         <s-link href="/app/stores">Multi-store accounts</s-link>
         <s-link href="/app/multi-store">Consolidated analytics</s-link>
         <s-link href="/app/growth">Growth Intelligence</s-link>
+        <s-link href="/app/profit-lab">Profit growth lab</s-link>
         <s-link href="/app/products">Product profitability</s-link>
         <s-link href="/app/inventory">Inventory intelligence</s-link>
         <s-link href="/app/operations">Suppliers & payouts</s-link>
