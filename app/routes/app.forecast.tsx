@@ -73,8 +73,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const value = row.spend ?? row.amount ?? 0;
       return date >= start && date < end && Number.isFinite(value) && value >= 0 ? sum + value : sum;
     }, 0);
+  const currentRevenue = [...daily.entries()].reduce((sum, [date, value]) => {
+    const dateMs = new Date(date + "T00:00:00.000Z").getTime();
+    return dateMs >= currentStartMs && dateMs < nowMs ? sum + value : sum;
+  }, 0);
   const currentMetrics = {
-    revenue: snapshot.revenue, estimatedProfit: snapshot.estimatedProfit, marginPercent: snapshot.storeMargin,
+    revenue: currentRevenue, estimatedProfit: snapshot.estimatedProfit, marginPercent: snapshot.storeMargin,
     adSpend: sumPeriod(adRows.filter((row) => row.currency === currency), currentStartMs, nowMs),
     newCustomers: currentNewCustomers.size,
     expenses: sumPeriod(expenseRows, currentStartMs, nowMs),
@@ -94,7 +98,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const forecast = loaded >= 10000 && hasMore
     ? { ...forecastRevenue(points), status: "insufficient_data" as const, reason: "The Shopify order safety limit was reached; this forecast is withheld because the history may be incomplete." }
     : forecastRevenue(points);
-  const alerts = detectGrowthAlerts(currentMetrics, previousMetrics);
+  const calculatedAlerts = detectGrowthAlerts(currentMetrics, previousMetrics);
+  const alerts = [
+    ...snapshot.alerts.map((alert: { severity: "warning" | "critical"; title: string; detail: string }) => ({
+      key: `snapshot-${alert.title}`, severity: alert.severity, title: alert.title, detail: alert.detail,
+    })),
+    ...calculatedAlerts.filter((alert) => !snapshot.alerts.some((existing: { title: string }) => existing.title === alert.title)),
+  ];
   return {
     currency, forecast, alerts, comparisonReady: Boolean(previousMetrics), estimatedMarginPercent: snapshot.storeMargin,
     projectedProfit: forecast.status === "ready" ? (forecast.projectedRevenue ?? 0) * snapshot.storeMargin / 100 : null,
