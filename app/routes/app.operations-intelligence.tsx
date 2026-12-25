@@ -11,7 +11,6 @@ const dateValue=(v:string)=>{const d=new Date(v);return Number.isFinite(d.getTim
 export const loader=async({request}:LoaderFunctionArgs)=>{
  const {admin,session}=await authenticate.admin(request);const shop=session.shop;
  const [currencyBody,suppliers,purchaseOrders,bankRows,payouts,returns,events,chargebacks,shipments,shippingExpenses,inventoryBody]=await Promise.all([
-  admin.graphql("#graphql query OpsIntelligenceCurrency { shop { currencyCode } productVariants(first:250) { edges { node { id sku title inventoryQuantity inventoryItem { tracked unitCost { amount currencyCode } } product { title } } } pageInfo { hasNextPage endCursor } }").then((r:Response)=>r.json()).catch(()=>null),
   prisma.supplier.findMany({where:{shop},include:{purchaseOrders:{include:{lines:true,receipts:true},orderBy:{orderedAt:"desc"},take:100}} ,orderBy:{name:"asc"},take:200}),
   prisma.purchaseOrder.findMany({where:{shop},include:{supplier:{select:{name:true}},lines:true,receipts:true},orderBy:{orderedAt:"desc"},take:300}),
   prisma.bankTransaction.findMany({where:{shop},orderBy:{postedAt:"desc"},take:500}),
@@ -21,9 +20,9 @@ export const loader=async({request}:LoaderFunctionArgs)=>{
   prisma.chargebackCase.findMany({where:{shop},orderBy:{createdAt:"desc"},take:300}),
   prisma.shippingShipment.findMany({where:{shop},orderBy:{createdAt:"desc"},take:500}),
   prisma.expense.findMany({where:{shop,category:"Shipping"},orderBy:{incurredAt:"desc"},take:500}),
-  admin.graphql("#graphql query OpsIntelligenceInventory { productVariants(first:250) { edges { node { id sku title inventoryQuantity inventoryItem { tracked unitCost { amount currencyCode } } product { title } } } pageInfo { hasNextPage endCursor } }").then((r:Response)=>r.json()).catch(()=>null)
+  admin.graphql("#graphql query OpsIntelligenceInventory { shop { currencyCode } productVariants(first:250) { edges { node { id sku title inventoryQuantity inventoryItem { tracked unitCost { amount currencyCode } } product { title } } } pageInfo { hasNextPage endCursor } } }").then((r:Response)=>r.json()).catch(()=>null)
  ]);
- const currency=currencyBody?.data?.shop?.currencyCode??"USD";
+ const currency=inventoryBody?.data?.shop?.currencyCode??"USD";
  const inventory=inventoryBody?.data?.productVariants?.edges?.map((e:any)=>e.node)??[];
  const inventoryRows=inventory.filter((v:any)=>v.inventoryItem?.tracked).map((v:any)=>{
   const cost=Number(v.inventoryItem?.unitCost?.amount);const qty=Number(v.inventoryQuantity??0);const costCurrency=v.inventoryItem?.unitCost?.currencyCode??currency;
@@ -46,8 +45,8 @@ export const loader=async({request}:LoaderFunctionArgs)=>{
   const score=pos.length?Math.max(0,Math.round(100-(late.length/Math.max(1,delivered.length))*45-(severe/Math.max(1,pos.length))*25-(totalEvents.length/Math.max(1,pos.length))*5)):null;
   return {id:s.id,name:s.name,currency:s.currency,orders:pos.length,delivered:delivered.length,late:late.length,events:totalEvents.length,severe,score};
  });
- const reasonMap=new Map<string,{count:number,amount:number,currency:string}>();
- for(const r of returns){const key=r.reason.toLowerCase();const v=reasonMap.get(key)??{count:0,amount:0,currency:r.currency};v.count++;if(v.currency===r.currency)v.amount+=r.amount;reasonMap.set(key,v);}
+ const reasonMap=new Map<string,{count:number,amount:number,currency:string,currencies:Set<string>}>();
+ for(const r of returns){const key=r.reason.trim().toLowerCase();const v=reasonMap.get(key)??{count:0,amount:0,currency:r.currency,currencies:new Set<string>()};v.count++;if(v.currencies.has(r.currency)||v.currencies.size===0)v.amount+=r.amount;v.currencies.add(r.currency);reasonMap.set(key,v);}
  const sameCurrencyReturns=returns.filter((r:any)=>r.currency===currency);
  const sameCurrencyChargebacks=chargebacks.filter((c:any)=>c.currency===currency);
  const openChargebacks=sameCurrencyChargebacks.filter((c:any)=>!["won","lost","closed"].includes(c.status));
@@ -56,7 +55,8 @@ export const loader=async({request}:LoaderFunctionArgs)=>{
  const shipmentCost=shipped.filter((s:any)=>s.currency===currency&&s.amount!=null).reduce((n:number,s:any)=>n+Number(s.amount),0);
  const shipExceptions=shipments.filter((s:any)=>Boolean(s.lastException)||s.status==="purchase_unknown"||s.status==="void_unknown"||s.refundStatus==="pending");
  const linkedShipExpenses=shippingExpenses.filter((e:any)=>(!e.currencyCode||e.currencyCode===currency)&&Boolean(e.orderId)).reduce((n:number,e:any)=>n+e.amount,0);
- return {currency,inventoryRows:inventoryRows.sort((a:any,b:any)=>(b.value??-1)-(a.value??-1)).slice(0,100),inventoryValue,inventoryValueMissing,inventoryCapped:Boolean(inventoryBody?.data?.productVariants?.pageInfo?.hasNextPage),bankUnmatched,payoutUnmatched,candidateMatches,supplierStats,events,returns,returnReasons:[...reasonMap.entries()].map(([reason,v])=>({reason,...v})).sort((a,b)=>b.count-a.count),sameCurrencyReturns,chargebacks,openChargebacks,chargebackExposure,shipped:shipped.length,shipmentCost,shipExceptions,linkedShipExpenses,shipments:shipments.slice(0,100)};
+ const returnReasons=[...reasonMap.entries()].map(([reason,v])=>({reason,count:v.count,amount:v.amount,currency:v.currency,mixedCurrency:v.currencies.size>1})).sort((a,b)=>b.count-a.count);
+ return {currency,inventoryRows:inventoryRows.sort((a:any,b:any)=>(b.value??-1)-(a.value??-1)).slice(0,100),inventoryValue,inventoryValueMissing,inventoryCapped:Boolean(inventoryBody?.data?.productVariants?.pageInfo?.hasNextPage),bankUnmatched,payoutUnmatched,candidateMatches,supplierStats,events,returns,returnReasons,sameCurrencyReturns,chargebacks,openChargebacks,chargebackExposure,shipped:shipped.length,shipmentCost,shipExceptions,linkedShipExpenses,shipments:shipments.slice(0,100)};
 };
 
 export const action=async({request}:ActionFunctionArgs)=>{
@@ -89,6 +89,24 @@ export const action=async({request}:ActionFunctionArgs)=>{
    if(!result.count)throw new Error("Chargeback case not found.");
    return {ok:true,message:"Chargeback status updated."};
   }
+  if(intent==="queue-risk-recommendations"){
+   const [recentReturns,recentEvents,openDisputes,exceptions,existing]=await Promise.all([
+    prisma.returnIntelligenceCase.findMany({where:{shop,occurredAt:{gte:new Date(Date.now()-90*86400000)}},select:{reason:true},take:500}),
+    prisma.supplierPerformanceEvent.findMany({where:{shop,severity:{in:["high","critical"]},occurredAt:{gte:new Date(Date.now()-90*86400000)}},take:100}),
+    prisma.chargebackCase.findMany({where:{shop,status:{in:["needs_evidence","submitted"]}},take:100}),
+    prisma.shippingShipment.findMany({where:{shop,OR:[{lastException:{not:null}},{status:{in:["purchase_unknown","void_unknown"]}},{refundStatus:"pending"}]},take:100}),
+    prisma.aiOperatorAction.findMany({where:{shop,status:"pending_approval"},select:{title:true},take:200})
+   ]);
+   const counts=new Map<string,number>();for(const row of recentReturns){const key=row.reason.trim().toLowerCase();counts.set(key,(counts.get(key)??0)+1);}
+   const candidates:Array<{title:string;explanation:string;actionType:string}>=[];
+   for(const [reason,count] of counts)if(count>=3)candidates.push({title:"Investigate repeat return reason: "+reason,explanation:`${count} return cases recorded this quarter cite this reason. Review product quality, listing accuracy, sizing guidance and fulfillment before changing policy.`,actionType:"returns_root_cause_review"});
+   for(const event of recentEvents)candidates.push({title:"Review supplier incident: "+event.eventType,explanation:`A ${event.severity} supplier incident was recorded. Review the associated PO, replacement plan and documented cost impact before changing suppliers.`,actionType:"supplier_risk_review"});
+   for(const dispute of openDisputes)if(dispute.dueAt&&dispute.dueAt.getTime()<=Date.now()+3*86400000)candidates.push({title:"Prepare chargeback evidence: "+dispute.externalRef,explanation:`Dispute evidence deadline is ${dispute.dueAt.toISOString().slice(0,10)}. Gather order, delivery, customer communication and policy evidence; submit through your payment processor.`,actionType:"chargeback_evidence_review"});
+   for(const shipment of exceptions)candidates.push({title:"Resolve fulfillment exception: "+(shipment.orderName||shipment.trackingCode||shipment.id),explanation:shipment.lastException||"Shipment has an uncertain purchase, refund or tracking state. Check the carrier record before retrying or refunding.",actionType:"fulfillment_exception_review"});
+   const seen=new Set(existing.map(x=>x.title));const fresh=candidates.filter(x=>!seen.has(x.title));
+   if(fresh.length)await prisma.aiOperatorAction.createMany({data:fresh.map(x=>({shop,actionType:x.actionType,title:x.title,explanation:x.explanation,proposedPayload:{source:"operations_risk_rules",requiresHumanApproval:true,externalExecutionEnabled:false},status:"pending_approval"}))});
+   return {ok:true,message:fresh.length+" new operations recommendation(s) queued for merchant approval. No external actions were executed."};
+  }
   if(intent==="queue-action"){
    const title=clean(form.get("title"),120),explanation=clean(form.get("explanation"),1500),actionType=clean(form.get("actionType"),60);
    if(!title||!explanation)throw new Error("Action title and explanation are required.");
@@ -105,7 +123,7 @@ export default function OperationsIntelligence(){
   {result&&<s-section><s-banner tone={result.ok?"success":"critical"}>{result.message}</s-banner></s-section>}
   <s-section heading="Financial reconciliation">
    <s-paragraph>Bank statement rows and payout records already imported into Operations are reconciled here. Suggested matches are candidate pairs only; confirm the amounts, date and currency in Operations before marking a payout matched.</s-paragraph>
-   <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Unmatched bank transactions"><s-heading>{d.bankUnmatched.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payouts needing review"><s-heading>{d.payoutUnmatched.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Potential unique matches"><s-heading>{d.candidateMatches.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Matched carrier spend"><s-heading>{money(d.linkedShipExpenses,d.currency)}</s-heading></s-section></s-grid-item></s-grid>
+   <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Unmatched bank transactions"><s-heading>{d.bankUnmatched.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payouts needing review"><s-heading>{d.payoutUnmatched.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Potential matches"><s-heading>{d.candidateMatches.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Matched carrier spend"><s-heading>{money(d.linkedShipExpenses,d.currency)}</s-heading></s-section></s-grid-item></s-grid>
    {d.candidateMatches.length>0?<s-table><s-table-header-row><s-table-header>Bank reference</s-table-header><s-table-header>Payout</s-table-header><s-table-header>Bank amount</s-table-header><s-table-header>Payout received</s-table-header><s-table-header>Difference</s-table-header></s-table-header-row><s-table-body>{d.candidateMatches.slice(0,30).map((m:any)=><s-table-row key={m.bank.id+":"+m.payout.id}><s-table-cell>{m.bank.externalId}</s-table-cell><s-table-cell>{m.payout.channel} · {m.payout.externalRef}</s-table-cell><s-table-cell>{money(m.bank.amount,m.bank.currency)}</s-table-cell><s-table-cell>{money(m.payout.receivedAmount,m.payout.currency)}</s-table-cell><s-table-cell>{money(m.difference,m.bank.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>:<s-banner tone="info">No likely matches found in the currently imported records.</s-banner>}
    <s-button href="/app/operations">Open payout and bank import / manual matching</s-button>
   </s-section>
@@ -120,7 +138,7 @@ export default function OperationsIntelligence(){
    <s-paragraph>Record the reason for each return/refund using a stable external reference. ProfitPilot groups reasons and amounts so merchants can prioritize product, sizing, quality or fulfillment fixes. It does not infer causes or issue refunds.</s-paragraph>
    <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Tracked cases"><s-heading>{d.sameCurrencyReturns.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Recorded return amount"><s-heading>{money(d.sameCurrencyReturns.reduce((n:number,r:any)=>n+r.amount,0),d.currency)}</s-heading></s-section></s-grid-item></s-grid>
    <Form method="post"><input type="hidden" name="intent" value="return-case"/><s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-text-field label="Return / refund reference" name="externalRef" required/></s-grid-item><s-grid-item><s-text-field label="Reason" name="reason" placeholder="Damaged, sizing, not as described..." required/></s-grid-item><s-grid-item><s-text-field label="Order name (optional)" name="orderName"/></s-grid-item><s-grid-item><s-text-field label="SKU (optional)" name="sku"/></s-grid-item><s-grid-item><s-number-field label="Amount" name="amount" min={0} step={0.01} required/></s-grid-item><s-grid-item><s-text-field label="Currency" name="currency" value={d.currency} required/></s-grid-item><s-grid-item><s-select label="Resolution" name="resolution"><s-option value="refund">Refund</s-option><s-option value="exchange">Exchange</s-option><s-option value="replacement">Replacement</s-option><s-option value="store_credit">Store credit</s-option></s-select></s-grid-item><s-grid-item><s-text-field label="Date (ISO)" name="occurredAt" placeholder="2026-12-25"/></s-grid-item></s-grid><s-text-field label="Notes" name="notes"/><s-button submit variant="primary">Save return case</s-button></Form>
-   {d.returnReasons.length>0?<s-table><s-table-header-row><s-table-header>Reason</s-table-header><s-table-header>Cases</s-table-header><s-table-header>Amount (same currency only)</s-table-header></s-table-header-row><s-table-body>{d.returnReasons.map((r:any)=><s-table-row key={r.reason}><s-table-cell>{r.reason}</s-table-cell><s-table-cell>{r.count}</s-table-cell><s-table-cell>{r.currency===d.currency?money(r.amount,d.currency):"Multiple currencies not combined"}</s-table-cell></s-table-row>)}</s-table-body></s-table>:<s-banner tone="info">Add return reason records to start identifying repeat issues.</s-banner>}
+   {d.returnReasons.length>0?<s-table><s-table-header-row><s-table-header>Reason</s-table-header><s-table-header>Cases</s-table-header><s-table-header>Amount (same currency only)</s-table-header></s-table-header-row><s-table-body>{d.returnReasons.map((r:any)=><s-table-row key={r.reason}><s-table-cell>{r.reason}</s-table-cell><s-table-cell>{r.count}</s-table-cell><s-table-cell>{!r.mixedCurrency&&r.currency===d.currency?money(r.amount,d.currency):"Multiple currencies not combined"}</s-table-cell></s-table-row>)}</s-table-body></s-table>:<s-banner tone="info">Add return reason records to start identifying repeat issues.</s-banner>}
   </s-section>
   <s-section heading="Supplier reliability">
    <s-paragraph>Delivery reliability is calculated from purchase-order expected dates and recorded receipts. Quality, shortage and cost-change incidents are manually logged; score is a directional internal signal, not a third-party supplier rating.</s-paragraph>
@@ -141,6 +159,7 @@ export default function OperationsIntelligence(){
   </s-section>
   <s-section heading="Approved-action automation">
    <s-paragraph>Recommendations can be sent to the existing Autopilot queue. They remain pending until a merchant reviews them; this page does not change prices, inventory, ads, refunds or customer records.</s-paragraph>
+   <Form method="post"><input type="hidden" name="intent" value="queue-risk-recommendations"/><s-button submit variant="primary">Generate risk-based recommendations</s-button></Form>
    <Form method="post"><input type="hidden" name="intent" value="queue-action"/><input type="hidden" name="actionType" value="operations_review"/><s-text-field label="Action title" name="title" required/><s-text-area label="Reason and proposed next step" name="explanation" required/><s-button submit variant="primary">Add to approval queue</s-button></Form>
    <s-button href="/app/autopilot">Review Autopilot approvals</s-button>
   </s-section>
