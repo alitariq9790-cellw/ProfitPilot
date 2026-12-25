@@ -739,3 +739,19 @@ model GeoExperimentRun {
 
   @@index([shop, experimentId, createdAt])
 }
+
+
+model MeasurementImport {
+  id           String   @id @default(cuid())
+  shop         String   @unique
+  currency     String
+  startDate    DateTime
+  endDate      DateTime
+  orderCount   Int
+  spendRowCount Int
+  warnings     Json
+  data         Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  @@index([shop, updatedAt])
+}
