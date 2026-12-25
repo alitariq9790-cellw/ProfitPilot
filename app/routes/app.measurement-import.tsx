@@ -7,7 +7,9 @@ import { parseHistoricalMeasurementCsvs } from "../lib/measurement-import.server
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const dataset = await prisma.measurementImport.findUnique({ where: { shop: session.shop } });
+  const url = new URL(request.url);
   return {
+    success: url.searchParams.get("success") === "1",
     dataset: dataset ? {
       id: dataset.id, currency: dataset.currency, startDate: dataset.startDate.toISOString().slice(0, 10),
       endDate: dataset.endDate.toISOString().slice(0, 10), orderCount: dataset.orderCount,
@@ -49,9 +51,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function MeasurementImport() {
-  const { dataset } = useLoaderData<typeof loader>();
+  const { dataset, success } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
-  const success = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("success") === "1";
   return (
     <s-page heading="Historical measurement data">
       <s-section>
