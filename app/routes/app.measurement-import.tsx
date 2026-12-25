@@ -80,7 +80,7 @@ export default function MeasurementImport() {
               <s-text type="strong">Google Ads daily spend CSV</s-text>
               <input type="file" name="google" accept=".csv,text/csv" required />
             </s-box>
-            <s-button submit variant="primary">Validate and import CSVs</s-button>
+            <s-button type="submit" variant="primary">Validate and import CSVs</s-button>
           </s-stack>
         </Form>
       </s-section>
@@ -94,7 +94,7 @@ export default function MeasurementImport() {
           </s-grid>
           {(dataset.warnings ?? []).map((warning) => <s-banner key={warning} tone="warning">{warning}</s-banner>)}
           <s-text color="subdued">Last imported: {new Date(dataset.updatedAt).toLocaleString()}</s-text>
-          <Form method="post"><input type="hidden" name="intent" value="clear" /><s-button submit variant="secondary">Remove import and use live Shopify data</s-button></Form>
+          <Form method="post"><input type="hidden" name="intent" value="clear" /><s-button type="submit" variant="secondary">Remove import and use live Shopify data</s-button></Form>
         </> : <s-paragraph>No historical dataset imported yet.</s-paragraph>}
       </s-section>
       <s-section slot="aside" heading="Data safety">
