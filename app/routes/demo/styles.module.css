@@ -18,3 +18,94 @@
 .sectionBlock{scroll-margin-top:72px}
 @media(max-width:760px){.exploreGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.exploreCard{min-height:136px;padding:14px}.exploreCard strong{font-size:13px}}
 @media(max-width:390px){.exploreGrid{grid-template-columns:1fr}.exploreCard{min-height:auto}}
+
+
+/* White and navy dashboard theme; keep the public demo sign-in styling unchanged. */
+.workspace{
+  background:#f5f7fb;
+  color:#142744;
+}
+.workspace .brand{color:#102544}
+.workspace .brand>span:last-child{color:#315f9f}
+.workspace .mark{background:#17365f;color:#fff}
+.workspace .dashHeader{padding-bottom:8px}
+.workspace .email{color:#63738c}
+.workspace .plan{background:#e8eef8;color:#244b7e}
+.workspace .logout{border-color:#cbd5e3;color:#193456;background:#fff}
+.workspace .logout:hover{background:#edf2f9;border-color:#8fa6c5}
+.workspace .demoNotice{background:#eaf0f8;border-color:#cbd8e9;color:#24466f}
+.workspace .demoNav{background:rgba(245,247,251,.96);border-bottom:1px solid #d9e1ec}
+.workspace .demoNav a{background:#fff;border-color:#d7e0ec;color:#294568}
+.workspace .demoNav a:hover,.workspace .demoNav a:focus-visible{background:#eaf0f8;border-color:#5277a8;color:#102c50}
+.workspace .eyebrow{color:#315f96}
+.workspace .dashIntro h1,.workspace .sectionHead h2,.workspace .panel h2,.workspace .panel h3,
+.workspace .exploreCard strong,.workspace .alertCard h3{color:#142d4d}
+.workspace .dashIntro>p:not(.eyebrow),.workspace .muted{color:#66768e}
+.workspace .warning{background:#f1f5fb;border-color:#cfdaea;color:#385579}
+.workspace .liveBadge{background:#edf3fb;border-color:#c9d8eb;color:#2a527f}
+.workspace .metric,.workspace .panel,.workspace .tableWrap,.workspace .exploreCard,
+.workspace .alertCard{
+  background:#fff;
+  border-color:#dce4ef;
+  box-shadow:0 5px 18px rgba(20,45,77,.045);
+}
+.workspace .metric span,.workspace .metric small{color:#66768e}
+.workspace .metric strong{color:#142d4d}
+.workspace .exploreCard{color:#142d4d}
+.workspace .exploreCard>span{color:#315f96}
+.workspace .exploreCard small{color:#66768e}
+.workspace .exploreCard strong b{color:#315f96}
+.workspace .exploreCard:hover,.workspace .exploreCard:focus-visible{background:#f0f5fc;border-color:#7896bd}
+.workspace .dataTable th{background:#edf2f8;color:#49617f}
+.workspace .dataTable td{color:#29415f;border-top-color:#e6ebf2}
+.workspace .positive{color:#18734f!important}
+.workspace .statusGood{background:#e6f4ed;color:#176342}
+.workspace .statusWarn{background:#fff3dc;color:#8a5a0b}
+.workspace .miniTrack,.workspace .bridgeTrack{background:#e8edf4}
+.workspace .miniTrack i,.workspace .trendBars i,.workspace .bridgeTrack i{background:#244f83}
+.workspace .trendBars b,.workspace .bridgeTrack .spendBar{background:#7398c7}
+.workspace .bridgeTrack .costBar{background:#9babc0}
+.workspace .bridgeTrack .otherBar{background:#b8a77d}
+.workspace .trendColumn small,.workspace .legend{color:#66768e}
+.workspace .legend i{background:#244f83}
+.workspace .legend span+span i{background:#7398c7}
+.workspace .bridgeRow{color:#405875}
+.workspace .bridgeTotal{border-top-color:#dce4ef;color:#29415f}
+.workspace .bridgeTotal strong{color:#176342}
+.workspace .journey span,.workspace .journey strong{background:#f2f5fa;border-color:#d5dfec;color:#29415f}
+.workspace .journey strong{background:#e7f4ed;border-color:#c8e4d5;color:#176342}
+.workspace .opsGrid .panel{background:#fff}
+.workspace .opsValue{color:#18385f}
+.workspace .alertCard p{color:#66768e}
+.workspace .alertCard button{background:#f2f5fa;border-color:#d5dfec;color:#66768e}
+.workspace .queueItem{border-top-color:#e4eaf2}
+.workspace .queueItem>span:first-child{background:#eaf0f8;color:#244b7e}
+.workspace .automationPanel{background:#fff}
+.workspace .footer{border-top-color:#dce4ef;color:#75849a}
+.workspace .chartGrid{
+  max-width:1080px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:center;
+  justify-content:center;
+  gap:22px;
+  margin:24px auto 30px;
+}
+.workspace .chartGrid>.panel{
+  width:100%;
+  min-height:330px;
+  align-self:center;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+}
+.workspace .chartGrid>.panel:first-child .sectionHead{align-items:center}
+.workspace .trendChart{max-width:520px;width:100%;margin:8px auto 0}
+.workspace .legend{justify-content:center}
+.workspace .bridgeRow,.workspace .bridgeTrack,.workspace .bridgeTotal{max-width:520px;width:100%;margin-left:auto;margin-right:auto}
+.workspace .bridgeRow{margin-top:17px;margin-bottom:7px}
+.workspace .bridgeTotal{margin-top:20px}
+@media(max-width:760px){
+  .workspace .chartGrid{grid-template-columns:minmax(0,1fr);max-width:560px;gap:14px}
+  .workspace .chartGrid>.panel{min-height:unset;padding:20px}
+  .workspace .trendChart{height:165px}
+}
