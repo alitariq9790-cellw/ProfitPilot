@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 
 const manifest = await readFile(new URL("../extensions/profitpilot-attribution/shopify.extension.toml", import.meta.url), "utf8");
 const source = await readFile(new URL("../extensions/profitpilot-attribution/src/index.js", import.meta.url), "utf8");
+const installRoute = await readFile(new URL("../app/routes/app.pixel.tsx", import.meta.url), "utf8");
 const extensionPackage = JSON.parse(await readFile(new URL("../extensions/profitpilot-attribution/package.json", import.meta.url), "utf8"));
 
 assert.match(manifest, /type = "web_pixel_extension"/);
@@ -20,5 +21,7 @@ assert.match(source, /all_standard_events/);
 assert.match(source, /checkout\?\.order\?\.id/);
 assert.match(source, /text\/plain;charset=UTF-8/);
 assert.match(source, /keepalive: true/);
+assert.match(installRoute, /variables: \{ settings: \{ endpoint, token \} \}/);
+assert.doesNotMatch(installRoute, /settings: JSON\.stringify/);
 assert.doesNotMatch(source, /email|phone|shippingAddress|billingAddress/i);
 console.log("Shopify attribution pixel extension contract tests passed.");
