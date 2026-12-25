@@ -10,6 +10,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   return {
     success: url.searchParams.get("success") === "1",
+    cleared: url.searchParams.get("cleared") === "1",
     dataset: dataset ? {
       id: dataset.id, currency: dataset.currency, startDate: dataset.startDate.toISOString().slice(0, 10),
       endDate: dataset.endDate.toISOString().slice(0, 10), orderCount: dataset.orderCount,
@@ -21,6 +22,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const form = await request.formData();
+  if (String(form.get("intent") ?? "") === "clear") {
+    await prisma.measurementImport.deleteMany({ where: { shop: session.shop } });
+    return redirect("/app/measurement-import?cleared=1");
+  }
   const getCsv = async (name: string) => {
     const file = form.get(name);
     if (!(file instanceof File) || file.size === 0) throw new Response(`Please select the ${name} CSV file.`, { status: 400 });
@@ -51,7 +56,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function MeasurementImport() {
-  const { dataset, success } = useLoaderData<typeof loader>();
+  const { dataset, success, cleared } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   return (
     <s-page heading="Historical measurement data">
@@ -59,6 +64,7 @@ export default function MeasurementImport() {
         <s-paragraph>Import a merchant's historical Shopify orders and daily Meta and Google advertising spend. The files are normalized and stored separately from live orders, expenses and profit dashboards. No customer names, emails, phone numbers or street addresses are required.</s-paragraph>
         <s-banner tone="info" heading="Prepare three CSV exports">Export the same 12-month date range. Use one store currency. Shopify needs order ID, created date, total, currency and preferably refunded amount and shipping country/province. Meta and Google need daily date, spend/cost and currency.</s-banner>
         {success && <s-banner tone="success" heading="Import saved">Historical data has been saved separately. You can review its coverage below.</s-banner>}
+        {cleared && <s-banner tone="success" heading="Historical data removed">Measurement Lab has switched back to connected Shopify and advertising data.</s-banner>}
         {actionData && "error" in actionData && <s-banner tone="critical" heading="Import failed">{actionData.error}</s-banner>}
         <Form method="post" encType="multipart/form-data">
           <s-stack direction="block" gap="base">
@@ -88,6 +94,7 @@ export default function MeasurementImport() {
           </s-grid>
           {(dataset.warnings ?? []).map((warning) => <s-banner key={warning} tone="warning">{warning}</s-banner>)}
           <s-text color="subdued">Last imported: {new Date(dataset.updatedAt).toLocaleString()}</s-text>
+          <Form method="post"><input type="hidden" name="intent" value="clear" /><s-button submit variant="secondary">Remove import and use live Shopify data</s-button></Form>
         </> : <s-paragraph>No historical dataset imported yet.</s-paragraph>}
       </s-section>
       <s-section slot="aside" heading="Data safety">
