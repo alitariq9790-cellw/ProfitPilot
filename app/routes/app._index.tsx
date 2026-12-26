@@ -54,6 +54,54 @@ export default function ProfitDashboard() {
         </s-stack>
       </s-section>
       {data.hasApiErrors && <s-section><s-banner tone="warning" heading="Some Shopify data could not be loaded">Check app permissions and Shopify API access.</s-banner></s-section>}
+      <s-section heading="Executive performance overview">
+        <s-paragraph>Start with the three numbers that matter most: what the store sold, what marketing cost, and what remained after recorded costs. Each panel links to its deeper workspace.</s-paragraph>
+        <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
+          <s-grid-item>
+            <s-box border="base" borderRadius="base" padding="base">
+              <s-stack direction="block" gap="small" alignItems="center">
+                <s-text color="subdued">Sales</s-text>
+                <s-heading>{money(data.revenue, data.currency)}</s-heading>
+                <s-text color="subdued">Net product sales · {data.orderCount} orders</s-text>
+                <s-divider />
+                <s-text>Gross product sales: {money(data.grossProductSales, data.currency)}</s-text>
+                <s-text>Product refunds: −{money(data.refundedProductSales, data.currency)}</s-text>
+                <s-text>Shipping collected: {money(data.shippingRevenue, data.currency)}</s-text>
+                <s-button href="/app/reports">Explore sales &amp; reports</s-button>
+              </s-stack>
+            </s-box>
+          </s-grid-item>
+          <s-grid-item>
+            <s-box border="base" borderRadius="base" padding="base">
+              <s-stack direction="block" gap="small" alignItems="center">
+                <s-text color="subdued">Marketing spend</s-text>
+                <s-heading>{money(data.adSpend, data.currency)}</s-heading>
+                <s-text color="subdued">{adShare.toFixed(1)}% of net product sales</s-text>
+                <s-divider />
+                <s-text>Spend source: {data.adSpendSource}</s-text>
+                <s-text>Spend per order: {data.orderCount > 0 ? money(data.adSpend / data.orderCount, data.currency) : money(0, data.currency)}</s-text>
+                <s-text>ROAS: {data.adSpend > 0 ? (data.revenue / data.adSpend).toFixed(2) + "x" : "Not available"}</s-text>
+                <s-button href="/app/marketing">Explore marketing analytics</s-button>
+              </s-stack>
+            </s-box>
+          </s-grid-item>
+          <s-grid-item>
+            <s-box border="base" borderRadius="base" padding="base">
+              <s-stack direction="block" gap="small" alignItems="center">
+                <s-text color="subdued">Profit bridge</s-text>
+                <s-heading>{money(data.estimatedProfit, data.currency)}</s-heading>
+                <s-text color="subdued">{margin.toFixed(1)}% estimated margin on net sales + shipping</s-text>
+                <s-divider />
+                <s-text>Net sales + shipping: {money(totalNetRevenue, data.currency)}</s-text>
+                <s-text>Known product costs: −{money(data.cogs, data.currency)}</s-text>
+                <s-text>Recorded expenses: −{money(data.expenseTotal, data.currency)}</s-text>
+                <s-button href="/app/profit-orders">Explore profit bridge</s-button>
+              </s-stack>
+            </s-box>
+          </s-grid-item>
+        </s-grid>
+        <s-text color="subdued">Reporting window: last {data.rangeDays} days. Marketing ROAS here is blended net product sales divided by the currently available advertising spend; it is not incrementality or attributed ROAS. Profit excludes costs that have not been recorded.</s-text>
+      </s-section>
       <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
         <s-grid-item><s-section heading="Revenue"><s-heading>{money(data.revenue, data.currency)}</s-heading><s-text color="subdued">{data.orderCount} orders loaded</s-text></s-section></s-grid-item>
         <s-grid-item><s-section heading="Estimated profit (recorded costs)"><s-heading>{money(data.estimatedProfit, data.currency)}</s-heading><s-text color="subdued">{margin.toFixed(1)}% estimated margin</s-text></s-section></s-grid-item>
