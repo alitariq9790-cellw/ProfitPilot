@@ -412,6 +412,12 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
       refundRate: grossProductSales > 0 ? refundedProductSales / grossProductSales : 0,
     },
   });
+  const trendSnapshots = await prisma.profitTrendSnapshot.findMany({
+    where: { shop, rangeDays: Number(range) },
+    orderBy: { snapshotDate: "desc" },
+    take: 14,
+    select: { snapshotDate: true, revenue: true, estimatedProfit: true, margin: true, shippingFees: true, paymentFees: true, refundRate: true },
+  });
   const recordedExpenseCount = expenses.length + (metaAdSpend > 0 ? 1 : 0);
   const profitDataQuality = assessProfitDataQuality({
     totalCogsUnits, knownCostUnits, missingCostUnits, refundDataIncomplete,
@@ -506,6 +512,7 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
     estimatedProfit,
     storeMargin,
     previousStoreMargin: previousSnapshot?.margin ?? null,
+    trendSnapshots: trendSnapshots.reverse().map((item) => ({ ...item, snapshotDate: item.snapshotDate.toISOString() })),
     currentShippingFees,
     previousShippingFees,
     currentPaymentFees,
