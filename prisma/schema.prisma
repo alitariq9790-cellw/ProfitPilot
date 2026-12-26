@@ -16,6 +16,45 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+
+// A merchant account groups explicitly linked Shopify stores. Store membership
+// is never inferred from matching email addresses or Shopify shop names.
+model MerchantAccount {
+  id        String          @id @default(cuid())
+  name      String
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  stores    MerchantStore[]
+  invites   StoreLinkInvite[]
+}
+
+model MerchantStore {
+  id          String         @id @default(cuid())
+  accountId   String
+  shop        String         @unique
+  displayName String?
+  currency    String?
+  status      String         @default("active")
+  linkedAt    DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  account     MerchantAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  @@index([accountId, status])
+}
+
+
+model StoreLinkInvite {
+  id          String   @id @default(cuid())
+  accountId   String
+  tokenHash   String   @unique
+  createdByShop String
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime @default(now())
+  account     MerchantAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  @@index([accountId, expiresAt])
+}
+
 model Session {
   id            String    @id
   shop          String
@@ -45,8 +84,16 @@ model Expense {
   amount      Float
   incurredAt  DateTime @default(now())
   createdAt   DateTime @default(now())
+  orderId     String?
+  orderName   String?
+  trackingCode String?
+  currencyCode String?
+  externalRef String?
 
+  @@unique([shop, externalRef])
   @@index([shop, incurredAt])
+  @@index([shop, orderId])
+  @@index([shop, trackingCode])
 }
 
 
@@ -376,8 +423,153 @@ model PurchaseOrder {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  lines       PurchaseOrderLine[]
+  receipts    PurchaseOrderReceipt[]
+  sentAt      DateTime?
+  receivedAt  DateTime?
   @@unique([shop, reference])
   @@index([shop, status, orderedAt])
+}
+
+
+model PurchaseOrderLine {
+  id              String   @id @default(cuid())
+  shop            String
+  purchaseOrderId String
+  variantId       String?
+  inventoryItemId String?
+  sku             String?
+  title           String
+  quantity        Int
+  unitCost        Float
+  receivedQuantity Int @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  receipts        PurchaseOrderReceipt[]
+  @@index([shop, purchaseOrderId])
+  @@index([shop, variantId])
+}
+
+model PurchaseOrderReceipt {
+  id              String   @id @default(cuid())
+  shop            String
+  purchaseOrderId String
+  lineId          String
+  quantity        Int
+  locationId      String
+  inventoryAdjustmentId String?
+  idempotencyKey String @unique
+  receivedAt      DateTime @default(now())
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  line            PurchaseOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  @@index([shop, purchaseOrderId, receivedAt])
+  @@index([shop, lineId])
+}
+
+model ExternalIntegration {
+  id              String   @id @default(cuid())
+  shop            String
+  provider        String
+  encryptedSecret String
+  status          String   @default("connected")
+  cursor          String?
+  config          Json?
+  lastSyncedAt    DateTime?
+  lastError       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([shop, provider])
+  @@index([shop, status])
+}
+
+model CarrierTracking {
+  id            String   @id @default(cuid())
+  shop          String
+  provider      String
+  carrier       String
+  trackingCode  String
+  externalId    String?
+  status        String   @default("unknown")
+  statusDetail  String?
+  estimatedDelivery DateTime?
+  lastEventAt   DateTime?
+  rawStatus     Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@unique([shop, provider, trackingCode])
+  @@index([shop, status, updatedAt])
+}
+
+
+model ShippingShipment {
+  id                 String   @id @default(cuid())
+  shop               String
+  provider           String
+  providerShipmentId String
+  providerPurchaseId String?
+  refundId           String?
+  refundStatus       String?
+  refundedAt         DateTime?
+  cancelledAt        DateTime?
+  lastTrackingSyncAt DateTime?
+  lastException      String?
+  status             String   @default("quoted")
+  fromAddress        Json
+  toAddress          Json
+  parcel             Json
+  rates              Json
+  selectedRateId     String?
+  carrier            String?
+  service            String?
+  amount             Float?
+  currency           String?
+  labelUrl           String?
+  trackingCode       String?
+  trackingUrl        String?
+  orderId            String?
+  orderName          String?
+  purchasedAt        DateTime?
+  fulfillmentStatus  String   @default("not_requested")
+  shopifyFulfillmentId String?
+  fulfilledAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([shop, provider, providerShipmentId])
+  @@index([shop, status, createdAt])
+  @@index([shop, trackingCode])
+}
+
+model BankTransaction {
+  id             String   @id @default(cuid())
+  shop           String
+  provider       String
+  externalId     String
+  amount         Float
+  currency       String
+  description    String?
+  postedAt       DateTime
+  matchedPayoutRef String?
+  rawData        Json?
+  createdAt      DateTime @default(now())
+  @@unique([shop, provider, externalId])
+  @@index([shop, postedAt])
+  @@index([shop, matchedPayoutRef])
+}
+
+model AiOperatorPermission {
+  id              String   @id @default(cuid())
+  shop            String
+  actionType      String
+  enabled         Boolean  @default(false)
+  requiresApproval Boolean @default(true)
+  maxQuantity     Int?
+  maxValue        Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([shop, actionType])
+  @@index([shop, enabled])
 }
 
 model SettlementRecord {
@@ -448,8 +640,192 @@ model MetaAdInsightDaily {
   purchaseValue Float @default(0)
   purchaseRoas Float?
   currency String
+  frequency Float?
+  qualityRanking String?
+  engagementRateRanking String?
+  conversionRateRanking String?
+  creativeThumbnailUrl String?
+  creativeImageUrl String?
+  creativeVideoId String?
+  creativeTitle String?
+  creativeBody String?
   syncedAt DateTime @default(now())
   @@unique([shop, externalAccountId, adId, spendDate])
   @@index([shop, spendDate])
   @@index([shop, campaignId, spendDate])
+}
+
+
+// Meta conversion metrics are stored separately for each attribution window.
+model MetaAdAttributionDaily {
+  id String @id @default(cuid())
+  shop String
+  externalAccountId String
+  adId String
+  campaignId String?
+  adSetId String?
+  spendDate DateTime
+  attributionWindow String
+  purchases Float @default(0)
+  purchaseValue Float @default(0)
+  currency String
+  syncedAt DateTime @default(now())
+  @@unique([shop, externalAccountId, adId, spendDate, attributionWindow])
+  @@index([shop, spendDate, attributionWindow])
+  @@index([shop, campaignId, spendDate])
+}
+
+
+
+// TikTok Ads ad-level daily creative performance. Metrics are provider-reported
+// and remain separate from reconciled Shopify revenue and profit.
+model TikTokAdCreativeDaily {
+  id             String   @id @default(cuid())
+  shop           String
+  advertiserId   String
+  adId           String
+  creativeId     String?
+  creativeName   String?
+  videoId        String?
+  spendDate      DateTime
+  spend          Float    @default(0)
+  impressions    Int      @default(0)
+  clicks         Int      @default(0)
+  conversions    Int      @default(0)
+  attributedGmv  Float    @default(0)
+  currency       String
+  syncedAt       DateTime @default(now())
+
+  @@unique([shop, advertiserId, adId, spendDate])
+  @@index([shop, spendDate])
+}
+
+// Saved geo incrementality experiment plans and immutable analysis snapshots.
+// Every record is scoped to a Shopify shop; status changes are explicit merchant actions.
+model GeoExperiment {
+  id          String   @id @default(cuid())
+  shop        String
+  name        String
+  status      String   @default("planned")
+  treatment   Json
+  control     Json
+  postStart   DateTime
+  postEnd     DateTime
+  preDays     Int      @default(28)
+  currency    String?
+  result      Json?
+  notes       String?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  runs        GeoExperimentRun[]
+
+  @@index([shop, status, updatedAt])
+  @@index([shop, postStart])
+}
+
+
+// Immutable, shop-scoped snapshots of an experiment analysis as displayed in Measurement Lab.
+model GeoExperimentRun {
+  id           String   @id @default(cuid())
+  shop         String
+  experimentId String
+  result       Json
+  currency     String
+  source       String   @default("server_recalculated")
+  createdAt    DateTime @default(now())
+  experiment   GeoExperiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+
+  @@index([shop, experimentId, createdAt])
+}
+
+
+model MeasurementImport {
+  id           String   @id @default(cuid())
+  shop         String   @unique
+  currency     String
+  startDate    DateTime
+  endDate      DateTime
+  orderCount   Int
+  spendRowCount Int
+  warnings     Json
+  data         Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  @@index([shop, updatedAt])
+}
+
+
+model ScheduledExecutiveReport {
+  id             String   @id @default(cuid())
+  shop           String   @unique
+  recipientEmail String
+  cadence        String   @default("weekly")
+  currency       String
+  enabled        Boolean  @default(true)
+  lastSentAt     DateTime?
+  lastError      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([enabled, lastSentAt])
+}
+
+
+model ReturnIntelligenceCase {
+  id          String   @id @default(cuid())
+  shop        String
+  externalRef String
+  orderId     String?
+  orderName   String?
+  sku         String?
+  reason      String
+  resolution  String   @default("refund")
+  amount      Float    @default(0)
+  currency    String
+  status      String   @default("open")
+  notes       String?
+  occurredAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([shop, externalRef])
+  @@index([shop, occurredAt])
+  @@index([shop, reason])
+}
+
+model SupplierPerformanceEvent {
+  id             String   @id @default(cuid())
+  shop           String
+  supplierId     String
+  purchaseOrderId String?
+  eventType      String
+  severity       String   @default("medium")
+  costImpact     Float    @default(0)
+  currency       String
+  notes          String?
+  occurredAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  @@index([shop, supplierId, occurredAt])
+  @@index([shop, eventType])
+}
+
+model ChargebackCase {
+  id            String   @id @default(cuid())
+  shop          String
+  externalRef   String
+  orderId       String?
+  orderName     String?
+  reason        String
+  amount        Float
+  feeAmount     Float    @default(0)
+  currency      String
+  status        String   @default("needs_evidence")
+  dueAt         DateTime?
+  outcome       String?
+  evidenceNotes String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@unique([shop, externalRef])
+  @@index([shop, status, dueAt])
+  @@index([shop, orderId])
 }

@@ -4,7 +4,7 @@ import prisma from "../db.server";
 export async function loader({ request }: LoaderFunctionArgs) {
   const reference = new URL(request.url).searchParams.get("reference");
   const subscription = reference ? await prisma.billingSubscription.findUnique({ where: { reference }, select: { status: true, planCode: true, customerEmail: true } }) : null;
-  return Response.json({ subscription });
+  return { subscription };
 }
 export default function BillingSuccess() {
   const { subscription } = useLoaderData<typeof loader>();

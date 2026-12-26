@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/internal/ads-sync-worker",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/internal/sync-worker",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/internal/scheduled-reports-worker",
+      "schedule": "0 9 * * *"
+    }
+  ]
+}

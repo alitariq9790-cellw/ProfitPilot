@@ -1,0 +1,122 @@
+name: Preview quality and migration checks
+
+on:
+  push:
+    branches: [test-mode-no-payments]
+  pull_request:
+    branches: [test-mode-no-payments]
+  workflow_dispatch:
+
+concurrency:
+  group: preview-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: profitpilot
+          POSTGRES_PASSWORD: profitpilot
+          POSTGRES_DB: profitpilot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U profitpilot -d profitpilot_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://profitpilot:profitpilot@localhost:5432/profitpilot_test?schema=public
+      DIRECT_URL: postgresql://profitpilot:profitpilot@localhost:5432/profitpilot_test?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Generate Prisma client
+        run: npx prisma generate
+      - name: Validate Prisma schema
+        run: npx prisma validate
+      - name: Apply the complete migration history to a clean PostgreSQL database
+        run: npx prisma migrate deploy
+      - name: Generate Node.js Prisma client for Vercel typecheck
+        run: node scripts/generate-prisma-node.mjs
+      - name: Typecheck
+        run: npm run typecheck
+      - name: MMM regression tests
+        if: always()
+        run: npm run test:mmm
+      - name: Incrementality regression tests
+        if: always()
+        run: npm run test:incrementality
+      - name: Server-recalculated geo snapshot regression tests
+        if: always()
+        run: npm run test:geo-snapshot
+      - name: Inventory reorder intelligence regression tests
+        if: always()
+        run: npm run test:inventory-intelligence
+      - name: CSV import validation regression tests
+        if: always()
+        run: npm run test:csv-import
+      - name: Historical measurement CSV import tests
+        if: always()
+        run: npm run test:measurement-import
+      - name: Growth alert and forecasting regression tests
+        if: always()
+        run: npm run test:growth-forecast
+      - name: Ad platform pagination and normalization tests
+        if: always()
+        run: npm run test:ad-platform-normalization
+      - name: Scheduled executive report tests
+        if: always()
+        run: npm run test:scheduled-report
+      - name: Cash-flow forecast regression tests
+        if: always()
+        run: npm run test:cash-flow-forecast
+      - name: Profit growth tools regression tests
+        if: always()
+        run: npm run test:profit-growth-tools
+      - name: Operations intelligence regression tests
+        if: always()
+        run: npm run test:operations-intelligence
+      - name: QuickBooks financial normalization tests
+        if: always()
+        run: npm run test:quickbooks-financials
+      - name: Shipping workflow regression tests
+        if: always()
+        run: npm run test:shipping-workflow
+      - name: Creative intelligence regression tests
+        if: always()
+        run: npm run test:creative-intelligence
+      - name: Customer profitability regression tests
+        if: always()
+        run: npm run test:customer-profitability
+      - name: Customer acquisition efficiency regression tests
+        if: always()
+        run: npm run test:customer-acquisition
+      - name: Multi-store analytics regression tests
+        if: always()
+        run: npm run test:multi-store
+      - name: Store linking security regression tests
+        if: always()
+        run: npm run test:store-linking
+      - name: Attribution demo regression tests
+        if: always()
+        run: npm run test:attribution-demo
+      - name: Attribution ingestion rate-limit source tests
+        if: always()
+        run: npm run test:attribution-ingestion
+      - name: Attribution model regression tests
+        if: always()
+        run: npm run test:attribution-model
+      - name: Shopify attribution pixel extension contract tests
+        if: always()
+        run: npm run test:attribution-pixel
+      - name: Vercel production build
+        if: always()
+        run: VERCEL=1 npm run build

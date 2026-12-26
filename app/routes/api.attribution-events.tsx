@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { createHash, createHmac } from "node:crypto";
+import { resolveAttributionClientIp } from "../lib/attribution-ingestion.server";
 import prisma from "../db.server";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", "Vary": "Origin" };
@@ -66,14 +67,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     let body: any;
     try { body = JSON.parse(raw); } catch { return new Response("Invalid JSON", { status: 400, headers: cors }); }
     if (!body || typeof body.token !== "string" || !/^[a-f0-9]{64}$/i.test(body.token) || typeof body.eventId !== "string" || body.eventId.length < 1 || body.eventId.length > 200 || typeof body.clientId !== "string" || body.clientId.length < 1 || body.clientId.length > 200) return new Response("Invalid event", { status: 400, headers: cors });
-    // Shopify's proxy headers are trusted only when the deployment is behind a proxy that overwrites them.
-    const source = request.headers.get("cf-connecting-ip") || request.headers.get("x-real-ip") || "unknown";
+
+    const source = resolveAttributionClientIp(request.headers);
     const tokenHash = createHash("sha256").update(body.token).digest("hex");
-    if (!(await rateLimit("__global__", `global-source:${source}`, MAX_GLOBAL_PER_SOURCE))) return new Response("Rate limit exceeded", { status: 429, headers: { ...cors, "Retry-After": "60" } });
+    // Apply IP limits only when a trusted proxy address is present. Treating
+    // missing IP headers as the literal "unknown" throttles every visitor together.
+    if (source && !(await rateLimit("__global__", `global-source:${source}`, MAX_GLOBAL_PER_SOURCE))) {
+      return new Response("Rate limit exceeded", { status: 429, headers: { ...cors, "Retry-After": "60" } });
+    }
     const config = await prisma.attributionPixelConfig.findUnique({ where: { publicToken: body.token } });
     if (!config || config.status !== "active") return new Response("Unauthorized", { status: 401, headers: cors });
 
-    if (!(await rateLimit(config.shop, `source:${tokenHash}:${source}`, MAX_PER_SOURCE)) || !(await rateLimit(config.shop, `store:${tokenHash}`, MAX_PER_STORE))) {
+    if (
+      (source && !(await rateLimit(config.shop, `source:${tokenHash}:${source}`, MAX_PER_SOURCE))) ||
+      !(await rateLimit(config.shop, `store:${tokenHash}`, MAX_PER_STORE))
+    ) {
       return new Response("Rate limit exceeded", { status: 429, headers: { ...cors, "Retry-After": "60" } });
     }
 

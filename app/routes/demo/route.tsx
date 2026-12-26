@@ -1,0 +1,209 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "react-router";
+import { Form, redirect, useActionData, useLoaderData } from "react-router";
+import styles from "./styles.module.css";
+
+const COOKIE = "profitpilot_demo";
+const SESSION_SECONDS = 8 * 60 * 60;
+
+type DemoAccount = { id: "foundation" | "automate"; email: string; password: string; plan: string };
+type DemoSession = { account: DemoAccount["id"]; exp: number };
+
+export const meta: MetaFunction = () => [{ title: "ProfitPilot Demo Workspace" }];
+
+function configuredAccounts(): DemoAccount[] {
+  const accounts: DemoAccount[] = [
+    { id: "foundation", email: process.env.DEMO_FOUNDATION_EMAIL ?? "", password: process.env.DEMO_FOUNDATION_PASSWORD ?? "", plan: "Foundation" },
+    { id: "automate", email: process.env.DEMO_AUTOMATE_EMAIL ?? "", password: process.env.DEMO_AUTOMATE_PASSWORD ?? "", plan: "Automate" },
+  ];
+  return accounts.filter((account) => Boolean(account.email.trim() && account.password));
+}
+
+function digest(value: string) {
+  return createHmac("sha256", "profitpilot-demo-credential-check").update(value).digest();
+}
+function safeEqual(left: string, right: string) {
+  return timingSafeEqual(digest(left), digest(right));
+}
+function sign(value: string, secret: string) {
+  return createHmac("sha256", secret).update(value).digest("base64url");
+}
+function cookieHeader(value: string, request: Request, maxAge: number) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+function readSession(request: Request): DemoSession | null {
+  const secret = process.env.DEMO_SESSION_SECRET;
+  if (!secret || secret.length < 32) return null;
+  const raw = request.headers.get("Cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+  if (!raw) return null;
+  const [payload, signature] = raw.split(".");
+  if (!payload || !signature || !safeEqual(sign(payload, secret), signature)) return null;
+  try {
+    const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as DemoSession;
+    if (!["foundation", "automate"].includes(session.account) || !Number.isFinite(session.exp) || session.exp <= Date.now()) return null;
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const session = readSession(request);
+  const account = session ? configuredAccounts().find((item) => item.id === session.account) : null;
+  return { account: account ? { id: account.id, email: account.email, plan: account.plan } : null, configured: configuredAccounts().length === 2 && Boolean(process.env.DEMO_SESSION_SECRET && process.env.DEMO_SESSION_SECRET.length >= 32) };
+};
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const form = await request.formData();
+  if (form.get("intent") === "logout") {
+    return redirect("/demo", { headers: { "Set-Cookie": cookieHeader("", request, 0) } });
+  }
+
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  const password = String(form.get("password") ?? "");
+  const account = configuredAccounts().find((item) => safeEqual(item.email.toLowerCase(), email) && safeEqual(item.password, password));
+  const secret = process.env.DEMO_SESSION_SECRET;
+  if (!account || !secret || secret.length < 32 || configuredAccounts().length !== 2) {
+    return { error: "Demo access is unavailable or the email/password is incorrect. Check the test deployment configuration." };
+  }
+
+  const payload = Buffer.from(JSON.stringify({ account: account.id, exp: Date.now() + SESSION_SECONDS * 1000 } satisfies DemoSession)).toString("base64url");
+  const value = `${payload}.${sign(payload, secret)}`;
+  return redirect("/demo", { headers: { "Set-Cookie": cookieHeader(value, request, SESSION_SECONDS) } });
+};
+
+const metrics = [
+  { label: "Net sales", value: "$84,290", note: "Illustrative sample" },
+  { label: "Product costs", value: "$29,480", note: "Illustrative sample" },
+  { label: "Marketing spend", value: "$18,420", note: "Illustrative sample" },
+  { label: "Contribution", value: "$26,170", note: "Before unrecorded overhead" },
+];
+
+export default function DemoWorkspace() {
+  const data = useLoaderData<typeof loader>();
+  const actionData = useActionData<typeof action>();
+  if (!data.account) {
+    return <main className={styles.page}><header className={styles.header}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><a href="/auth/login">Shopify merchant sign in ↗</a></header>
+      <section className={styles.loginLayout}><div><p className={styles.eyebrow}>SANDBOX ACCESS</p><h1>Explore ProfitPilot<br/><span>without a store.</span></h1><p className={styles.intro}>Choose a dedicated Foundation or Automate demo account. Both use isolated sample data and never connect to a real Shopify store or payment method.</p><ul><li>Separate demo-only access</li><li>No Shopify authorization or card required</li><li>Sample metrics are clearly labelled</li></ul></div>
+      <div className={styles.card}><p className={styles.eyebrow}>DEMO SIGN IN</p><h2>Open your workspace</h2><p className={styles.muted}>Use the credentials configured for your demo account.</p><Form method="post" className={styles.form}><label htmlFor="email">Email address</label><input id="email" name="email" type="email" autoComplete="username" required placeholder="demo@example.com"/><label htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete="current-password" required placeholder="Your demo password"/>{actionData?.error ? <p className={styles.error} role="alert">{actionData.error}</p> : null}<button type="submit">Sign in to demo →</button></Form>
+      {!data.configured ? <p className={styles.notice}>Demo accounts are not activated yet. The test deployment needs both account email/password pairs and a 32-character session secret configured as server-only environment variables.</p> : <p className={styles.muted}>Foundation and Automate accounts are ready for sign-in.</p>}</div></section>
+      <footer className={styles.footer}>Demo access is separate from Shopify merchant authorization.</footer></main>;
+  }
+
+  const isAutomate = data.account.id === "automate";
+  const channels = [
+    { name: "Meta Ads", spend: "$9,840", sales: "$31,420", roas: "3.19x", cac: "$24.60", share: 54 },
+    { name: "Google Ads", spend: "$5,620", sales: "$22,180", roas: "3.95x", cac: "$19.80", share: 31 },
+    { name: "TikTok Ads", spend: "$2,960", sales: "$10,740", roas: "3.63x", cac: "$28.40", share: 16 },
+  ];
+  const campaigns = [
+    { name: "Prospecting · Broad", channel: "Meta", spend: "$4,280", revenue: "$13,760", roas: "3.21x", status: "Scaling" },
+    { name: "Retargeting · 30 day", channel: "Meta", spend: "$2,110", revenue: "$9,420", roas: "4.47x", status: "Healthy" },
+    { name: "Shopping · Core SKUs", channel: "Google", spend: "$3,460", revenue: "$15,880", roas: "4.59x", status: "Healthy" },
+    { name: "Brand search", channel: "Google", spend: "$1,240", revenue: "$6,300", roas: "5.08x", status: "Monitor" },
+    { name: "Creator Spark Ads", channel: "TikTok", spend: "$1,780", revenue: "$6,140", roas: "3.45x", status: "Testing" },
+  ];
+  const products = [
+    { sku: "CORE-001", name: "Everyday Carry Pack", stock: 184, days: 23, cost: "$8,280", status: "Healthy" },
+    { sku: "CORE-014", name: "Travel Bottle 750ml", stock: 42, days: 6, cost: "$1,260", status: "Reorder now" },
+    { sku: "CORE-022", name: "Organizer Set", stock: 68, days: 11, cost: "$2,040", status: "Low stock" },
+    { sku: "CORE-031", name: "Compact Sling", stock: 210, days: 34, cost: "$6,300", status: "Healthy" },
+  ];
+  const orders = [
+    { id: "#PP-10842", customer: "Jordan M.", total: "$148.00", cogs: "$46.20", shipping: "$8.40", contribution: "$51.10", status: "Profitable" },
+    { id: "#PP-10841", customer: "Taylor R.", total: "$92.00", cogs: "$31.00", shipping: "$7.20", contribution: "$28.60", status: "Profitable" },
+    { id: "#PP-10840", customer: "Alex K.", total: "$214.00", cogs: "$82.00", shipping: "$12.50", contribution: "$61.30", status: "Review" },
+    { id: "#PP-10839", customer: "Morgan S.", total: "$64.00", cogs: "$29.50", shipping: "$6.80", contribution: "$14.10", status: "Profitable" },
+  ];
+  const trend = [
+    { day: "Mon", sales: 68, spend: 32 }, { day: "Tue", sales: 76, spend: 36 },
+    { day: "Wed", sales: 61, spend: 34 }, { day: "Thu", sales: 88, spend: 41 },
+    { day: "Fri", sales: 82, spend: 39 }, { day: "Sat", sales: 96, spend: 44 },
+    { day: "Sun", sales: 100, spend: 46 },
+  ];
+  const alerts = [
+    { level: "warning", title: "Travel Bottle stock cover is 6 days", detail: "Estimated 14-day demand exceeds available stock. Review the suggested reorder quantity of 120 units." },
+    { level: "good", title: "Google Shopping is above target ROAS", detail: "Current sample ROAS is 4.59x against a 3.0x target. Check margin before increasing budget." },
+    { level: "warning", title: "3 orders need margin review", detail: "Shipping and discount costs put contribution below the sample threshold." },
+  ];
+  const money = (value: string) => value;
+  return <main className={styles.workspace}>
+    <header className={styles.dashHeader}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><div><span className={styles.plan}>{data.account.plan} demo</span><span className={styles.email}>{data.account.email}</span><Form method="post"><button className={styles.logout} name="intent" value="logout">Sign out</button></Form></div></header>
+    <div className={styles.demoNotice}>DEMO ENVIRONMENT · Fictional sample records · No live store, ad account, payment or inventory connection</div>
+    <nav aria-label="Dashboard sections" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#products">Products</a><a href="#expenses">Expenses</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#operations">Operations</a><a href="#automation">AI actions</a></nav>
+    <section id="overview" className={styles.dashIntro}><div className={styles.headingRow}><div><p className={styles.eyebrow}>STORE PERFORMANCE · LAST 30 DAYS</p><h1>Business overview</h1><p>Sample ecommerce store · USD · Dec 1–30, 2026</p></div><span className={styles.liveBadge}>Sample data</span></div><div className={styles.warning}>These are illustrative figures designed to demonstrate the product. They are not actual merchant results or audited financial statements.</div></section>
+    <section className={styles.metrics} aria-label="Clickable key performance metrics">
+      {[
+        ["Net sales","$84,290","+12.8% vs prior period","Sum of completed order sales after discounts and refunds in the sample period.","Order records: #PP-10842 $148 · #PP-10841 $92 · #PP-10840 $214 · #PP-10839 $64. These four examples are a small sample, not the full total."],
+        ["Orders","1,246","+9.4% vs prior period","Count of orders in the 30-day sample reporting window.","Order mix: 752 first-time orders + 494 returning-customer orders = 1,246 total."],
+        ["Contribution profit","$26,170","+8.2% vs prior period","Net sales less product costs, paid marketing, shipping, payment processing, refunds and discounts.","Bridge: $84,290 sales − $29,480 COGS − $18,420 marketing − $10,220 other variable costs = $26,170."],
+        ["Contribution margin","31.1%","+1.4 pts vs prior period","Contribution profit ÷ net sales × 100.","Calculation: $26,170 ÷ $84,290 × 100 ≈ 31.1%. Excludes unrecorded overhead and tax."],
+        ["Marketing spend","$18,420","+6.1% vs prior period","Sum of the sample Meta, Google and TikTok paid-media costs.","Meta $9,840 + Google $5,620 + TikTok $2,960 = $18,420. Imported spend is illustrative."],
+        ["Blended MER","4.58x","+0.3x vs prior period","Net sales ÷ marketing spend; this is a blended efficiency ratio, not channel ROAS.","Calculation: $84,290 ÷ $18,420 ≈ 4.58x. It does not prove incremental ad impact."],
+        ["New customers","752","+11.2% vs prior period","Count of first-time customer orders/customers in the sample summary.","Customer mix: 752 first-time and 494 returning-customer orders. Customer identity coverage can affect real-store counts."],
+        ["Refund rate","4.2%","−0.6 pts vs prior period","Illustrative refunded-order rate for the sample period.","Refunded order value is $3,540 in the sales-quality panel. Rate basis and timing should be reconciled to Shopify refunds in a live store."]
+      ].map(([label,value,note,formula,records])=><details className={styles.metricDetail} key={label}><summary className={styles.metric}><span>{label}</span><strong>{value}</strong><small>{note}</small><em>View calculation and records</em></summary><div className={styles.metricBreakdown}><b>How it is calculated</b><p>{formula}</p><b>Underlying sample evidence</b><p>{records}</p></div></details>)}
+    </section>
+    <section className={styles.exploreSection} aria-label="Explore dashboard sections">
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>EXPLORE PROFITPILOT</p><h2>Go deeper into your business</h2><p className={styles.muted}>Open a section to inspect the sample records, calculations and recommended next steps.</p></div></div>
+      <div className={styles.exploreGrid}>
+        <a href="#profit" className={styles.exploreCard}><span>01 · FINANCIALS</span><strong>Profit analytics <b>↗</b></strong><small>Order contribution, margin bridge, COGS and cost breakdown.</small></a>
+        <a href="#marketing" className={styles.exploreCard}><span>02 · ACQUISITION</span><strong>Marketing performance <b>↗</b></strong><small>Channel spend, campaign ROAS, CAC and budget signals.</small></a>
+        <a href="#attribution" className={styles.exploreCard}><span>03 · JOURNEYS</span><strong>Attribution <b>↗</b></strong><small>Compare first-touch, last-touch and position-based credit.</small></a>
+        <a href="#inventory" className={styles.exploreCard}><span>04 · STOCK</span><strong>Inventory intelligence <b>↗</b></strong><small>Inventory value, stock cover and reorder warnings.</small></a>
+        <a href="#customers" className={styles.exploreCard}><span>05 · RETENTION</span><strong>Customer profitability <b>↗</b></strong><small>Repeat rate, customer value, blended CAC and LTV:CAC.</small></a>
+        <a href="#operations" className={styles.exploreCard}><span>06 · OPERATIONS</span><strong>Financial operations <b>↗</b></strong><small>Reconciliation, returns, suppliers, disputes and delivery.</small></a>
+        <a href="#automation" className={styles.exploreCard}><span>07 · AI ASSISTANT</span><strong>Alerts and actions <b>↗</b></strong><small>Understand risks and inspect approval-first recommendations.</small></a>
+      </div>
+    </section>
+    <section className={styles.chartGrid}>
+      <article className={styles.panel}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>DAILY TREND</p><h2>Sales and marketing spend</h2></div><span className={styles.muted}>Last 7 days · indexed</span></div><div className={styles.trendChart}>{trend.map(d=><div className={styles.trendColumn} key={d.day}><div className={styles.trendBars}><i style={{height:d.sales+"%"}}/><b style={{height:d.spend+"%"}}/></div><small>{d.day}</small></div>)}</div><div className={styles.legend}><span><i/>Sales</span><span><i/>Ad spend</span></div></article>
+      <article className={styles.panel}><p className={styles.eyebrow}>PROFIT BRIDGE</p><h2>Where $84,290 goes</h2><div className={styles.bridgeRow}><span>Net sales</span><b>$84,290</b></div><div className={styles.bridgeTrack}><i style={{width:"100%"}}/></div><div className={styles.bridgeRow}><span>Product costs</span><b>−$29,480</b></div><div className={styles.bridgeTrack}><i className={styles.costBar} style={{width:"35%"}}/></div><div className={styles.bridgeRow}><span>Marketing</span><b>−$18,420</b></div><div className={styles.bridgeTrack}><i className={styles.spendBar} style={{width:"22%"}}/></div><div className={styles.bridgeRow}><span>Shipping, fees & refunds</span><b>−$10,220</b></div><div className={styles.bridgeTrack}><i className={styles.otherBar} style={{width:"12%"}}/></div><div className={styles.bridgeTotal}><span>Contribution profit</span><strong>$26,170</strong></div><p className={styles.muted}>Illustrative allocation. Some overhead and tax categories are not included.</p></article>
+    </section>
+    <section id="profit" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>UNIT ECONOMICS</p><h2>Profit and order economics</h2><p className={styles.muted}>Understand the costs behind each sale, not just top-line revenue.</p></div></div><div className={styles.metrics+" "+styles.threeMetrics}>{[["Average order value","$67.65"],["Product gross margin","65.0%"],["Contribution per order","$21.00"]].map(([l,v])=><article className={styles.metric} key={l}><span>{l}</span><strong>{v}</strong></article>)}</div><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Order</th><th>Customer</th><th>Sales</th><th>COGS</th><th>Shipping</th><th>Contribution</th><th>Status</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td>{o.id}</td><td>{o.customer}</td><td>{o.total}</td><td>{o.cogs}</td><td>{o.shipping}</td><td className={styles.positive}>{o.contribution}</td><td><span className={o.status==="Review"?styles.statusWarn:styles.statusGood}>{o.status}</span></td></tr>)}</tbody></table></div></section>
+    <section id="marketing" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>PAID MEDIA</p><h2>Marketing performance</h2><p className={styles.muted}>Channel-level spend and attributed sales. Attribution is not the same as incremental revenue.</p></div></div><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Channel</th><th>Spend</th><th>Attributed sales</th><th>ROAS</th><th>Blended CAC</th><th>Spend share</th></tr></thead><tbody>{channels.map(c=><tr key={c.name}><td>{c.name}</td><td>{c.spend}</td><td>{c.sales}</td><td>{c.roas}</td><td>{c.cac}</td><td><div className={styles.miniTrack}><i style={{width:c.share+"%"}}/></div>{c.share}%</td></tr>)}</tbody></table></div><h3 className={styles.subheading}>Campaign breakdown</h3><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Campaign</th><th>Channel</th><th>Spend</th><th>Attributed revenue</th><th>ROAS</th><th>Signal</th></tr></thead><tbody>{campaigns.map(c=><tr key={c.name}><td>{c.name}</td><td>{c.channel}</td><td>{c.spend}</td><td>{c.revenue}</td><td>{c.roas}</td><td><span className={styles.statusGood}>{c.status}</span></td></tr>)}</tbody></table></div></section>
+    <section id="attribution" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>CUSTOMER JOURNEYS</p><h2>Attribution comparison</h2><p className={styles.muted}>Illustrative order-credit allocation across touchpoints.</p></div></div><div className={styles.metrics+" "+styles.threeMetrics}>{[["First touch","$78,420"],["Last touch","$84,290"],["Position based","$81,760"]].map(([l,v])=><article className={styles.metric} key={l}><span>{l} attributed revenue</span><strong>{v}</strong></article>)}</div><div className={styles.panel}><h3>Example customer journey</h3><div className={styles.journey}><span>Paid social discovery</span><i>→</i><span>Google search</span><i>→</i><span>Direct visit</span><i>→</i><strong>Purchase $148</strong></div><p className={styles.muted}>Demo touchpoints are fictional. Real attribution requires consented pixel events, valid order matching and adequate coverage.</p></div></section>
+    <section id="inventory" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>WORKING CAPITAL</p><h2>Inventory cash intelligence</h2><p className={styles.muted}>Stock cover, inventory value and reorder signals.</p></div></div><div className={styles.metrics+" "+styles.threeMetrics}>{[["Inventory cost value","$42,680"],["Units on hand","1,842"],["SKUs below reorder point","7"]].map(([l,v])=><article className={styles.metric} key={l}><span>{l}</span><strong>{v}</strong></article>)}</div><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>SKU</th><th>Product</th><th>On hand</th><th>Stock cover</th><th>Inventory cost</th><th>Recommendation</th></tr></thead><tbody>{products.map(p=><tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{p.stock}</td><td>{p.days} days</td><td>{p.cost}</td><td><span className={p.status==="Healthy"?styles.statusGood:styles.statusWarn}>{p.status}</span></td></tr>)}</tbody></table></div></section>
+    <section id="customers" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>CUSTOMER VALUE</p><h2>Customer profitability</h2><p className={styles.muted}>Illustrative acquisition and repeat-purchase signals.</p></div></div><div className={styles.metrics+" "+styles.threeMetrics}>{[["First-time customers","752"],["Repeat purchase rate","28.6%"],["Blended CAC","$24.49"],["Revenue per customer","$112.08"],["Estimated 90-day LTV","$146.20"],["LTV : CAC","5.97x"]].map(([l,v])=><article className={styles.metric} key={l}><span>{l}</span><strong>{v}</strong></article>)}</div></section>
+    <section id="operations" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>BACK-OFFICE CONTROL</p><h2>Operations and financial health</h2></div></div><div className={styles.opsGrid}>{[["Financial reconciliation","94% matched","12 transactions need review"],["Returns intelligence","4.2% return rate","Top reason: sizing / fit"],["Supplier reliability","92% on-time","2 open supplier issues"],["Chargeback exposure","0.38% of orders","3 cases need evidence review"],["Fulfillment profitability","$8.40 avg. ship cost","18 shipments have exceptions"],["Cash-flow outlook","$18,600 projected","Illustrative 30-day net movement"]].map(([t,v,n])=><article className={styles.panel} key={t}><p className={styles.eyebrow}>OPERATIONS</p><h3>{t}</h3><strong className={styles.opsValue}>{v}</strong><p className={styles.muted}>{n}</p></article>)}</div></section>
+    <section id="automation" className={styles.sectionBlock}><div className={styles.sectionHead}><div><p className={styles.eyebrow}>AI GROWTH ASSISTANT</p><h2>Alerts and recommended actions</h2><p className={styles.muted}>Suggestions are previews only. No action is executed in this demo.</p></div></div><div className={styles.alertList}>{alerts.map(a=><article className={styles.alertCard} key={a.title}><span className={a.level==="good"?styles.statusGood:styles.statusWarn}>{a.level==="good"?"Opportunity":"Needs attention"}</span><div><h3>{a.title}</h3><p>{a.detail}</p></div><button type="button" disabled>Review action</button></article>)}</div><div className={styles.panel+" "+styles.automationPanel}><div><p className={styles.eyebrow}>AUTOMATE PLAN</p><h3>Approval-first automation queue</h3><p className={styles.muted}>Preview a controlled workflow: recommendation → human approval → execution → audit log.</p></div><div className={styles.queueItem}><span>1</span><div><b>Reorder Travel Bottle 750ml</b><small>Suggested quantity: 120 · Awaiting approval</small></div><span className={styles.statusWarn}>Pending</span></div><div className={styles.queueItem}><span>2</span><div><b>Flag low-contribution orders</b><small>3 sample orders · Review margin drivers</small></div><span className={styles.statusWarn}>Pending</span></div></div></section>
+
+    <section id="products" className={styles.sectionBlock}>
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>PRODUCT-LEVEL ECONOMICS</p><h2>Product profitability breakdown</h2><p className={styles.muted}>Sample SKU sales, unit economics, returns and contribution after variable costs.</p></div></div>
+      <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Product / SKU</th><th>Units sold</th><th>Net sales</th><th>COGS</th><th>Gross profit</th><th>Return rate</th><th>Contribution</th><th>Margin</th></tr></thead><tbody>
+        <tr><td>Everyday Carry Pack · CORE-001</td><td>428</td><td>$28,240</td><td>$9,630</td><td>$18,610</td><td>2.8%</td><td>$11,240</td><td className={styles.positive}>39.8%</td></tr>
+        <tr><td>Travel Bottle 750ml · CORE-014</td><td>316</td><td>$18,960</td><td>$5,680</td><td>$13,280</td><td>6.3%</td><td>$7,140</td><td className={styles.positive}>37.7%</td></tr>
+        <tr><td>Organizer Set · CORE-022</td><td>284</td><td>$17,040</td><td>$6,820</td><td>$10,220</td><td>5.6%</td><td>$4,760</td><td>27.9%</td></tr>
+        <tr><td>Compact Sling · CORE-031</td><td>218</td><td>$20,050</td><td>$7,350</td><td>$12,700</td><td>2.1%</td><td>$3,030</td><td>15.1%</td></tr>
+      </tbody></table></div>
+      <p className={styles.muted}>Contribution includes illustrative allocated marketing, shipping and payment costs. Product-level allocations are examples, not audited accounting.</p>
+    </section>
+    <section id="expenses" className={styles.sectionBlock}>
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>COST CONTROL</p><h2>Detailed expense breakdown</h2><p className={styles.muted}>See which variable cost categories consume sales and where the sample period's spend is concentrated.</p></div></div>
+      <div className={styles.metrics+" "+styles.threeMetrics}>
+        {[["Total variable costs","$58,120"],["Variable cost ratio","68.9%"],["Unallocated overhead","Not included"]].map(([l,v])=><article className={styles.metric} key={l}><span>{l}</span><strong>{v}</strong></article>)}
+      </div>
+      <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Cost category</th><th>Amount</th><th>% of net sales</th><th>Basis</th><th>Data confidence</th></tr></thead><tbody>
+        <tr><td>Product COGS</td><td>$29,480</td><td>35.0%</td><td>Unit cost × units sold</td><td><span className={styles.statusGood}>Sample input</span></td></tr>
+        <tr><td>Paid marketing</td><td>$18,420</td><td>21.8%</td><td>Imported channel spend</td><td><span className={styles.statusGood}>Sample input</span></td></tr>
+        <tr><td>Shipping and fulfillment</td><td>$5,460</td><td>6.5%</td><td>Label and fulfillment cost</td><td><span className={styles.statusWarn}>Estimated</span></td></tr>
+        <tr><td>Payment processing</td><td>$2,840</td><td>3.4%</td><td>Blended fee assumption</td><td><span className={styles.statusWarn}>Estimated</span></td></tr>
+        <tr><td>Refunds and discounts</td><td>$1,920</td><td>2.3%</td><td>Recorded sample adjustments</td><td><span className={styles.statusGood}>Sample input</span></td></tr>
+      </tbody></table></div>
+    </section>
+    <section className={styles.sectionBlock}>
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>SALES QUALITY</p><h2>Sales channel and order mix</h2><p className={styles.muted}>A deeper view of how orders, discounts and customer types shape revenue quality.</p></div></div>
+      <div className={styles.opsGrid}>
+        <article className={styles.panel}><p className={styles.eyebrow}>ORDER MIX</p><h3>New vs returning</h3><strong className={styles.opsValue}>752 / 494</strong><p className={styles.muted}>60.4% first-time orders · 39.6% returning-customer orders.</p></article>
+        <article className={styles.panel}><p className={styles.eyebrow}>DISCOUNTS</p><h3>Discounted sales</h3><strong className={styles.opsValue}>$7,860</strong><p className={styles.muted}>9.3% of gross sales · sample average discount 8.1%.</p></article>
+        <article className={styles.panel}><p className={styles.eyebrow}>REFUNDS</p><h3>Refunded order value</h3><strong className={styles.opsValue}>$3,540</strong><p className={styles.muted}>4.2% sample refund rate · monitor SKU and reason patterns.</p></article>
+      </div>
+      <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Order segment</th><th>Orders</th><th>Net sales</th><th>AOV</th><th>Contribution / order</th><th>Share of sales</th></tr></thead><tbody>
+        <tr><td>First-time customers</td><td>752</td><td>$48,610</td><td>$64.64</td><td>$18.20</td><td>57.7%</td></tr>
+        <tr><td>Returning customers</td><td>494</td><td>$35,680</td><td>$72.23</td><td>$25.26</td><td>42.3%</td></tr>
+      </tbody></table></div>
+    </section>
+    <footer className={styles.footer}>ProfitPilot demo workspace · Sample data only · No live systems are accessed or modified.</footer>
+  </main>;
+}
