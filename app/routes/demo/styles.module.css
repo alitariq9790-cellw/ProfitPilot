@@ -122,3 +122,77 @@
 .workspace .metricBreakdown{padding:0 18px 16px;border-top:1px solid #e6ebf2;color:#405875;font-size:11px;line-height:1.6}
 .workspace .metricBreakdown b{display:block;margin-top:12px;color:#24466f;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
 .workspace .metricBreakdown p{margin:4px 0 0}
+
+
+/* Keep the Sales & Marketing and Profit Bridge panels visually aligned and centered. */
+.workspace .chartGrid{
+  max-width:1080px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;
+  justify-items:stretch;
+}
+.workspace .chartGrid>.panel{
+  min-width:0;
+  min-height:360px;
+  box-sizing:border-box;
+  align-items:center;
+  text-align:center;
+}
+.workspace .chartGrid>.panel>.sectionHead{
+  width:100%;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  gap:6px;
+}
+.workspace .chartGrid>.panel>.sectionHead h2,
+.workspace .chartGrid>.panel>h2{
+  width:100%;
+  text-align:center;
+}
+.workspace .chartGrid>.panel>.sectionHead .muted{
+  text-align:center;
+}
+.workspace .chartGrid>.panel .trendChart{
+  width:100%;
+  max-width:480px;
+  margin-left:auto;
+  margin-right:auto;
+}
+.workspace .chartGrid>.panel .legend{
+  width:100%;
+  justify-content:center;
+}
+.workspace .chartGrid>.panel .bridgeRow,
+.workspace .chartGrid>.panel .bridgeTrack,
+.workspace .chartGrid>.panel .bridgeTotal{
+  width:100%;
+  max-width:480px;
+  margin-left:auto;
+  margin-right:auto;
+  text-align:left;
+}
+.workspace .chartGrid>.panel .bridgeTotal{
+  text-align:left;
+}
+@media(max-width:760px){
+  .workspace .chartGrid{
+    max-width:560px;
+    grid-template-columns:minmax(0,1fr);
+    justify-items:center;
+  }
+  .workspace .chartGrid>.panel{
+    width:100%;
+    min-height:unset;
+    align-items:center;
+    padding:22px 18px;
+  }
+  .workspace .chartGrid>.panel .trendChart,
+  .workspace .chartGrid>.panel .bridgeRow,
+  .workspace .chartGrid>.panel .bridgeTrack,
+  .workspace .chartGrid>.panel .bridgeTotal{
+    max-width:480px;
+  }
+}
