@@ -128,6 +128,28 @@ export default function ProfitDashboard() {
           <s-button href="/app/inventory">Review inventory</s-button>
         </s-stack>
       </s-section>
+      <s-section heading="Historical performance trend">
+        <s-paragraph>Daily saved snapshots for this reporting window. Each point reflects the dashboard calculation captured on that date; older history appears as daily snapshots accumulate.</s-paragraph>
+        {data.trendSnapshots.length < 2 ? <s-banner tone="info">Your trend history is starting. Return after another daily snapshot has been saved to compare performance over time.</s-banner> : <s-table>
+          <s-table-header-row>
+            <s-table-header listSlot="primary">Snapshot date</s-table-header>
+            <s-table-header>Net product sales</s-table-header>
+            <s-table-header>Estimated profit</s-table-header>
+            <s-table-header>Margin</s-table-header>
+            <s-table-header>Refund rate</s-table-header>
+          </s-table-header-row>
+          <s-table-body>
+            {data.trendSnapshots.map((point: { snapshotDate: string; revenue: number; estimatedProfit: number; margin: number; refundRate: number }) => <s-table-row key={point.snapshotDate}>
+              <s-table-cell>{new Date(point.snapshotDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</s-table-cell>
+              <s-table-cell>{money(point.revenue, data.currency)}</s-table-cell>
+              <s-table-cell>{money(point.estimatedProfit, data.currency)}</s-table-cell>
+              <s-table-cell>{point.margin.toFixed(1)}%</s-table-cell>
+              <s-table-cell>{(point.refundRate * 100).toFixed(1)}%</s-table-cell>
+            </s-table-row>)}
+          </s-table-body>
+        </s-table>}
+        <s-text color="subdued">Snapshots are stored separately for each selected range (7, 30, 90 or 365 days). This is a history of rolling-window snapshots, not a daily transaction ledger.</s-text>
+      </s-section>
       <s-section heading="Expense allocation and cost pressure">
         <s-paragraph>Recorded expenses by category. Percentages compare each category with net product sales; they are not accounting expense ratios when data is incomplete.</s-paragraph>
         {data.expenseBreakdown.length === 0 ? <s-banner tone="info">No expenses are recorded in this period. Add advertising, shipping, payment fees and operating costs to complete the profit picture.</s-banner> : <s-table>
