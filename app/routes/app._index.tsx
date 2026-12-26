@@ -38,6 +38,13 @@ export default function ProfitDashboard() {
   const scenarioProfit = data.estimatedProfit + scenarioRevenueLift;
   const scenarioRevenue = totalNetRevenue + scenarioRevenueLift;
   const scenarioMargin = scenarioRevenue > 0 ? (scenarioProfit / scenarioRevenue) * 100 : 0;
+  const averageOrderValue = data.orderCount > 0 ? data.revenue / data.orderCount : 0;
+  const grossProfit = data.revenue - data.cogs;
+  const grossMargin = data.revenue > 0 ? grossProfit / data.revenue * 100 : 0;
+  const refundRate = data.grossProductSales > 0 ? data.refundedProductSales / data.grossProductSales * 100 : 0;
+  const cogsRate = data.revenue > 0 ? data.cogs / data.revenue * 100 : 0;
+  const expenseRate = data.revenue > 0 ? data.expenseTotal / data.revenue * 100 : 0;
+  const topProductsByNet = [...data.products].filter((p: DashboardProductRow) => p.netProfit != null).sort((a: DashboardProductRow, b: DashboardProductRow) => (b.netProfit ?? 0) - (a.netProfit ?? 0)).slice(0, 5);
   return (
     <s-page heading="Profit dashboard">
       <s-section>
@@ -101,6 +108,41 @@ export default function ProfitDashboard() {
           </s-grid-item>
         </s-grid>
         <s-text color="subdued">Reporting window: last {data.rangeDays} days. Marketing ROAS here is blended net product sales divided by the currently available advertising spend; it is not incrementality or attributed ROAS. Profit excludes costs that have not been recorded.</s-text>
+      </s-section>
+      <s-section heading="Store health scorecard">
+        <s-paragraph>A deeper operating view of the selected reporting period. Ratios use net product sales unless stated otherwise.</s-paragraph>
+        <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Average order value</s-text><s-heading>{money(averageOrderValue, data.currency)}</s-heading><s-text color="subdued">Net product sales ÷ orders</s-text></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Gross profit</s-text><s-heading>{money(grossProfit, data.currency)}</s-heading><s-text color="subdued">{grossMargin.toFixed(1)}% gross margin</s-text></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Refund rate</s-text><s-heading>{refundRate.toFixed(1)}%</s-heading><s-text color="subdued">Refunded product sales ÷ gross product sales</s-text></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">COGS ratio</s-text><s-heading>{cogsRate.toFixed(1)}%</s-heading><s-text color="subdued">Known COGS ÷ net product sales</s-text></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Expense ratio</s-text><s-heading>{expenseRate.toFixed(1)}%</s-heading><s-text color="subdued">Recorded expenses ÷ net product sales</s-text></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Orders with losses</s-text><s-heading>{lossMakingOrders.length}</s-heading><s-text color="subdued">Negative estimated contribution</s-text></s-box></s-grid-item>
+        </s-grid>
+      </s-section>
+      <s-section heading="Management insights and next actions">
+        {data.insights.length === 0 ? <s-banner tone="info">More Shopify history and recorded costs will make operating insights more useful.</s-banner> : data.insights.map((insight: string, index: number) => <s-banner key={index} tone={insight.toLowerCase().includes("negative") || insight.toLowerCase().includes("exceed") ? "warning" : "info"}>{insight}</s-banner>)}
+        <s-stack direction="inline" gap="small">
+          <s-button href="/app/expenses">Review operating expenses</s-button>
+          <s-button href="/app/products">Review product margins</s-button>
+          <s-button href="/app/inventory">Review inventory</s-button>
+        </s-stack>
+      </s-section>
+      <s-section heading="Expense allocation and cost pressure">
+        <s-paragraph>Recorded expenses by category. Percentages compare each category with net product sales; they are not accounting expense ratios when data is incomplete.</s-paragraph>
+        {data.expenseBreakdown.length === 0 ? <s-banner tone="info">No expenses are recorded in this period. Add advertising, shipping, payment fees and operating costs to complete the profit picture.</s-banner> : <s-table>
+          <s-table-header-row><s-table-header listSlot="primary">Cost category</s-table-header><s-table-header>Amount</s-table-header><s-table-header>Share of sales</s-table-header></s-table-header-row>
+          <s-table-body>{data.expenseBreakdown.map((item: {category: string; amount: number}) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell><s-table-cell>{data.revenue > 0 ? (item.amount / data.revenue * 100).toFixed(1) + "%" : "—"}</s-table-cell></s-table-row>)}</s-table-body>
+        </s-table>}
+        <s-stack direction="inline" gap="small"><s-button href="/app/expenses">Manage expenses</s-button><s-button href="/app/marketing">Open marketing spend</s-button></s-stack>
+      </s-section>
+      <s-section heading="Highest-contribution products">
+        <s-paragraph>Ranks products by estimated net contribution after allocated recorded store expenses. Products with missing unit costs are excluded from this ranking.</s-paragraph>
+        {topProductsByNet.length === 0 ? <s-banner tone="info">No products have complete enough cost data for a net-contribution ranking yet. Add unit costs in Shopify.</s-banner> : <s-table>
+          <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>Units</s-table-header><s-table-header>Net contribution</s-table-header><s-table-header>Net margin</s-table-header></s-table-header-row>
+          <s-table-body>{topProductsByNet.map((product: DashboardProductRow) => <s-table-row key={product.id}><s-table-cell>{product.title}</s-table-cell><s-table-cell>{product.units}</s-table-cell><s-table-cell>{money(product.netProfit ?? 0, data.currency)}</s-table-cell><s-table-cell>{product.netMargin == null ? "—" : product.netMargin.toFixed(1) + "%"}</s-table-cell></s-table-row>)}</s-table-body>
+        </s-table>}
+        <s-button href="/app/products">Open full product profitability</s-button>
       </s-section>
       <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
         <s-grid-item><s-section heading="Revenue"><s-heading>{money(data.revenue, data.currency)}</s-heading><s-text color="subdued">{data.orderCount} orders loaded</s-text></s-section></s-grid-item>
