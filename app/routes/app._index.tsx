@@ -109,6 +109,7 @@ export default function ProfitDashboard() {
         </s-grid>
         <s-text color="subdued">Reporting window: last {data.rangeDays} days. Marketing ROAS here is blended net product sales divided by the currently available advertising spend; it is not incrementality or attributed ROAS. Profit excludes costs that have not been recorded.</s-text>
       </s-section>
+      <s-section heading="Risk & Opportunity Engine"><s-paragraph>Spot business concentration, simulate pricing decisions, recover cash trapped in slow inventory and manage AI recommendations.</s-paragraph><s-button href="/app/risk-opportunity" variant="primary">Open Risk &amp; Opportunity Engine</s-button></s-section>
       <s-section heading="Store health scorecard">
         <s-paragraph>A deeper operating view of the selected reporting period. Ratios use net product sales unless stated otherwise.</s-paragraph>
         <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
