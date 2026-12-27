@@ -307,6 +307,39 @@ export default function ProfitDashboard() {
           <s-text>Webhook sync jobs failed: {data.syncQueue.failed ?? 0}</s-text>
         </s-stack>
       </s-section>
+      <s-section heading="Profit Truth Score">
+        <s-heading>{data.profitDataQuality.score}/100 · {data.profitDataQuality.scoreLabel}</s-heading>
+        <s-paragraph>This is a transparent source-coverage index, not an accounting accuracy score. Product-cost coverage contributes 65 points, refund completeness 15, order-limit status 10 and the presence of recorded expenses 10. Missing real-world costs can still change actual profit.</s-paragraph>
+        <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Product cost coverage</s-text><s-heading>{data.profitDataQuality.costCoveragePercent == null ? "—" : data.profitDataQuality.costCoveragePercent.toFixed(1) + "%"}</s-heading></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Refund data</s-text><s-heading>{data.refundDataIncomplete ? "Review" : "Loaded"}</s-heading></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Order coverage</s-text><s-heading>{data.reachedSafetyLimit ? "Capped" : "Within limit"}</s-heading></s-box></s-grid-item>
+        </s-grid>
+        {data.profitDataQuality.issues.map((issue: string) => <s-banner key={issue} tone="warning">{issue}</s-banner>)}
+      </s-section>
+      <s-section heading="Real-time Margin Guard">
+        <s-paragraph>Rule-based review signals from the selected reporting window. These do not change prices, pause campaigns or modify orders.</s-paragraph>
+        <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Orders below zero contribution</s-text><s-heading>{lossMakingOrders.length}</s-heading><s-text color="subdued">{money(negativeOrderContribution, data.currency)} combined estimated loss</s-text></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Products below 10% margin</s-text><s-heading>{allProfitLeakProducts.filter((p: DashboardProductRow) => p.netMargin != null && p.netMargin >= 0 && p.netMargin < 10).length}</s-heading></s-box></s-grid-item>
+          <s-grid-item><s-box border="base" borderRadius="base" padding="base"><s-text color="subdued">Products with missing costs</s-text><s-heading>{incompleteProductCosts}</s-heading></s-box></s-grid-item>
+        </s-grid>
+        <s-button href="/app/profit-orders">Review order-level margin</s-button>
+        <s-button href="/app/products">Review product margins</s-button>
+      </s-section>
+      <s-section heading="Profit Evidence Ledger">
+        <s-paragraph>Trace estimated order contribution to the loaded Shopify order, captured product costs, linked shipping expenses, allocated advertising and payment fees. Open the ledger to inspect source rows and recorded expenses.</s-paragraph>
+        <s-button href="/app/evidence-ledger">Open Profit Evidence Ledger</s-button>
+      </s-section>
+      <s-section heading="AI Decision Memory">
+        <s-paragraph>Review proposed and approved operator actions, then record what happened. Merchant notes are stored with the action; ProfitPilot does not claim an action caused a result.</s-paragraph>
+        <s-button href="/app/decision-memory">Open AI Decision Memory</s-button>
+      </s-section>
+      <s-section heading="Cash Conversion Intelligence">
+        <s-paragraph>Review expected settlements, open purchase-order commitments and recorded expense run-rate in the existing 30-day cash-flow outlook. It is a directional movement estimate, not a live bank balance.</s-paragraph>
+        <s-button href="/app/forecast">Open cash-flow and conversion outlook</s-button>
+        <s-button href="/app/operations-intelligence">Review payouts, inventory and supplier commitments</s-button>
+      </s-section>
       <s-section heading="Expense breakdown">
         {data.expenseBreakdown.length === 0 ? <s-paragraph>Add expenses to see where your money is going.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Category</s-table-header><s-table-header>Amount</s-table-header></s-table-header-row><s-table-body>{data.expenseBreakdown.map((item: {category: string; amount: number}) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
       </s-section>
