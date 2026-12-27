@@ -131,7 +131,7 @@ export default function DemoWorkspace() {
   return <main className={styles.workspace}>
     <header className={styles.dashHeader}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><div><span className={styles.plan}>{data.account.plan} demo</span><span className={styles.email}>{data.account.email}</span><Form method="post"><button className={styles.logout} name="intent" value="logout">Sign out</button></Form></div></header>
     <div className={styles.demoNotice}>DEMO ENVIRONMENT · Fictional sample records · No live store, ad account, payment or inventory connection</div>
-    <nav aria-label="Dashboard sections" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#products">Products</a><a href="#expenses">Expenses</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#operations">Operations</a><a href="#automation">AI actions</a></nav>
+    <nav aria-label="Dashboard sections" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#products">Products</a><a href="#expenses">Expenses</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#operations">Operations</a><a href="#automation">AI actions</a><a href="#differentiators">Profit intelligence</a></nav>
     <section id="overview" className={styles.dashIntro}><div className={styles.headingRow}><div><p className={styles.eyebrow}>STORE PERFORMANCE · LAST 30 DAYS</p><h1>Business overview</h1><p>Sample ecommerce store · USD · Dec 1–30, 2026</p></div><span className={styles.liveBadge}>Sample data</span></div><div className={styles.warning}>These are illustrative figures designed to demonstrate the product. They are not actual merchant results or audited financial statements.</div></section>
     <section className={styles.metrics} aria-label="Clickable key performance metrics">
       {[
@@ -204,6 +204,47 @@ export default function DemoWorkspace() {
         <tr><td>Returning customers</td><td>494</td><td>$35,680</td><td>$72.23</td><td>$25.26</td><td>42.3%</td></tr>
       </tbody></table></div>
     </section>
+    
+    <section id="differentiators" className={styles.sectionBlock}>
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>PROFITPILOT SIGNATURE INTELLIGENCE</p><h2>Find, protect and grow real profit</h2><p className={styles.muted}>New decision tools designed to move beyond reporting. All figures below are fictional examples for this demo.</p></div><span className={styles.liveBadge}>10 intelligence tools</span></div>
+
+      <div className={styles.opsGrid}>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>01 · PROFIT LEAK DETECTOR</p><h3>Where profit may be leaking</h3><strong className={styles.opsValue}>$4,860</strong><p className={styles.muted}>Illustrative opportunity pool — not verified savings.</p>
+          <div className={styles.bridgeRow}><span>High shipping cost</span><b>$1,420</b></div><div className={styles.bridgeRow}><span>Discount overuse</span><b>$1,180</b></div><div className={styles.bridgeRow}><span>Low-margin orders</span><b>$1,060</b></div><div className={styles.bridgeRow}><span>Refund patterns</span><b>$720</b></div><div className={styles.bridgeRow}><span>Processing fees</span><b>$480</b></div>
+          <p className={styles.muted}>Next step: inspect affected orders and validate each cost before acting.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>02 · PRICING & DISCOUNT SIMULATOR</p><h3>Price sensitivity scenarios</h3><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Scenario</th><th>Price change</th><th>Units assumption</th><th>Profit impact</th></tr></thead><tbody><tr><td>Current</td><td>0%</td><td>100%</td><td>$0</td></tr><tr><td>Small increase</td><td>+5%</td><td>−3%</td><td className={styles.positive}>+$1,940</td></tr><tr><td>Promotion</td><td>−10%</td><td>+12%</td><td>−$860</td></tr></tbody></table></div><p className={styles.muted}>Illustrative assumptions only. A live simulator must use product-level costs, elasticity and conversion history.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>03 · CASH RECOVERY TRACKER</p><h3>Money to investigate</h3><strong className={styles.opsValue}>$2,740</strong><p className={styles.muted}>Illustrative unresolved balance across sample records.</p>
+          <div className={styles.bridgeRow}><span>Processor settlement variance</span><b>$1,280</b></div><div className={styles.bridgeRow}><span>Courier adjustment</span><b>$860</b></div><div className={styles.bridgeRow}><span>Supplier credit due</span><b>$600</b></div><p className={styles.muted}>Track evidence, owner, due date and confirmed receipt. Do not count disputed amounts as recovered cash.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>04 · PRODUCT PROFITABILITY RANKING</p><h3>SKU decisions</h3><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>SKU</th><th>Contribution margin</th><th>Return rate</th><th>Signal</th></tr></thead><tbody><tr><td>CORE-001</td><td>39.8%</td><td>2.8%</td><td><span className={styles.statusGood}>Scale candidate</span></td></tr><tr><td>CORE-014</td><td>37.7%</td><td>6.3%</td><td><span className={styles.statusWarn}>Review returns</span></td></tr><tr><td>CORE-022</td><td>27.9%</td><td>5.6%</td><td><span className={styles.statusWarn}>Improve margin</span></td></tr><tr><td>CORE-031</td><td>15.1%</td><td>2.1%</td><td><span className={styles.statusWarn}>Review ad cost</span></td></tr></tbody></table></div>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>05 · SUPPLIER NEGOTIATION INTELLIGENCE</p><h3>Supplier scorecard</h3><strong className={styles.opsValue}>92% on-time</strong><p className={styles.muted}>Sample supplier reliability score.</p><div className={styles.bridgeRow}><span>Late deliveries</span><b>4</b></div><div className={styles.bridgeRow}><span>Short shipments</span><b>2</b></div><div className={styles.bridgeRow}><span>Cost increases flagged</span><b>3</b></div><p className={styles.muted}>Generate a negotiation brief from documented incidents, purchase orders and cost history.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>06 · BUSINESS WHAT-IF SIMULATOR</p><h3>Stress-test a decision</h3><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Scenario</th><th>Assumption</th><th>Projected contribution</th></tr></thead><tbody><tr><td>Baseline</td><td>Current run-rate</td><td>$26,170</td></tr><tr><td>Ad spend increase</td><td>Spend +20%, same efficiency</td><td>$22,486</td></tr><tr><td>Shipping increase</td><td>Shipping +10%</td><td>$25,624</td></tr><tr><td>Conversion lift</td><td>Orders +5%, same mix</td><td>$27,479</td></tr></tbody></table></div><p className={styles.muted}>Directional scenario estimates; not forecasts or causal promises.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>07 · CUSTOMER RISK & RETURNS</p><h3>Patterns requiring review</h3><strong className={styles.opsValue}>3 patterns</strong><p className={styles.muted}>Illustrative review queue.</p><div className={styles.bridgeRow}><span>Repeat return cluster</span><b>12 orders</b></div><div className={styles.bridgeRow}><span>Refund after delivery</span><b>5 orders</b></div><div className={styles.bridgeRow}><span>Address / order anomaly</span><b>2 orders</b></div><p className={styles.muted}>Signals are prompts for human review, not proof of fraud or customer misconduct.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>08 · PROFIT CONFIDENCE SCORE</p><h3>Data reliability</h3><strong className={styles.opsValue}>86 / 100</strong><p className={styles.muted}>Sample confidence score. A live score should be derived from actual data coverage and freshness.</p><div className={styles.bridgeRow}><span>Order and sales coverage</span><b>98%</b></div><div className={styles.bridgeRow}><span>Product cost coverage</span><b>91%</b></div><div className={styles.bridgeRow}><span>Reconciliation coverage</span><b>94%</b></div><div className={styles.bridgeRow}><span>Marketing sync freshness</span><b>78%</b></div>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>09 · PROFIT RECOVERY ACTION CENTER</p><h3>Track approved opportunities</h3><strong className={styles.opsValue}>$1,360</strong><p className={styles.muted}>Illustrative potential recovery in the action queue — not realized savings.</p><div className={styles.queueItem}><span>1</span><div><b>Review carrier surcharge</b><small>Potential $520 · Evidence check required</small></div><span className={styles.statusWarn}>Review</span></div><div className={styles.queueItem}><span>2</span><div><b>Resolve processor variance</b><small>Potential $840 · Reconcile settlement</small></div><span className={styles.statusWarn}>Review</span></div><p className={styles.muted}>Live actions require explicit merchant approval, idempotency controls and an audit trail.</p>
+        </article>
+        <article className={styles.panel}>
+          <p className={styles.eyebrow}>10 · BUSINESS SURVIVAL SIMULATOR</p><h3>Operating runway stress test</h3><strong className={styles.opsValue}>4.2 months</strong><p className={styles.muted}>Illustrative runway under the demo's assumed cash balance and monthly net burn.</p><div className={styles.bridgeRow}><span>Base case</span><b>4.2 months</b></div><div className={styles.bridgeRow}><span>Sales decline 20%</span><b>3.1 months</b></div><div className={styles.bridgeRow}><span>Supplier delay 30 days</span><b>3.6 months</b></div><p className={styles.muted}>Requires a verified cash balance, committed obligations and a complete cash-flow model. This demo is not financial advice.</p>
+        </article>
+      </div>
+    </section>
+
     <footer className={styles.footer}>ProfitPilot demo workspace · Sample data only · No live systems are accessed or modified.</footer>
   </main>;
 }

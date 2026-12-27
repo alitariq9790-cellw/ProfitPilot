@@ -196,3 +196,12 @@
     max-width:480px;
   }
 }
+
+/* Signature profit-intelligence modules: responsive sample-data feature grid. */
+.workspace #differentiators .opsGrid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.workspace #differentiators .opsGrid>.panel{min-width:0;display:flex;flex-direction:column;align-items:stretch}
+.workspace #differentiators .opsGrid>.panel>.muted:last-child{margin-top:auto;padding-top:12px}
+.workspace #differentiators .opsGrid .tableWrap{max-width:100%}
+.workspace #differentiators .opsGrid .dataTable{min-width:520px}
+.workspace #differentiators .opsGrid .bridgeRow{max-width:none}
+@media(max-width:760px){.workspace #differentiators .opsGrid{grid-template-columns:minmax(0,1fr)}}
