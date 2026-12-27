@@ -250,7 +250,6 @@ export default function DemoWorkspace() {
           <p className={styles.eyebrow}>10 · BUSINESS SURVIVAL SIMULATOR</p><h3>Operating runway stress test</h3><strong className={styles.opsValue}>4.2 months</strong><p className={styles.muted}>Illustrative runway under the demo's assumed cash balance and monthly net burn.</p><div className={styles.bridgeRow}><span>Base case</span><b>4.2 months</b></div><div className={styles.bridgeRow}><span>Sales decline 20%</span><b>3.1 months</b></div><div className={styles.bridgeRow}><span>Supplier delay 30 days</span><b>3.6 months</b></div><p className={styles.muted}>Requires a verified cash balance, committed obligations and a complete cash-flow model. This demo is not financial advice.</p>
         </article>
       </div>
-    </section>
 
       <div className={styles.signatureGrid}>
         <article id="profit-protection" className={styles.signaturePanel}>
