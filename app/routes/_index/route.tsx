@@ -24,7 +24,7 @@ export default function Home() {
     <header className={styles.header}>
       <a className={styles.brand} href="/" aria-label="ProfitPilot home"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a>
       <nav className={styles.nav} aria-label="Main navigation"><a href="#platform">Platform</a><a href="#measurement">Measurement</a><a href="#workflow">How it works</a><a href="#faq">FAQ</a><a href="/billing">Pricing</a></nav>
-      <div className={styles.headerActions}><a className={styles.signIn} href="/demo">Try demo</a><a className={styles.signIn} href="/account/login">Account sign in</a><a className={styles.signIn} href="/account/signup">Sign up</a><a className={styles.signIn} href="/auth/login">Shopify sign in</a><a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a></div>
+      <div className={styles.headerActions}><a className={styles.signIn} href="/account/login">Account sign in</a><a className={styles.signIn} href="/account/signup">Sign up</a><a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a></div>
     </header>
 
     <section className={styles.hero}>
@@ -32,12 +32,12 @@ export default function Home() {
         <div className={styles.eyebrow}><i/> THE PROFIT WORKSPACE FOR ECOMMERCE</div>
         <h1>Grow your store.<br/><span>Keep more profit.</span></h1>
         <p className={styles.heroText}>Bring Shopify sales, costs and marketing performance into one workspace—so you can make growth decisions with a clearer view of what your business earns.</p>
-        <div className={styles.heroActions}><a className={styles.primaryCta} href="/auth/login">Connect your Shopify store <span>→</span></a><a className={styles.textCta} href="/billing">View plans ↗</a><a className={styles.textCta} href="/demo">Open Foundation / Automate demo ↗</a><a className={styles.textCta} href="/app/attribution-demo">Explore sample analytics ↗</a></div>
+        <div className={styles.heroActions}><a className={styles.primaryCta} href="/account/signup">Create your account <span>→</span></a><a className={styles.textCta} href="/billing">View plans ↗</a></div>
         <div className={styles.proofLine}><span>✓</span> Built for Shopify merchants <b>·</b> Historical CSV import <b>·</b> Test mode available</div>
       </div>
       <div className={styles.dashboardWrap}>
         <div className={styles.dashboard}>
-          <div className={styles.dashTop}><div className={styles.dashBrand}><span className={styles.miniMark}>P</span><div><b>Business overview</b><small>STORE PERFORMANCE</small></div></div><span className={styles.demoTag}>SAMPLE DATA</span></div>
+          <div className={styles.dashTop}><div className={styles.dashBrand}><span className={styles.miniMark}>P</span><div><b>Business overview</b><small>STORE PERFORMANCE</small></div></div><span className={styles.demoTag}>WORKSPACE PREVIEW</span></div>
           <div className={styles.dashPeriod}>Illustrative 30-day snapshot <span>⌄</span></div>
           <div className={styles.metricGrid}><div className={styles.metric}><small>Net sales</small><b>$84,290</b><span>Illustrative</span></div><div className={styles.metric}><small>Ad spend</small><b>$18,420</b><span>Illustrative</span></div><div className={styles.metric}><small>Contribution</small><b>$26,170</b><span>Cost coverage matters</span></div></div>
           <div className={styles.chartCard}><div className={styles.chartTitle}><div><b>Revenue & marketing spend</b><small>Illustrative trend · not live data</small></div><span className={styles.legend}><i/> Revenue <i/> Spend</span></div>
