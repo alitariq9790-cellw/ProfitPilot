@@ -1,9 +1,10 @@
 import type { MetaFunction } from "react-router";
+import { Form } from "react-router";
 import styles from "./styles.module.css";
 
 export const meta: MetaFunction = () => [
-  { title: "Account sign in | ProfitPilot" },
-  { name: "description", content: "Sign in to your ProfitPilot account." },
+  { title: "Sign in | ProfitPilot" },
+  { name: "description", content: "Sign in securely to ProfitPilot with your Shopify store." },
 ];
 
 export default function AccountLogin() {
@@ -15,38 +16,32 @@ export default function AccountLogin() {
       </header>
       <section className={styles.layout}>
         <div className={styles.story}>
-          <div className={styles.eyebrow}><i /> PROFITPILOT ACCOUNT ACCESS</div>
-          <h1>Your business.<br /><span>Your numbers.</span></h1>
-          <p>Access your ProfitPilot workspace, review your plan and keep your commerce performance in focus.</p>
+          <div className={styles.eyebrow}><i /> SECURE MERCHANT ACCESS</div>
+          <h1>Welcome<br /><span>back.</span></h1>
+          <p>Sign in to your ProfitPilot workspace using the Shopify store connected to your account. Shopify securely handles merchant authorization.</p>
           <div className={styles.features}>
-            <div><b>01</b><span><strong>Your workspace</strong><small>Keep your store analytics and business reporting together.</small></span></div>
-            <div><b>02</b><span><strong>Your subscription</strong><small>Manage your Foundation or Automate plan.</small></span></div>
-            <div><b>03</b><span><strong>Your team</strong><small>Return to the tools and workflows you use every day.</small></span></div>
+            <div><b>01</b><span><strong>Secure sign-in</strong><small>Your Shopify password is never shared with ProfitPilot.</small></span></div>
+            <div><b>02</b><span><strong>Your workspace</strong><small>Return to your store analytics and business reporting.</small></span></div>
+            <div><b>03</b><span><strong>Store permissions</strong><small>You control the access granted to the app through Shopify.</small></span></div>
           </div>
         </div>
         <section className={styles.card} aria-labelledby="signin-title">
           <div className={styles.cardIcon}>P</div>
-          <p className={styles.cardEyebrow}>ACCOUNT HOLDER SIGN IN</p>
-          <h2 id="signin-title">Welcome back</h2>
-          <p className={styles.intro}>Sign in with the email address associated with your ProfitPilot account.</p>
-          <div className={styles.notice} role="status">
-            <strong>Account sign-in is being set up</strong>
-            <p>This is the dedicated account-holder sign-in page. Secure customer authentication and account creation still need to be connected before passwords can be accepted here.</p>
-          </div>
-          <form className={styles.form}>
-            <label htmlFor="email">Email address</label>
-            <input id="email" name="email" type="email" autoComplete="username" placeholder="you@company.com" disabled />
-            <label htmlFor="password">Password</label>
-            <input id="password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" disabled />
-            <button type="button" disabled className={styles.submit}>Account sign-in coming soon <span>→</span></button>
-          </form>
-          <p className={styles.footnote}>New to ProfitPilot? <a href="/account/signup">Create an account</a></p><div className={styles.divider}><span>OTHER ACCESS OPTIONS</span></div>
-          <a className={styles.secondary} href="/auth/login">Shopify merchant? Continue with Shopify <span>↗</span></a>
-          <a className={styles.secondary} href="/demo">Explore the Foundation / Automate demo <span>↗</span></a>
-          <p className={styles.footnote}>Already have a subscription? Account access will be enabled when the secure account system is connected. Your subscription and Shopify merchant authorization are separate.</p>
+          <p className={styles.cardEyebrow}>PROFITPILOT ACCOUNT</p>
+          <h2 id="signin-title">Sign in to your store</h2>
+          <p className={styles.intro}>Enter the permanent Shopify domain linked to your ProfitPilot account.</p>
+          <Form method="post" action="/auth/login" className={styles.form}>
+            <label htmlFor="shop">Shopify store domain</label>
+            <input id="shop" name="shop" type="text" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} placeholder="your-store.myshopify.com" required />
+            <p className={styles.footnote}>Use your permanent .myshopify.com address. Shopify will verify your identity.</p>
+            <button type="submit" className={styles.submit}>Continue securely with Shopify <span>→</span></button>
+          </Form>
+          <div className={styles.divider}><span>NEW TO PROFITPILOT?</span></div>
+          <a className={styles.secondary} href="/account/signup">Create your account <span>↗</span></a>
+          <a className={styles.secondary} href="/billing">View Foundation and Automate plans <span>↗</span></a>
         </section>
       </section>
-      <footer className={styles.footer}><span>© 2026 ProfitPilot</span><div><a href="/billing">Pricing</a><a href="/demo">Demo</a><a href="/">Home</a></div></footer>
+      <footer className={styles.footer}><span>© 2026 ProfitPilot</span><div><a href="/billing">Pricing</a><a href="/">Home</a></div></footer>
     </main>
   );
 }
