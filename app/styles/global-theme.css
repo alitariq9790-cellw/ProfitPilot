@@ -1,0 +1,49 @@
+/* Site-wide theme layer. The theme toggle is mounted in app/root.tsx. */
+:root{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark;background:#0b1424}
+html[data-theme="dark"] body{background:#0b1424!important;color:#e7edf7!important}
+html[data-theme="dark"] body :is(h1,h2,h3,h4,h5,h6,strong,b,label,legend){color:#edf3fc}
+html[data-theme="dark"] body :is(p,small,span,li,dt,dd,figcaption){color:inherit}
+html[data-theme="dark"] body :is(a){color:#a9c7f5}
+html[data-theme="dark"] body :is(input,textarea,select,button){color:#e7edf7}
+html[data-theme="dark"] body :is(input,textarea,select){background:#111e32!important;border-color:#344966!important}
+html[data-theme="dark"] body :is(button){background:#1b2d47;border-color:#3a5273}
+html[data-theme="dark"] body :is(main,header,footer,section,article,aside,nav,form,div)[class]{border-color:#2a3d59}
+html[data-theme="dark"] body [class*="site"],
+html[data-theme="dark"] body [class*="page"],
+html[data-theme="dark"] body [class*="Page"],
+html[data-theme="dark"] body [class*="layout"],
+html[data-theme="dark"] body [class*="Layout"],
+html[data-theme="dark"] body [class*="workspace"],
+html[data-theme="dark"] body [class*="Workspace"]{background-color:#0b1424!important;color:#e7edf7!important}
+html[data-theme="dark"] body [class*="card"],
+html[data-theme="dark"] body [class*="Card"],
+html[data-theme="dark"] body [class*="panel"],
+html[data-theme="dark"] body [class*="Panel"],
+html[data-theme="dark"] body [class*="metric"],
+html[data-theme="dark"] body [class*="Metric"],
+html[data-theme="dark"] body [class*="capability"],
+html[data-theme="dark"] body [class*="Capability"],
+html[data-theme="dark"] body [class*="feature"],
+html[data-theme="dark"] body [class*="Feature"],
+html[data-theme="dark"] body [class*="table"],
+html[data-theme="dark"] body [class*="Table"],
+html[data-theme="dark"] body [class*="callout"],
+html[data-theme="dark"] body [class*="Callout"]{background-color:#111e32!important;border-color:#2d4260!important;color:#e7edf7!important;box-shadow:0 6px 22px rgba(0,0,0,.14)}
+html[data-theme="dark"] body [class*="nav"],
+html[data-theme="dark"] body [class*="Nav"],
+html[data-theme="dark"] body [class*="header"],
+html[data-theme="dark"] body [class*="Header"],
+html[data-theme="dark"] body [class*="footer"],
+html[data-theme="dark"] body [class*="Footer"]{background-color:#0f1b2e!important;color:#e7edf7!important;border-color:#2a3d59!important}
+html[data-theme="dark"] body :is(th){background:#1a2a42!important;color:#b9cbe3!important}
+html[data-theme="dark"] body :is(td){border-color:#293b55!important;color:#d4deed!important}
+html[data-theme="dark"] body :is(hr){border-color:#2a3d59!important}
+html[data-theme="dark"] body :is(details,summary){border-color:#344966}
+html[data-theme="dark"] body :is(.positive,.success,.statusGood){color:#9be0c1!important}
+html[data-theme="dark"] body :is(.warning,.error,.statusWarn){color:#efd08c}
+.theme-global-toggle{position:fixed;right:18px;bottom:18px;z-index:9999;display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 15px;border:1px solid #cbd5e3;border-radius:999px;background:#fff;color:#193456;font:700 12px/1 Inter,system-ui,sans-serif;box-shadow:0 5px 22px rgba(12,31,58,.18);cursor:pointer}
+.theme-global-toggle:hover{transform:translateY(-1px);box-shadow:0 8px 26px rgba(12,31,58,.22)}
+.theme-global-toggle:focus-visible{outline:3px solid #78a5e5;outline-offset:3px}
+html[data-theme="dark"] .theme-global-toggle{background:#1a2b45;color:#e7edf7;border-color:#466184}
+@media(prefers-reduced-motion:no-preference){.theme-global-toggle{transition:transform .15s ease,box-shadow .15s ease}}
