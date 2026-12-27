@@ -205,3 +205,56 @@
 .workspace #differentiators .opsGrid .dataTable{min-width:520px}
 .workspace #differentiators .opsGrid .bridgeRow{max-width:none}
 @media(max-width:760px){.workspace #differentiators .opsGrid{grid-template-columns:minmax(0,1fr)}}
+
+/* Top-level tab navigation inspired by modern ecommerce analytics workspaces. */
+.workspace .dashHeader{
+  max-width:1320px;
+  padding:0 0 14px;
+  border-bottom:1px solid #dce4ef;
+}
+.workspace .demoNav{
+  position:sticky;
+  top:0;
+  z-index:30;
+  max-width:1320px;
+  margin:0 auto;
+  padding:12px 0;
+  display:flex;
+  align-items:center;
+  gap:5px;
+  overflow-x:auto;
+  white-space:nowrap;
+  background:rgba(245,247,251,.97);
+  border-bottom:1px solid #dce4ef;
+  scrollbar-width:thin;
+}
+.workspace .demoNav a{
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  min-height:38px;
+  padding:0 14px;
+  border:1px solid transparent;
+  border-radius:8px;
+  background:transparent;
+  color:#405875;
+  font-size:12px;
+  font-weight:650;
+  transition:background .15s ease,color .15s ease,border-color .15s ease;
+}
+.workspace .demoNav a:first-child{background:#e7eef8;color:#173e70;border-color:#d5e1f1}
+.workspace .demoNav a:hover,.workspace .demoNav a:focus-visible{
+  background:#e7eef8;
+  border-color:#c6d5e8;
+  color:#173e70;
+  outline:none;
+}
+.workspace .demoNotice{margin-top:12px}
+.workspace .dashIntro{margin-top:34px}
+.workspace .sectionBlock,.workspace .exploreSection{scroll-margin-top:78px}
+@media(max-width:760px){
+  .workspace .dashHeader{align-items:flex-start;gap:10px}
+  .workspace .demoNav{margin-left:-18px;margin-right:-18px;padding:10px 18px}
+  .workspace .demoNav a{min-height:36px;padding:0 12px;font-size:11px}
+  .workspace .dashIntro{margin-top:26px}
+}
