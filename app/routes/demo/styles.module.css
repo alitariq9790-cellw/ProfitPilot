@@ -258,3 +258,64 @@
   .workspace .demoNav a{min-height:36px;padding:0 12px;font-size:11px}
   .workspace .dashIntro{margin-top:26px}
 }
+
+/* Persistent dark appearance, scoped to the authenticated demo dashboard. */
+.workspace.darkMode{background:#0b1424;color:#e5edf8;color-scheme:dark}
+.workspace.darkMode .dashHeader{border-bottom-color:#263650}
+.workspace.darkMode .brand{color:#f3f6fc}
+.workspace.darkMode .brand>span:last-child{color:#9dbbff}
+.workspace.darkMode .mark{background:#a8c7ff;color:#101a2d}
+.workspace.darkMode .email{color:#a8b6ca}
+.workspace.darkMode .plan{background:#203553;color:#c5d9fb}
+.workspace.darkMode .logout,.workspace.darkMode .themeToggle{background:#14233a;border-color:#3a4e6d;color:#dce8f8}
+.workspace.darkMode .logout:hover,.workspace.darkMode .themeToggle:hover{background:#203553;border-color:#789ac8}
+.workspace.darkMode .demoNav{background:rgba(11,20,36,.97);border-bottom-color:#263650}
+.workspace.darkMode .demoNav a{background:#111f34;border-color:#2a3d59;color:#c7d5e8}
+.workspace.darkMode .demoNav a:first-child,.workspace.darkMode .demoNav a:hover,.workspace.darkMode .demoNav a:focus-visible{background:#243c5d;border-color:#5879a5;color:#fff}
+.workspace.darkMode .demoNotice{background:#142641;border-color:#344c6e;color:#c4d8f5}
+.workspace.darkMode .eyebrow{color:#9dbbff}
+.workspace.darkMode .dashIntro h1,.workspace.darkMode .sectionHead h2,.workspace.darkMode .panel h2,.workspace.darkMode .panel h3,.workspace.darkMode .exploreCard strong,.workspace.darkMode .alertCard h3{color:#edf3fc}
+.workspace.darkMode .dashIntro>p:not(.eyebrow),.workspace.darkMode .muted{color:#a3b1c6}
+.workspace.darkMode .warning{background:#2a2a20;border-color:#625b3d;color:#e8d69c}
+.workspace.darkMode .liveBadge{background:#192d49;border-color:#3b567b;color:#c6d9f6}
+.workspace.darkMode .metric,.workspace.darkMode .panel,.workspace.darkMode .tableWrap,.workspace.darkMode .exploreCard,.workspace.darkMode .alertCard,.workspace.darkMode .metricDetail{background:#111e32;border-color:#2a3d59;box-shadow:0 6px 20px rgba(0,0,0,.16)}
+.workspace.darkMode .metric span,.workspace.darkMode .metric small,.workspace.darkMode .metricBreakdown{color:#a8b7cc}
+.workspace.darkMode .metric strong{color:#f1f5fb}
+.workspace.darkMode .exploreCard{color:#e8eef8}
+.workspace.darkMode .exploreCard>span,.workspace.darkMode .exploreCard strong b,.workspace.darkMode .metricDetail>summary em{color:#a9c7f5}
+.workspace.darkMode .exploreCard small{color:#a8b7cc}
+.workspace.darkMode .exploreCard:hover,.workspace.darkMode .exploreCard:focus-visible{background:#192b45;border-color:#6f91c0}
+.workspace.darkMode .dataTable th{background:#1a2a42;color:#b4c6df}
+.workspace.darkMode .dataTable td{color:#d4deed;border-top-color:#293b55}
+.workspace.darkMode .positive{color:#8bd7b0!important}
+.workspace.darkMode .statusGood{background:#17372f;color:#9be0c1}
+.workspace.darkMode .statusWarn{background:#3b3020;color:#efd08c}
+.workspace.darkMode .miniTrack,.workspace.darkMode .bridgeTrack{background:#293b55}
+.workspace.darkMode .miniTrack i,.workspace.darkMode .trendBars i,.workspace.darkMode .bridgeTrack i{background:#83aef2}
+.workspace.darkMode .trendBars b,.workspace.darkMode .bridgeTrack .spendBar{background:#a68ce8}
+.workspace.darkMode .bridgeTrack .costBar{background:#dc9a78}
+.workspace.darkMode .bridgeTrack .otherBar{background:#d6bd78}
+.workspace.darkMode .trendColumn small,.workspace.darkMode .legend{color:#a8b7cc}
+.workspace.darkMode .legend i{background:#83aef2}
+.workspace.darkMode .legend span+span i{background:#a68ce8}
+.workspace.darkMode .bridgeRow{color:#c3d0e2}
+.workspace.darkMode .bridgeTotal{border-top-color:#30425d;color:#d5e0ef}
+.workspace.darkMode .bridgeTotal strong{color:#9be0c1}
+.workspace.darkMode .journey span,.workspace.darkMode .journey strong{background:#17263d;border-color:#354966;color:#d5e0f0}
+.workspace.darkMode .journey strong{background:#17372f;border-color:#42634f;color:#9be0c1}
+.workspace.darkMode .opsGrid .panel,.workspace.darkMode .automationPanel{background:#111e32}
+.workspace.darkMode .opsValue{color:#c5d9fb}
+.workspace.darkMode .alertCard p{color:#a8b7cc}
+.workspace.darkMode .alertCard button{background:#192b45;border-color:#3a4e6d;color:#a8b7cc}
+.workspace.darkMode .queueItem{border-top-color:#2a3d59}
+.workspace.darkMode .queueItem>span:first-child{background:#243957;color:#c7d8f4}
+.workspace.darkMode .footer{border-top-color:#263650;color:#8f9db3}
+.workspace.darkMode .metricDetail[open]{border-color:#6885ad}
+.workspace.darkMode .metricDetail>summary:after{color:#a9c7f5}
+.workspace.darkMode .metricBreakdown{border-top-color:#293b55}
+.workspace.darkMode .metricBreakdown b{color:#bcd2f7}
+.workspace .themeForm{margin:0}
+.workspace .themeToggle{min-height:36px;padding:7px 11px;border:1px solid #cbd5e3;border-radius:8px;background:#fff;color:#193456;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer}
+.workspace .themeToggle:focus-visible{outline:3px solid #8aa9d2;outline-offset:2px}
+.workspace.darkMode .themeToggle{background:#14233a;border-color:#3a4e6d;color:#dce8f8}
+@media(max-width:760px){.workspace .dashHeader>div{flex-wrap:wrap;justify-content:flex-end;gap:8px}.workspace .themeToggle{min-height:34px}}

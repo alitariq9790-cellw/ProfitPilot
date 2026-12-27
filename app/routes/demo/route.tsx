@@ -4,6 +4,7 @@ import { Form, redirect, useActionData, useLoaderData } from "react-router";
 import styles from "./styles.module.css";
 
 const COOKIE = "profitpilot_demo";
+const THEME_COOKIE = "profitpilot_demo_theme";
 const SESSION_SECONDS = 8 * 60 * 60;
 
 type DemoAccount = { id: "foundation" | "automate"; email: string; password: string; plan: string };
@@ -51,11 +52,17 @@ function readSession(request: Request): DemoSession | null {
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const session = readSession(request);
   const account = session ? configuredAccounts().find((item) => item.id === session.account) : null;
-  return { account: account ? { id: account.id, email: account.email, plan: account.plan } : null, configured: configuredAccounts().length === 2 && Boolean(process.env.DEMO_SESSION_SECRET && process.env.DEMO_SESSION_SECRET.length >= 32) };
+  const theme = request.headers.get("Cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${THEME_COOKIE}=`))?.slice(THEME_COOKIE.length + 1) === "dark" ? "dark" : "light";
+  return { theme, account: account ? { id: account.id, email: account.email, plan: account.plan } : null, configured: configuredAccounts().length === 2 && Boolean(process.env.DEMO_SESSION_SECRET && process.env.DEMO_SESSION_SECRET.length >= 32) };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
+  if (form.get("intent") === "theme") {
+    const theme = form.get("theme") === "dark" ? "dark" : "light";
+    const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+    return redirect("/demo", { headers: { "Set-Cookie": `${THEME_COOKIE}=${theme}; Path=/; SameSite=Lax; Max-Age=31536000${secure}` } });
+  }
   if (form.get("intent") === "logout") {
     return redirect("/demo", { headers: { "Set-Cookie": cookieHeader("", request, 0) } });
   }
@@ -128,8 +135,8 @@ export default function DemoWorkspace() {
     { level: "warning", title: "3 orders need margin review", detail: "Shipping and discount costs put contribution below the sample threshold." },
   ];
   const money = (value: string) => value;
-  return <main className={styles.workspace}>
-    <header className={styles.dashHeader}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><div><span className={styles.plan}>{data.account.plan} demo</span><span className={styles.email}>{data.account.email}</span><Form method="post"><button className={styles.logout} name="intent" value="logout">Sign out</button></Form></div></header>
+  return <main className={`${styles.workspace} ${data.theme === "dark" ? styles.darkMode : ""}`}>
+    <header className={styles.dashHeader}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><div><span className={styles.plan}>{data.account.plan} demo</span><span className={styles.email}>{data.account.email}</span><Form method="post" className={styles.themeForm}><input type="hidden" name="intent" value="theme"/><input type="hidden" name="theme" value={data.theme === "dark" ? "light" : "dark"}/><button className={styles.themeToggle} type="submit" aria-label={`Switch to ${data.theme === "dark" ? "light" : "dark"} mode`}>{data.theme === "dark" ? "☀ Light mode" : "☾ Dark mode"}</button></Form><Form method="post"><button className={styles.logout} name="intent" value="logout">Sign out</button></Form></div></header>
     <nav aria-label="Dashboard tabs" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#products">Products</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#expenses">Expenses</a><a href="#operations">Operations</a><a href="#automation">AI actions</a><a href="#differentiators">Profit intelligence</a></nav>
     <div className={styles.demoNotice}>DEMO ENVIRONMENT · Fictional sample records · No live store, ad account, payment or inventory connection</div>
     <section id="overview" className={styles.dashIntro}><div className={styles.headingRow}><div><p className={styles.eyebrow}>STORE PERFORMANCE · LAST 30 DAYS</p><h1>Business overview</h1><p>Sample ecommerce store · USD · Dec 1–30, 2026</p></div><span className={styles.liveBadge}>Sample data</span></div><div className={styles.warning}>These are illustrative figures designed to demonstrate the product. They are not actual merchant results or audited financial statements.</div></section>
