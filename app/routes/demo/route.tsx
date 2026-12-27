@@ -137,7 +137,7 @@ export default function DemoWorkspace() {
   const money = (value: string) => value;
   return <main className={`${styles.workspace} ${data.theme === "dark" ? styles.darkMode : ""}`}>
     <header className={styles.dashHeader}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><div><span className={styles.plan}>{data.account.plan} demo</span><span className={styles.email}>{data.account.email}</span><Form method="post" className={styles.themeForm}><input type="hidden" name="intent" value="theme"/><input type="hidden" name="theme" value={data.theme === "dark" ? "light" : "dark"}/><button className={styles.themeToggle} type="submit" aria-label={`Switch to ${data.theme === "dark" ? "light" : "dark"} mode`}>{data.theme === "dark" ? "☀ Light mode" : "☾ Dark mode"}</button></Form><Form method="post"><button className={styles.logout} name="intent" value="logout">Sign out</button></Form></div></header>
-    <nav aria-label="Dashboard tabs" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#products">Products</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#expenses">Expenses</a><a href="#operations">Operations</a><a href="#automation">AI actions</a><a href="#differentiators">Profit intelligence</a></nav>
+    <nav aria-label="Dashboard tabs" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#products">Products</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#expenses">Expenses</a><a href="#operations">Operations</a><a href="#automation">AI actions</a><a href="#differentiators">Profit intelligence</a><a href="#profit-protection">Profit protection</a><a href="#digital-twin">Business twin</a><a href="#exit-readiness">Exit readiness</a></nav>
     <div className={styles.demoNotice}>DEMO ENVIRONMENT · Fictional sample records · No live store, ad account, payment or inventory connection</div>
     <section id="overview" className={styles.dashIntro}><div className={styles.headingRow}><div><p className={styles.eyebrow}>STORE PERFORMANCE · LAST 30 DAYS</p><h1>Business overview</h1><p>Sample ecommerce store · USD · Dec 1–30, 2026</p></div><span className={styles.liveBadge}>Sample data</span></div><div className={styles.warning}>These are illustrative figures designed to demonstrate the product. They are not actual merchant results or audited financial statements.</div></section>
     <section className={styles.metrics} aria-label="Clickable key performance metrics">
@@ -248,6 +248,37 @@ export default function DemoWorkspace() {
         </article>
         <article className={styles.panel}>
           <p className={styles.eyebrow}>10 · BUSINESS SURVIVAL SIMULATOR</p><h3>Operating runway stress test</h3><strong className={styles.opsValue}>4.2 months</strong><p className={styles.muted}>Illustrative runway under the demo's assumed cash balance and monthly net burn.</p><div className={styles.bridgeRow}><span>Base case</span><b>4.2 months</b></div><div className={styles.bridgeRow}><span>Sales decline 20%</span><b>3.1 months</b></div><div className={styles.bridgeRow}><span>Supplier delay 30 days</span><b>3.6 months</b></div><p className={styles.muted}>Requires a verified cash balance, committed obligations and a complete cash-flow model. This demo is not financial advice.</p>
+        </article>
+      </div>
+    </section>
+
+      <div className={styles.signatureGrid}>
+        <article id="profit-protection" className={styles.signaturePanel}>
+          <p className={styles.eyebrow}>11 · PROFIT PROTECTION SYSTEM</p><h3>Catch margin risks before they compound</h3>
+          <p className={styles.muted}>Prioritized signals from illustrative dashboard records. Review evidence before acting.</p>
+          <div className={styles.protectionRisk}><span className={styles.statusWarn}>High priority</span><div><b>Low-margin campaign spend</b><small>Compact Sling shows 15.1% contribution margin. Check campaign cost allocation before scaling.</small></div><strong>$3,030</strong></div>
+          <div className={styles.protectionRisk}><span className={styles.statusWarn}>High priority</span><div><b>Return-rate pressure</b><small>Travel Bottle return rate is 6.3%. Compare reason codes, supplier batches and fulfillment damage.</small></div><strong>6.3%</strong></div>
+          <div className={styles.protectionRisk}><span className={styles.statusGood}>Monitor</span><div><b>Shipping cost drift</b><small>Review carrier surcharges and shipment exceptions against expected label costs.</small></div><strong>$1,420</strong></div>
+          <details className={styles.drilldown}><summary>Open protection playbook</summary><ol><li>Confirm affected orders and date range.</li><li>Compare Shopify orders, ad spend, refunds and shipment records.</li><li>Assign an owner and evidence link.</li><li>Approve any price, budget or fulfillment change separately.</li></ol><p className={styles.muted}>No campaigns, prices or orders are changed in this demo.</p></details>
+        </article>
+        <article id="digital-twin" className={styles.signaturePanel}>
+          <p className={styles.eyebrow}>12 · ECOMMERCE BUSINESS DIGITAL TWIN</p><h3>Model the impact of a business decision</h3>
+          <p className={styles.muted}>Compare illustrative scenarios against the demo baseline. Outputs are directional arithmetic, not forecasts.</p>
+          <div className={styles.twinBaseline}><span>Baseline contribution</span><strong>$26,170</strong><small>30-day sample · before unrecorded overhead and tax</small></div>
+          <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>Scenario</th><th>Assumption</th><th>Contribution</th><th>Change</th></tr></thead><tbody>
+            <tr><td>Baseline</td><td>Current sample run-rate</td><td>$26,170</td><td>—</td></tr>
+            <tr><td>Ad pressure</td><td>Marketing +20%</td><td>$22,486</td><td>−$3,684</td></tr>
+            <tr><td>Supplier increase</td><td>COGS +8%</td><td>$23,812</td><td>−$2,358</td></tr>
+            <tr><td>Conversion lift</td><td>Orders +5%, same mix</td><td>$27,479</td><td>+$1,309</td></tr>
+          </tbody></table></div>
+          <details className={styles.drilldown}><summary>See model inputs and limitations</summary><ul><li>Net sales: $84,290.</li><li>Product costs: $29,480.</li><li>Marketing: $18,420.</li><li>Other variable costs: $10,220.</li><li>Real use needs historical elasticity, capacity, cash timing and validated cost data.</li></ul></details>
+        </article>
+        <article id="exit-readiness" className={styles.signaturePanel}>
+          <p className={styles.eyebrow}>13 · EXIT READINESS & VALUATION CENTER</p><h3>Prepare a buyer-ready evidence room</h3>
+          <p className={styles.muted}>A diligence checklist, not a valuation opinion. No verified ARR, bank statements, tax returns or customer contracts are present in this demo.</p>
+          <div className={styles.exitMetrics}><div><span>Revenue quality</span><b>Needs verification</b></div><div><span>Profit consistency</span><b>Needs 12-month history</b></div><div><span>Customer concentration</span><b>Not assessed</b></div><div><span>Financial records</span><b>Not connected</b></div></div>
+          <details className={styles.drilldown}><summary>Buyer diligence checklist</summary><ul><li>12–24 months of monthly P&amp;L and bank/processor reconciliations.</li><li>ARR/MRR bridge, churn, refunds and customer cohort retention.</li><li>Customer concentration, contract terms and renewal evidence.</li><li>IP ownership, repository access controls and contractor assignments.</li><li>Tax filings, liabilities, inventory obligations and supplier contracts.</li><li>Source data for every headline metric.</li></ul></details>
+          <p className={styles.muted}>Any valuation scenario must use verified recurring revenue, growth, margins, churn, concentration and deal structure. No sale price is implied.</p>
         </article>
       </div>
     </section>
