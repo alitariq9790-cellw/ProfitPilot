@@ -11,7 +11,7 @@ const money = (value: number, currency: string) =>
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const data = await getProfitSnapshot(admin, session.shop);
-  return { ...data, aiConfigured: Boolean(process.env.GEMINI_API_KEY) };
+  return { ...data, aiConfigured: Boolean(process.env.GEMINI_API_KEY), aiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite" };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -20,6 +20,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const question = String(form.get("question") ?? "").trim().slice(0, 500);
   if (!question) return { ok: false as const, message: "Enter a question about your store." };
   const apiKey = process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   if (!apiKey) {
     return { ok: false as const, message: "Gemini is not connected yet. Add GEMINI_API_KEY to the Vercel Preview environment for this branch, then redeploy." };
   }
@@ -89,7 +90,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       ],
     };
 
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      signal: AbortSignal.timeout(30000),
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
@@ -108,7 +110,20 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (!response.ok) {
       const errorBody = await response.text();
       console.error("Gemini request failed:", response.status, errorBody.slice(0, 500));
-      return { ok: false as const, message: "Gemini could not complete the analysis. Check the API key, model access and Google AI usage limits." };
+      let detail = "Gemini could not complete the analysis.";
+      try {
+        const parsed = JSON.parse(errorBody);
+        const providerMessage = String(parsed?.error?.message || "").slice(0, 240);
+        if (providerMessage) detail = providerMessage;
+      } catch { /* Keep the safe generic message when the provider response is not JSON. */ }
+      const hint = response.status === 401 || response.status === 403
+        ? "Check that GEMINI_API_KEY is valid and has Gemini API access."
+        : response.status === 404
+          ? `The configured Gemini model (${model}) is unavailable for this API key. Check GEMINI_MODEL.`
+          : response.status === 429
+            ? "The Gemini quota or rate limit was reached. Check Google AI usage limits."
+            : "Check the Gemini API response and try again.";
+      return { ok: false as const, message: `${detail} ${hint}` };
     }
     const result = await response.json() as any;
     const answer = (result.candidates?.[0]?.content?.parts ?? [])
@@ -117,7 +132,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       .join("\n")
       .trim();
     if (!answer) return { ok: false as const, message: "Gemini returned an empty answer. Please try again." };
-    return { ok: true as const, answer, model: "Gemini 3.5 Flash-Lite" };
+    return { ok: true as const, answer, model };
   } catch (error) {
     console.error("ProfitPilot AI analysis failed:", error);
     return { ok: false as const, message: "The analysis could not be completed. Please try again." };
@@ -130,8 +145,8 @@ export default function ProfitManager() {
   return <s-page heading="AI Business Analysis">
     <s-section>
       {data.aiConfigured
-        ? <s-banner tone="success" heading="Gemini connection configured">Ask about profit, products, advertising efficiency, attribution and business performance. Answers use the latest available ProfitPilot snapshot and synced marketing data.</s-banner>
-        : <s-banner tone="warning" heading="Gemini setup required">The AI analyst interface is ready, but Gemini is not connected on this deployment. Add GEMINI_API_KEY to the Vercel Preview environment for this branch and redeploy to enable live answers.</s-banner>}
+        ? <s-banner tone="success" heading="Gemini API key configured">Selected model: {data.aiModel}. Ask about profit, products, advertising efficiency, attribution and business performance. A successful live request is still required to verify provider access.</s-banner>
+        : <s-banner tone="warning" heading="Gemini API key required">The AI analyst is ready, but no GEMINI_API_KEY is configured for this deployment. Add the key as a server-only Vercel Preview environment variable for this branch, then redeploy. The model can be changed with GEMINI_MODEL (default: gemini-3.5-flash-lite).</s-banner>}
       <Form method="post">
         <s-stack direction="block" gap="base">
           <label htmlFor="profitpilot-question">Ask your business analyst</label>
