@@ -356,3 +356,38 @@
 .workspace.darkMode .exitMetrics b{color:#d5e0f0}
 @media(max-width:760px){.workspace .signatureGrid{grid-template-columns:minmax(0,1fr)}.workspace .signaturePanel{padding:18px}.workspace .protectionRisk{grid-template-columns:1fr auto}.workspace .protectionRisk>span{grid-column:1/-1;justify-self:start}}
 @media(max-width:420px){.workspace .exitMetrics{grid-template-columns:1fr}}
+
+
+/* Profit intelligence: single-card swipe slider, with every module vertically stacked. */
+.workspace #differentiators .opsGrid{
+  display:flex;
+  flex-direction:row;
+  flex-wrap:nowrap;
+  align-items:stretch;
+  gap:14px;
+  width:100%;
+  overflow-x:auto;
+  overflow-y:hidden;
+  padding:2px 2px 14px;
+  scroll-snap-type:x mandatory;
+  scroll-padding-inline:2px;
+  overscroll-behavior-inline:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:#9aadc7 #e8edf4;
+}
+.workspace #differentiators .opsGrid>.panel{
+  flex:0 0 100%;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  scroll-snap-align:start;
+  scroll-snap-stop:always;
+  box-sizing:border-box;
+}
+.workspace.darkMode #differentiators .opsGrid{
+  scrollbar-color:#58749a #1a2a42;
+}
+@media(min-width:761px){
+  .workspace #differentiators .opsGrid>.panel{flex-basis:calc(50% - 7px)}
+}
