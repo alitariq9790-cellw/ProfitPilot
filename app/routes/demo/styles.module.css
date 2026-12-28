@@ -391,3 +391,41 @@
 @media(min-width:761px){
   .workspace #differentiators .opsGrid>.panel{flex-basis:calc(50% - 7px)}
 }
+
+
+/* Mobile tab rail: use the available viewport and swipe horizontally instead of
+   letting long navigation labels widen the page or leave a blank right gutter. */
+.workspace{max-width:100%;min-width:0;overflow-x:clip}
+.workspace .demoNav{
+  box-sizing:border-box;
+  width:100%;
+  max-width:1320px;
+  min-width:0;
+  justify-content:flex-start;
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-x:contain;
+  touch-action:pan-x pan-y;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:none;
+  padding-inline:2px;
+}
+.workspace .demoNav::-webkit-scrollbar{display:none}
+.workspace .demoNav a{
+  flex:0 0 auto;
+  width:max-content;
+  max-width:none;
+  white-space:nowrap;
+}
+@media(max-width:760px){
+  .workspace{padding-left:16px;padding-right:16px}
+  .workspace .demoNav{
+    width:calc(100% + 32px);
+    max-width:none;
+    margin-left:-16px;
+    margin-right:-16px;
+    padding-left:16px;
+    padding-right:16px;
+    scroll-padding-inline:16px;
+  }
+}
