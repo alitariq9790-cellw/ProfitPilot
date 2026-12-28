@@ -24,7 +24,7 @@ export default function Home() {
     <header className={styles.header}>
       <a className={styles.brand} href="/" aria-label="ProfitPilot home"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a>
       <nav className={styles.nav} aria-label="Main navigation"><a href="#platform">Platform</a><a href="#measurement">Measurement</a><a href="#workflow">How it works</a><a href="#faq">FAQ</a><a href="/billing">Pricing</a></nav>
-      <div className={styles.headerActions}><a className={styles.signIn} href="/account/login">Account sign in</a><a className={styles.signIn} href="/account/signup">Sign up</a><a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a></div>
+      <div className={styles.headerActions}><a className={styles.signIn} href="/account/login">Account sign in</a><a className={styles.signIn} href="/account/signup">Sign up</a><a className={styles.signIn} href="/demo">Try demo</a><a className={styles.headerCta} href="/auth/login">Connect Shopify <span>↗</span></a></div>
     </header>
 
     <section className={styles.hero}>
@@ -32,7 +32,7 @@ export default function Home() {
         <div className={styles.eyebrow}><i/> THE PROFIT WORKSPACE FOR ECOMMERCE</div>
         <h1>Grow your store.<br/><span>Keep more profit.</span></h1>
         <p className={styles.heroText}>Bring Shopify sales, costs and marketing performance into one workspace—so you can make growth decisions with a clearer view of what your business earns.</p>
-        <div className={styles.heroActions}><a className={styles.primaryCta} href="/account/signup">Create your account <span>→</span></a><a className={styles.textCta} href="/billing">View plans ↗</a></div>
+        <div className={styles.heroActions}><a className={styles.primaryCta} href="/account/signup">Create your account <span>→</span></a><a className={styles.textCta} href="/demo">Explore demo ↗</a><a className={styles.textCta} href="/billing">View plans ↗</a></div>
         <div className={styles.proofLine}><span>✓</span> Built for Shopify merchants <b>·</b> Historical CSV import <b>·</b> Test mode available</div>
       </div>
       <div className={styles.dashboardWrap}>
@@ -67,6 +67,6 @@ export default function Home() {
 
     <section className={styles.faq} id="faq"><div className={styles.eyebrow}>COMMON QUESTIONS</div><h2>Good to know before you start.</h2><div className={styles.faqGrid}><details><summary>Do I need a Shopify store?</summary><p>A connected store is needed for live analytics. You can also use anonymized historical CSV exports from a merchant to test historical measurement workflows.</p></details><details><summary>Can I test without paying?</summary><p>The current test-mode flow is intended for development and evaluation without requiring payment. Availability may depend on the Shopify app installation flow.</p></details><details><summary>Does ProfitPilot guarantee accurate attribution?</summary><p>No attribution method can recover every missing signal. Results depend on consent, tracking coverage, data quality and methodology. ProfitPilot surfaces diagnostics and limitations to support interpretation.</p></details><details><summary>Can I use MMM and GeoLift immediately?</summary><p>MMM needs sufficient consistent historical revenue and channel-spend data. GeoLift needs a properly designed experiment and suitable geographic data; observational data alone does not establish causality.</p></details></div></section>
 
-    <footer className={styles.footer}><a className={styles.brand} href="/"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a><span>Commerce performance, with profit in focus.</span><div><a href="/auth/login">Sign in</a><a href="/billing">Pricing</a><a href="#platform">Platform</a><a href="#faq">FAQ</a></div><small>© 2026 ProfitPilot</small></footer>
+    <footer className={styles.footer}><a className={styles.brand} href="/"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a><span>Commerce performance, with profit in focus.</span><div><a href="/auth/login">Sign in</a><a href="/billing">Pricing</a><a href="/demo">Demo</a><a href="#platform">Platform</a><a href="#faq">FAQ</a></div><small>© 2026 ProfitPilot</small></footer>
   </main>;
 }
