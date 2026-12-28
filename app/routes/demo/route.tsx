@@ -58,6 +58,53 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
+  if (form.get("intent") === "gemini") {
+    if (!readSession(request)) return { geminiError: "Your demo session has expired. Please sign in again." };
+    const question = String(form.get("question") ?? "").trim().slice(0, 500);
+    if (!question) return { geminiError: "Enter a question for Gemini." };
+    const apiKey = process.env.GEMINI_API_KEY;
+    const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+    if (!apiKey) return { geminiError: "Gemini is not configured on this Preview deployment. Add GEMINI_API_KEY to the test branch's Preview environment and redeploy." };
+    const sampleStore = {
+      notice: "Fictional demo data only; not connected to Shopify, Meta or Google.",
+      currency: "USD", period: "Illustrative last 30 days",
+      netSales: 84290, orders: 1246, productCosts: 29480, marketingSpend: 18420,
+      channels: [{ name: "Meta Ads", spend: 9840, attributedSales: 31420 }, { name: "Google Ads", spend: 5620, attributedSales: 22180 }, { name: "TikTok Ads", spend: 2960, attributedSales: 10740 }],
+      shippingFeesAndRefunds: 10220, estimatedContributionProfit: 26170, contributionMarginPercent: 31.1,
+      inventoryAlerts: [{ product: "Travel Bottle 750ml", stockOnHand: 42, daysCover: 6, suggestedReorderUnits: 120 }, { product: "Organizer Set", stockOnHand: 68, daysCover: 11 }],
+      customerSignals: { firstTimeOrders: 752, returningOrders: 494, repeatPurchaseRatePercent: 28.6 },
+      limitations: ["Sample metrics are fictional.", "Profit excludes unrecorded overhead and tax.", "Channel-attributed sales are not incremental revenue and must not be added to net sales."]
+    };
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST", signal: AbortSignal.timeout(30000),
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: "You are ProfitPilot's ecommerce growth analyst. Analyze only the supplied fictional demo data. Clearly label it sample data. Separate observed values from hypotheses. Do not invent data, claim causality, present ad-attributed sales as incremental, or claim to execute actions. Structure the answer: diagnosis, evidence and calculations, three prioritized actions with risks, and missing data needed for a real recommendation." }] },
+          contents: [{ role: "user", parts: [{ text: `Question: ${question}\n\nFictional sample store data:\n${JSON.stringify(sampleStore)}` }] }],
+          generationConfig: { temperature: 0.25, maxOutputTokens: 1100 }
+        })
+      });
+      if (!response.ok) {
+        const raw = await response.text();
+        let detail = "";
+        try { detail = String(JSON.parse(raw)?.error?.message || "").slice(0, 220); } catch { /* ignore */ }
+        const hint = response.status === 401 || response.status === 403 ? " Check the API key and Gemini API access."
+          : response.status === 404 ? ` Check whether model ${model} is available to this key.`
+          : response.status === 429 ? " Gemini quota or rate limit was reached."
+          : " Check Gemini configuration and try again.";
+        console.error("ProfitPilot demo Gemini request failed:", response.status, raw.slice(0, 400));
+        return { geminiError: (detail || "Gemini could not complete the request.") + hint };
+      }
+      const result = await response.json() as any;
+      const answer = (result.candidates?.[0]?.content?.parts ?? []).map((part: any) => typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n").trim();
+      if (!answer) return { geminiError: "Gemini returned an empty answer. Please try again." };
+      return { geminiAnswer: answer, geminiModel: model };
+    } catch (error) {
+      console.error("ProfitPilot demo Gemini request failed:", error);
+      return { geminiError: "Gemini timed out or could not connect. Please try again." };
+    }
+  }
   if (form.get("intent") === "theme") {
     const theme = form.get("theme") === "dark" ? "dark" : "light";
     const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
@@ -137,7 +184,7 @@ export default function DemoWorkspace() {
   const money = (value: string) => value;
   return <main className={`${styles.workspace} ${data.theme === "dark" ? styles.darkMode : ""}`}>
     <header className={styles.dashHeader}><a href="/" className={styles.brand}><span className={styles.mark}>P</span>profit<span>pilot</span></a><div><span className={styles.plan}>{data.account.plan} demo</span><span className={styles.email}>{data.account.email}</span><Form method="post" className={styles.themeForm}><input type="hidden" name="intent" value="theme"/><input type="hidden" name="theme" value={data.theme === "dark" ? "light" : "dark"}/><button className={styles.themeToggle} type="submit" aria-label={`Switch to ${data.theme === "dark" ? "light" : "dark"} mode`}>{data.theme === "dark" ? "☀ Light mode" : "☾ Dark mode"}</button></Form><Form method="post"><button className={styles.logout} name="intent" value="logout">Sign out</button></Form></div></header>
-    <nav aria-label="Dashboard tabs" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#products">Products</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#expenses">Expenses</a><a href="#operations">Operations</a><a href="/demo/ai">Gemini AI</a><a href="#automation">AI actions</a><a href="#differentiators">Profit intelligence</a><a href="#profit-protection">Profit protection</a><a href="#digital-twin">Business twin</a><a href="#exit-readiness">Exit readiness</a><a href="#risk-opportunity">Risk & opportunities</a></nav>
+    <nav aria-label="Dashboard tabs" className={styles.demoNav}><a href="#overview">Overview</a><a href="#profit">Profit</a><a href="#marketing">Marketing</a><a href="#attribution">Attribution</a><a href="#products">Products</a><a href="#inventory">Inventory</a><a href="#customers">Customers</a><a href="#expenses">Expenses</a><a href="#operations">Operations</a><a href="#gemini-ai">Gemini AI</a><a href="#automation">AI actions</a><a href="#differentiators">Profit intelligence</a><a href="#profit-protection">Profit protection</a><a href="#digital-twin">Business twin</a><a href="#exit-readiness">Exit readiness</a><a href="#risk-opportunity">Risk & opportunities</a></nav>
     <div className={styles.demoNotice}>DEMO ENVIRONMENT · Fictional sample records · No live store, ad account, payment or inventory connection</div>
     <section id="overview" className={styles.dashIntro}><div className={styles.headingRow}><div><p className={styles.eyebrow}>STORE PERFORMANCE · LAST 30 DAYS</p><h1>Business overview</h1><p>Sample ecommerce store · USD · Dec 1–30, 2026</p></div><span className={styles.liveBadge}>Sample data</span></div><div className={styles.warning}>These are illustrative figures designed to demonstrate the product. They are not actual merchant results or audited financial statements.</div></section>
     <section className={styles.metrics} aria-label="Clickable key performance metrics">
@@ -294,6 +341,20 @@ export default function DemoWorkspace() {
       </div>
     </section>
 
+    <section id="gemini-ai" className={styles.sectionBlock}>
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>LIVE AI FEATURE TEST</p><h2>Gemini AI Business Analyst</h2><p className={styles.muted}>Ask questions and receive a real response from Google's Gemini API using this demo's fictional store data.</p></div><span className={styles.liveBadge}>{process.env.GEMINI_API_KEY ? "API key detected" : "API key missing"}</span></div>
+      <div className={styles.panel}>
+        <div className={styles.warning}>DEMO DATA ONLY · No Shopify store or ad account is connected. All figures are fictional examples.</div>
+        <Form method="post" style={{ display: "grid", gap: 12, marginTop: 18 }}>
+          <input type="hidden" name="intent" value="gemini"/>
+          <label htmlFor="demo-gemini-question">Ask Gemini about this sample business</label>
+          <textarea id="demo-gemini-question" name="question" rows={4} maxLength={500} required defaultValue="Why is contribution profit only 31.1% of sales, and what three actions should I prioritize to improve it?" placeholder="Ask about profit, campaigns, inventory or customer retention..." style={{ width: "100%", boxSizing: "border-box", padding: 14, border: "1px solid #cbd5e1", borderRadius: 10, font: "inherit" }}/>
+          <button type="submit" style={{ justifySelf: "start", border: 0, borderRadius: 9, padding: "12px 18px", background: "#17365f", color: "#fff", fontWeight: 700 }}>Ask Gemini →</button>
+        </Form>
+        {actionData && "geminiError" in actionData ? <p className={styles.error} role="alert">{actionData.geminiError}</p> : null}
+        {actionData && "geminiAnswer" in actionData ? <div style={{ marginTop: 20, whiteSpace: "pre-wrap", lineHeight: 1.8 }}><p className={styles.eyebrow}>LIVE GEMINI RESPONSE · {actionData.geminiModel}</p><p><strong>✓ Gemini responded successfully</strong></p>{actionData.geminiAnswer}</div> : null}
+      </div>
+    </section>
     <footer className={styles.footer}>ProfitPilot demo workspace · Sample data only · No live systems are accessed or modified.</footer>
   </main>;
 }
