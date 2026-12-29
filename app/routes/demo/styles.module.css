@@ -429,3 +429,33 @@
     scroll-padding-inline:16px;
   }
 }
+
+
+/* Public demo sign-in follows the same white and navy palette as the dashboard. */
+.page{background:#fff;color:#183153}
+.page .brand{color:#102744}
+.page .brand>span:last-child{color:#315f96}
+.page .mark{background:#173e70;color:#fff}
+.page .header>a:last-child{color:#315f96}
+.page .loginLayout h1,.page .card h2{color:#142d4d}
+.page .loginLayout h1 span{color:#315f96}
+.page .intro,.page .loginLayout ul,.page .muted{color:#536985}
+.page .card{background:#fff;border-color:#d8e1ed;color:#183153;box-shadow:0 8px 28px rgba(18,43,73,.08)}
+.page .form label{color:#294568}
+.page .form input{background:#fff;color:#183153;border-color:#cbd7e6}
+.page .form input::placeholder{color:#8291a5}
+.page .form button{background:#173e70;color:#fff}
+.page .notice,.page .warning{background:#f1f5fb;border-color:#cfdaea;color:#385579}
+.page .error{color:#b42318}
+.page .footer{border-top-color:#dce4ef;color:#75849a}
+html[data-theme="dark"] .page{background:#0b1424!important;color:#e2eaf5!important}
+html[data-theme="dark"] .page .brand,html[data-theme="dark"] .page .loginLayout h1,html[data-theme="dark"] .page .card h2{color:#f2f6fc!important}
+html[data-theme="dark"] .page .brand>span:last-child,html[data-theme="dark"] .page .loginLayout h1 span{color:#a9c7f5!important}
+html[data-theme="dark"] .page .intro,html[data-theme="dark"] .page .loginLayout ul,html[data-theme="dark"] .page .muted{color:#b0bfd3!important}
+html[data-theme="dark"] .page .card{background:#111e32!important;border-color:#344966!important;color:#e2eaf5!important}
+html[data-theme="dark"] .page .form label{color:#dce6f3!important}
+html[data-theme="dark"] .page .form input{background:#0d192b!important;color:#f2f6fc!important;border-color:#405675!important}
+html[data-theme="dark"] .page .form button{background:#a8c7ff!important;color:#10213a!important}
+html[data-theme="dark"] .page .notice,html[data-theme="dark"] .page .warning{background:#292719!important;border-color:#625b3d!important;color:#f1d18e!important}
+html[data-theme="dark"] .page .error{color:#ffaaa9!important}
+html[data-theme="dark"] .page .footer{border-top-color:#263650!important;color:#a0aec2!important}
