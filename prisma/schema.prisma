@@ -373,6 +373,10 @@ model BillingSubscription {
   safepaySubscriptionId  String?  @unique
   creemProductId         String?
   creemSubscriptionId    String?  @unique
+  paymentReference       String?
+  paymentSubmittedAt     DateTime?
+  manualExpiresAt        DateTime?
+  adminNotes             String?
   status                 String   @default("PENDING")
   lastTransactionId      String?
   activatedAt            DateTime?
