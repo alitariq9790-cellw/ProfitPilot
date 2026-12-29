@@ -34,6 +34,12 @@ export default function AccountSignup() {
           <div><span>AUTOMATE</span><strong>$549<small>/month</small></strong><p>Advanced intelligence and approval-first automation.</p></div>
         </div>
         <Form method="post" action="/auth/login" className={styles.form}>
+          <label htmlFor="signup-first-name">First name</label>
+          <input id="signup-first-name" name="firstName" type="text" autoComplete="given-name" placeholder="Your first name" maxLength={80} required />
+          <label htmlFor="signup-last-name">Last name</label>
+          <input id="signup-last-name" name="lastName" type="text" autoComplete="family-name" placeholder="Your last name" maxLength={80} required />
+          <label htmlFor="signup-email">Email address</label>
+          <input id="signup-email" name="email" type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" maxLength={254} required />
           <label htmlFor="signup-plan">Intended plan</label>
           <select id="signup-plan" name="plan" defaultValue="foundation" required>
             <option value="foundation">Foundation — $239/month</option>
