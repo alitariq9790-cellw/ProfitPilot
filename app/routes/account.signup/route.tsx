@@ -17,7 +17,7 @@ export default function AccountSignup() {
       <div className={styles.story}>
         <div className={styles.eyebrow}><i/> GET STARTED WITH PROFITPILOT</div>
         <h1>Make every<br/><span>margin matter.</span></h1>
-        <p>Create your ProfitPilot workspace by securely connecting your Shopify store. Choose the plan you want to start with.</p>
+        <p>Create your ProfitPilot account, choose a plan and complete secure payment. You will connect Shopify after payment is confirmed.</p>
         <div className={styles.features}>
           <div><b>01</b><span><strong>Profit clarity</strong><small>Understand revenue, product costs, marketing and contribution.</small></span></div>
           <div><b>02</b><span><strong>Actionable intelligence</strong><small>Investigate inventory, customer and operational risks.</small></span></div>
@@ -28,12 +28,12 @@ export default function AccountSignup() {
         <div className={styles.cardIcon}>P</div>
         <p className={styles.cardEyebrow}>CREATE YOUR WORKSPACE</p>
         <h2 id="signup-title">Sign up for ProfitPilot</h2>
-        <p className={styles.intro}>Select your intended plan, then connect your Shopify store.</p>
+        <p className={styles.intro}>Enter your details and select a plan. Your Shopify store domain comes after payment.</p>
         <div className={styles.planCard}>
           <div><span>FOUNDATION</span><strong>$239<small>/month</small></strong><p>Profit and marketing analytics for growing stores.</p></div>
           <div><span>AUTOMATE</span><strong>$549<small>/month</small></strong><p>Advanced intelligence and approval-first automation.</p></div>
         </div>
-        <Form method="post" action="/auth/login" className={styles.form}>
+        <Form method="get" action="/billing" className={styles.form}>
           <label htmlFor="signup-first-name">First name</label>
           <input id="signup-first-name" name="firstName" type="text" autoComplete="given-name" placeholder="Your first name" maxLength={80} required />
           <label htmlFor="signup-last-name">Last name</label>
@@ -45,11 +45,9 @@ export default function AccountSignup() {
             <option value="foundation">Foundation — $239/month</option>
             <option value="automate">Automate — $549/month</option>
           </select>
-          <label htmlFor="signup-shop">Shopify store domain</label>
-          <input id="signup-shop" name="shop" type="text" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} placeholder="your-store.myshopify.com" required />
-          <button className={styles.submit} type="submit">Create account with Shopify <span>→</span></button>
+          <button className={styles.submit} type="submit">Continue to secure payment <span>→</span></button>
         </Form>
-        <p className={styles.footnote}>Shopify securely verifies your store and account. Subscription checkout is currently disabled in test mode, so selecting a plan here does not start a paid subscription or charge you. Billing activation will be connected separately.</p>
+        <p className={styles.footnote}>Your Shopify store domain will be requested only after Safepay confirms your subscription. Card details are entered on Safepay, not stored by ProfitPilot.</p>
         <div className={styles.divider}><span>ALREADY REGISTERED?</span></div>
         <a className={styles.secondary} href="/account/login">Sign in to your account <span>↗</span></a>
       </section>
