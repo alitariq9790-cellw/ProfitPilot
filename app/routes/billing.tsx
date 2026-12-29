@@ -6,15 +6,47 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
 
 const plans = {
-  foundation: { code: "foundation", name: "Foundation", amount: 23900 },
-  automate: { code: "automate", name: "Automate", amount: 54900 },
+  foundation: { code: "foundation", name: "Foundation", amount: 23900, envKey: "SAFEPAY_FOUNDATION_PLAN_ID" },
+  automate: { code: "automate", name: "Automate", amount: 54900, envKey: "SAFEPAY_AUTOMATE_PLAN_ID" },
 } as const;
+
+function safepayHosts() {
+  const env = process.env.SAFEPAY_ENV || "sandbox";
+  return {
+    env,
+    api: process.env.SAFEPAY_HOST || (env === "production" ? "https://api.getsafepay.com" : "https://sandbox.api.getsafepay.com"),
+    checkout: process.env.SAFEPAY_CHECKOUT_HOST || (env === "production" ? "https://getsafepay.com" : "https://sandbox.api.getsafepay.com"),
+  };
+}
+
+async function createSafepayCheckout(planId: string, reference: string, request: Request) {
+  const secret = process.env.SAFEPAY_SECRET_KEY;
+  if (!secret) throw new Error("Safepay secret key is not configured.");
+  const { env, api, checkout } = safepayHosts();
+  const tokenResponse = await fetch(`${api}/client/passport/v1/token`, {
+    method: "POST",
+    headers: { "X-SFPY-MERCHANT-SECRET": secret, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!tokenResponse.ok) throw new Error(`Safepay authentication failed (${tokenResponse.status}).`);
+  const tokenJson = await tokenResponse.json() as { data?: string };
+  if (!tokenJson.data) throw new Error("Safepay did not return an authentication token.");
+  const origin = new URL(request.url).origin;
+  const params = new URLSearchParams({
+    plan_id: planId,
+    auth_token: tokenJson.data,
+    env,
+    redirect_url: `${origin}/billing/complete?reference=${encodeURIComponent(reference)}`,
+    cancel_url: `${origin}/billing/cancel?reference=${encodeURIComponent(reference)}`,
+    reference,
+  });
+  return `${checkout}/checkout/auth/login?${params.toString()}`;
+}
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const params = new URL(request.url).searchParams;
   return {
     plans: Object.values(plans).map(({ code, name, amount }) => ({ code, name, amount })),
-    paymentInstructions: process.env.MANUAL_PAYMENT_INSTRUCTIONS || "After submitting your request, ProfitPilot will email you the bank-transfer instructions.",
     initial: {
       firstName: params.get("firstName") || "",
       lastName: params.get("lastName") || "",
@@ -30,30 +62,28 @@ export async function action({ request }: ActionFunctionArgs) {
   const lastName = String(form.get("lastName") || "").trim();
   const email = String(form.get("email") || "").trim().toLowerCase();
   const planCode = String(form.get("plan") || "");
-  const paymentReference = String(form.get("paymentReference") || "").trim();
   if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) return { error: "Enter your first and last name." };
-  if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter a valid email address." };
+  if (!/^\\S+@\\S+\\.\\S+$/.test(email)) return { error: "Enter a valid email address." };
   if (!Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
-  if (paymentReference.length > 160) return { error: "Payment reference must be 160 characters or fewer." };
   const plan = plans[planCode as keyof typeof plans];
+  const planId = process.env[plan.envKey];
+  if (!planId) return { error: `Safepay plan ID is missing. Configure ${plan.envKey} in this Preview environment.` };
   const reference = `pp_${randomUUID()}`;
   try {
     await prisma.billingSubscription.create({
-      data: {
-        reference, firstName, lastName, customerEmail: email, planCode: plan.code,
-        status: "PAYMENT_REVIEW",
-        ...(paymentReference ? { paymentReference, paymentSubmittedAt: new Date() } : {}),
-      },
+      data: { reference, firstName, lastName, customerEmail: email, planCode: plan.code, safepayPlanId: planId, status: "PENDING" },
     });
-    return { success: true, reference, message: "Your subscription request has been received. ProfitPilot will review your payment and email you when access is activated." };
+    const checkoutUrl = await createSafepayCheckout(planId, reference, request);
+    return new Response(null, { status: 303, headers: { Location: checkoutUrl } });
   } catch (error) {
-    console.error("Manual subscription request failed", error);
-    return { error: "We could not submit your request. Please try again or contact support." };
+    console.error("Safepay checkout initialization failed", error);
+    await prisma.billingSubscription.updateMany({ where: { reference, status: "PENDING" }, data: { status: "CHECKOUT_ERROR" } }).catch(() => undefined);
+    return { error: error instanceof Error ? error.message : "Unable to start Safepay checkout. Please try again." };
   }
 }
 
 export default function BillingPage() {
-  const { plans: availablePlans, paymentInstructions, initial } = useLoaderData<typeof loader>();
+  const { plans: availablePlans, initial } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const [selectedPlan, setSelectedPlan] = useState(initial.plan);
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
@@ -61,13 +91,8 @@ export default function BillingPage() {
       <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
       <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1>
       <p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
-      <p style={{ color: "#536985" }}>ProfitPilot uses manual payment approval. No card is charged automatically and no recurring card details are stored.</p>
-      <div role="note" style={{ padding: 16, border: "1px solid #d6e1ef", borderRadius: 10, color: "#294568", background: "#f3f6fb", whiteSpace: "pre-wrap" }}>
-        <strong>How payment works</strong><p style={{ marginBottom: 0 }}>{paymentInstructions}</p>
-        <p style={{ marginBottom: 0 }}>Submit your plan request below. If you have already transferred payment, include your bank transaction reference. Your account is activated only after manual verification.</p>
-      </div>
+      <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by ProfitPilot.</p>
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error}</p>}
-      {result?.success && <div role="status" style={{ padding: 16, marginTop: 18, border: "1px solid #b7dfce", borderRadius: 10, background: "#f0faf5", color: "#145c42" }}><strong>Request submitted</strong><p>{result.message}</p><small>Request reference: {result.reference}</small></div>}
       <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
         <label style={{ display: "grid", gap: 8 }}>First name<input name="firstName" type="text" required maxLength={80} defaultValue={initial.firstName} placeholder="First name" style={fieldStyle}/></label>
         <label style={{ display: "grid", gap: 8 }}>Last name<input name="lastName" type="text" required maxLength={80} defaultValue={initial.lastName} placeholder="Last name" style={fieldStyle}/></label>
@@ -79,11 +104,10 @@ export default function BillingPage() {
             <p style={{ color: selectedPlan === plan.code ? "#1d5da8" : "#536985", fontWeight: 700, marginBottom: 0 }}>{selectedPlan === plan.code ? "✓ Selected" : "Select this plan"}</p>
           </label>)}
         </div>
-        <label style={{ display: "grid", gap: 8 }}>Bank transaction reference (optional)<input name="paymentReference" maxLength={160} placeholder="Enter your transfer/reference number" style={fieldStyle}/></label>
-        <button type="submit" style={{ padding: 16, border: 0, borderRadius: 9, background: "#173e70", color: "#ffffff", fontWeight: 800, cursor: "pointer" }}>Submit subscription request →</button>
+        <button type="submit" style={{ padding: 16, border: 0, borderRadius: 9, background: "#173e70", color: "#ffffff", fontWeight: 800, cursor: "pointer" }}>Continue to secure card checkout →</button>
       </Form>
       <p style={{ color: "#718198", fontSize: 13, marginTop: 16 }}>Need a ProfitPilot account? <a href="/account/signup" style={{ color: "#244f83" }}>Create your account</a> · <a href="/account/login" style={{ color: "#244f83" }}>Already registered? Sign in</a></p>
-      <p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>Payments are reviewed manually. Subscription access is not activated until ProfitPilot confirms receipt.</p>
+      <p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>Subscriptions renew monthly until cancelled by ProfitPilot support. Contact us to request cancellation. Access is activated only after Safepay confirms the first successful payment.</p>
     </div>
   </main>;
 }
