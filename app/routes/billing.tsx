@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
+import { Safepay } from "@sfpy/node-sdk";
 
 const plans = {
   foundation: { code: "foundation", name: "Foundation", amount: 23900, envKey: "SAFEPAY_FOUNDATION_PLAN_ID" },
@@ -19,28 +20,28 @@ function safepayHosts() {
   };
 }
 
+function getSafepayClient() {
+  const apiKey = process.env.SAFEPAY_SECRET_KEY;
+  if (!apiKey) throw new Error("Safepay secret key is not configured.");
+  return new Safepay({
+    environment: process.env.SAFEPAY_ENV === "production" ? "production" : "sandbox",
+    apiKey,
+    v1Secret: process.env.SAFEPAY_V1_SECRET || "",
+    webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET || "",
+  });
+}
+
 async function createSafepayCheckout(planId: string, reference: string, request: Request) {
-  const secret = process.env.SAFEPAY_SECRET_KEY;
-  if (!secret) throw new Error("Safepay secret key is not configured.");
-  const { env, api, checkout } = safepayHosts();
-  const tokenResponse = await fetch(`${api}/client/passport/v1/token`, {
-    method: "POST",
-    headers: { "X-SFPY-MERCHANT-SECRET": secret, "Content-Type": "application/json" },
-    body: "{}",
-  });
-  if (!tokenResponse.ok) throw new Error(`Safepay authentication failed (${tokenResponse.status}).`);
-  const tokenJson = await tokenResponse.json() as { data?: string };
-  if (!tokenJson.data) throw new Error("Safepay did not return an authentication token.");
+  const safepay = getSafepayClient();
   const origin = new URL(request.url).origin;
-  const params = new URLSearchParams({
-    plan_id: planId,
-    auth_token: tokenJson.data,
-    env,
-    redirect_url: `${origin}/billing/complete?reference=${encodeURIComponent(reference)}`,
-    cancel_url: `${origin}/billing/cancel?reference=${encodeURIComponent(reference)}`,
+  const token = await safepay.authorization.create();
+  return safepay.checkout.createSubscriptionWithToken({
+    planId,
     reference,
+    authToken: token,
+    redirectUrl: `${origin}/billing/complete?reference=${encodeURIComponent(reference)}`,
+    cancelUrl: `${origin}/billing/cancel?reference=${encodeURIComponent(reference)}`,
   });
-  return `${checkout}/checkout/auth/login?${params.toString()}`;
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
