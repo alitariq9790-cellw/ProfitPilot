@@ -2,14 +2,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
 import prisma from "../db.server";
-import { Safepay } from "@sfpy/node-sdk";
-
-function safepayClient() {
-  const apiKey = process.env.SAFEPAY_SECRET_KEY;
-  if (!apiKey) throw new Error("Safepay secret key is not configured.");
-  const environment = process.env.SAFEPAY_ENV === "production" ? "production" : "sandbox";
-  return new Safepay({ environment, apiKey, v1Secret: process.env.SAFEPAY_V1_SECRET || "", webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET || "" });
-}
 
 const cookieName = "pp_manual_billing_admin";
 function secret() { return process.env.MANUAL_BILLING_ADMIN_SECRET || ""; }
@@ -63,15 +55,10 @@ export async function action({ request }: ActionFunctionArgs) {
   }
   if (intent === "cancel") {
     if (record.safepaySubscriptionId) {
-      try {
-        await safepayClient().subscription.cancel(record.safepaySubscriptionId);
-      } catch (error) {
-        console.error("Safepay cancellation failed", error);
-        return { error: "Safepay could not cancel recurring billing. ProfitPilot access was not changed; retry or cancel it in the Safepay merchant dashboard." };
-      }
+      return { error: "Cancel this recurring subscription in your Safepay merchant dashboard first. ProfitPilot will not revoke access while recurring billing may still be active." };
     }
     await prisma.billingSubscription.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    return { success: `Cancelled recurring billing and ProfitPilot access for ${record.customerEmail}.` };
+    return { success: `Cancelled ProfitPilot access for ${record.customerEmail}.` };
   }
   return { error: "Unknown admin action." };
 }
