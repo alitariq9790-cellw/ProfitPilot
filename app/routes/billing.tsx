@@ -84,27 +84,27 @@ export default function BillingPage() {
   const { plans: availablePlans, configured: isConfigured, paymentsEnabled, environment: paymentEnvironment } = useLoaderData<typeof loader>();
   const ready = isConfigured && paymentsEnabled;
   const result = useActionData<typeof action>();
-  return <main style={{ minHeight: "100vh", background: "#0c1020", color: "#f7f7fb", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
+  return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
-      <a href="/" style={{ color: "#b6a9ff", textDecoration: "none" }}>← ProfitPilot</a>
-      <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1><p style={{ color: "#dce5f7", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
-      <p style={{ color: "#aeb4c7" }}>Choose a monthly ProfitPilot subscription. Card details are handled by Safepay's hosted checkout, not stored by ProfitPilot.</p>
-      {!paymentsEnabled && <p role="status" style={{ padding: 14, border: "1px solid #8c6a32", borderRadius: 10, color: "#ffd995" }}>Pricing preview is available. Payments are disabled in test mode, so no charge can be made.</p>}
+      <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
+      <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1><p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
+      <p style={{ color: "#536985" }}>Choose a monthly ProfitPilot subscription. Card details are handled by Safepay's hosted checkout, not stored by ProfitPilot.</p>
+      {!paymentsEnabled && <p role="status" style={{ padding: 14, border: "1px solid #d6e1ef", borderRadius: 10, color: "#294568", background: "#f3f6fb" }}>Pricing preview is available. Payments are disabled in test mode, so no charge can be made.</p>}
       {paymentsEnabled && !isConfigured && <p role="status" style={{ padding: 14, border: "1px solid #8c6a32", borderRadius: 10, color: "#ffd995" }}>Checkout is enabled by configuration but is not ready. Add approved Safepay credentials, monthly plan IDs and matching prices before accepting payments.</p>}
       {ready && <p style={{ color: "#aeb4c7" }}>Payment environment: {paymentEnvironment === "production" ? "Live" : "Safepay sandbox"}.</p>}
-      {result?.error && <p role="alert" style={{ color: "#ffaaa8" }}>{result.error}</p>}
+      {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error}</p>}
       <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
         <label style={{ display: "grid", gap: 8 }}>Email address<input name="email" type="email" required placeholder="you@company.com" style={fieldStyle}/></label>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
-          {availablePlans.map((plan) => <label key={plan.code} style={{ border: "1px solid #343b55", borderRadius: 14, padding: 20, background: "#151b2d", cursor: "pointer" }}>
+          {availablePlans.map((plan) => <label key={plan.code} style={{ border: "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: "#ffffff", color: "#173354", boxShadow: "0 5px 20px rgba(18,43,73,.06)", cursor: "pointer" }}>
             <input type="radio" name="plan" value={plan.code} required defaultChecked={plan.code === "foundation"}/>
             <h2>{plan.name}</h2><p style={{ color: "#aeb4c7" }}>{plan.amount > 0 ? `${(plan.amount / 100).toFixed(2)} USD / month` : "Price to be announced"}</p>
           </label>)}
         </div>
-        <button type="submit" disabled={!ready} style={{ padding: 16, border: 0, borderRadius: 9, background: ready ? "#a99bff" : "#51566a", color: "#111326", fontWeight: 800, cursor: ready ? "pointer" : "not-allowed" }}>Continue to secure recurring card checkout →</button>
+        <button type="submit" disabled={!ready} style={{ padding: 16, border: 0, borderRadius: 9, background: ready ? "#173e70" : "#8b9bb0", color: "#ffffff", fontWeight: 800, cursor: ready ? "pointer" : "not-allowed" }}>Continue to secure recurring card checkout →</button>
       </Form>
-      <p style={{ color: "#aeb4c7", fontSize: 13, marginTop: 16 }}>Need a ProfitPilot account? <a href="/account/signup" style={{ color: "#b6a9ff" }}>Create your account</a> · <a href="/account/login" style={{ color: "#b6a9ff" }}>Already registered? Sign in</a></p><p style={{ color: "#7f879e", fontSize: 12, marginTop: 24 }}>Checkout provider: Safepay. ProfitPilot never stores card numbers or CVV. Subscription activation and renewal status are confirmed by signed Safepay webhooks—not by the browser redirect.</p>
+      <p style={{ color: "#aeb4c7", fontSize: 13, marginTop: 16 }}>Need a ProfitPilot account? <a href="/account/signup" style={{ color: "#b6a9ff" }}>Create your account</a> · <a href="/account/login" style={{ color: "#b6a9ff" }}>Already registered? Sign in</a></p><p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>Checkout provider: Safepay. ProfitPilot never stores card numbers or CVV. Subscription activation and renewal status are confirmed by signed Safepay webhooks—not by the browser redirect.</p>
     </div>
   </main>;
 }
-const fieldStyle: CSSProperties = { padding: 13, borderRadius: 8, border: "1px solid #3b435e", background: "#111729", color: "white", maxWidth: 480 };
+const fieldStyle: CSSProperties = { padding: 13, borderRadius: 8, border: "1px solid #cbd7e6", background: "#111729", color: "white", maxWidth: 480 };
