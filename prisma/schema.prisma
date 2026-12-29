@@ -369,8 +369,10 @@ model BillingSubscription {
   firstName              String?
   lastName               String?
   planCode               String
-  safepayPlanId          String
+  safepayPlanId          String?
   safepaySubscriptionId  String?  @unique
+  creemProductId         String?
+  creemSubscriptionId    String?  @unique
   status                 String   @default("PENDING")
   lastTransactionId      String?
   activatedAt            DateTime?
@@ -382,7 +384,7 @@ model BillingSubscription {
   @@index([status, createdAt])
 }
 
-model SafepayWebhookEvent {
+model CreemWebhookEvent {
   eventId      String   @id
   eventType    String
   payload      String
