@@ -89,6 +89,7 @@ export default function BillingPage() {
       <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
       <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1><p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
       <p style={{ color: "#536985" }}>Choose a monthly ProfitPilot subscription. Card details are handled by Safepay's hosted checkout, not stored by ProfitPilot.</p>
+      <p style={{ color: "#536985" }}>A trial period applies. After the trial period ends, your selected plan renews automatically at the monthly price shown above.</p>
       {!paymentsEnabled && <p role="status" style={{ padding: 14, border: "1px solid #d6e1ef", borderRadius: 10, color: "#294568", background: "#f3f6fb" }}>Pricing preview is available. Payments are disabled in test mode, so no charge can be made.</p>}
       {paymentsEnabled && !isConfigured && <p role="status" style={{ padding: 14, border: "1px solid #8c6a32", borderRadius: 10, color: "#ffd995" }}>Checkout is enabled by configuration but is not ready. Add approved Safepay credentials, monthly plan IDs and matching prices before accepting payments.</p>}
       {ready && <p style={{ color: "#aeb4c7" }}>Payment environment: {paymentEnvironment === "production" ? "Live" : "Safepay sandbox"}.</p>}
