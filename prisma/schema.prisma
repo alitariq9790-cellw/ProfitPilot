@@ -397,6 +397,15 @@ model CreemWebhookEvent {
   @@index([eventType, createdAt])
 }
 
+model SafepayWebhookEvent {
+  eventId      String   @id
+  eventType    String
+  payload      String
+  processedAt  DateTime?
+  createdAt    DateTime @default(now())
+  @@index([eventType, createdAt])
+}
+
 
 // Merchant operations modules: supplier costs, purchase orders, payout matching,
 // stock adjustments and competitor price observations. All records are tenant-scoped.
