@@ -73,8 +73,7 @@ async function applyEvent(event: CreemEvent) {
       await prisma.billingSubscription.update({ where: { id: subscription.id }, data: { ...common, status: "ACTIVE", activatedAt: subscription.activatedAt || new Date() } });
       return;
     case "subscription.active":
-      // Creem recommends subscription.paid for granting paid access; this event only synchronizes IDs.
-      await prisma.billingSubscription.update({ where: { id: subscription.id }, data: common });
+      await prisma.billingSubscription.update({ where: { id: subscription.id }, data: { ...common, status: "ACTIVE", activatedAt: subscription.activatedAt || new Date() } });
       return;
     case "subscription.canceled":
       await prisma.billingSubscription.update({ where: { id: subscription.id }, data: { ...common, status: "CANCELLED", cancelledAt: new Date() } });
