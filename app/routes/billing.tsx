@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { Form, useActionData, useLoaderData } from "react-router";
+import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
@@ -94,6 +95,7 @@ export default function BillingPage() {
   const { plans: availablePlans, configured: isConfigured, paymentsEnabled, environment: paymentEnvironment, initial } = useLoaderData<typeof loader>();
   const ready = isConfigured && paymentsEnabled;
   const result = useActionData<typeof action>();
+  const [selectedPlan, setSelectedPlan] = useState(initial.plan);
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
       <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
@@ -109,9 +111,10 @@ export default function BillingPage() {
         <label style={{ display: "grid", gap: 8 }}>Last name<input name="lastName" type="text" required maxLength={80} defaultValue={initial.lastName} placeholder="Last name" style={fieldStyle}/></label>
         <label style={{ display: "grid", gap: 8 }}>Email address<input name="email" type="email" required defaultValue={initial.email} placeholder="you@company.com" style={fieldStyle}/></label>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
-          {availablePlans.map((plan) => <label key={plan.code} style={{ border: "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: "#ffffff", color: "#173354", boxShadow: "0 5px 20px rgba(18,43,73,.06)", cursor: "pointer" }}>
-            <input type="radio" name="plan" value={plan.code} required defaultChecked={initial.plan === plan.code}/>
-            <h2>{plan.name}</h2><p style={{ color: "#aeb4c7" }}>{plan.amount > 0 ? `${(plan.amount / 100).toFixed(2)} USD / month` : "Price to be announced"}</p>
+          {availablePlans.map((plan) => <label key={plan.code} style={{ display: "block", border: selectedPlan === plan.code ? "2px solid #1d5da8" : "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: selectedPlan === plan.code ? "#eef5ff" : "#ffffff", color: "#173354", boxShadow: selectedPlan === plan.code ? "0 0 0 3px rgba(29,93,168,.12)" : "0 5px 20px rgba(18,43,73,.06)", cursor: "pointer", userSelect: "none" }}>
+            <input type="radio" name="plan" value={plan.code} required checked={selectedPlan === plan.code} onChange={() => setSelectedPlan(plan.code)} style={{ width: 20, height: 20, accentColor: "#1d5da8", cursor: "pointer" }}/>
+            <h2 style={{ margin: "12px 0 8px", color: "#173354" }}>{plan.name}</h2><p style={{ color: "#294568", fontWeight: 700, margin: 0 }}>{plan.amount > 0 ? `${(plan.amount / 100).toFixed(2)} USD / month` : "Price to be announced"}</p>
+            <p style={{ color: selectedPlan === plan.code ? "#1d5da8" : "#536985", fontWeight: 700, marginBottom: 0 }}>{selectedPlan === plan.code ? "✓ Selected" : "Select this plan"}</p>
           </label>)}
         </div>
         <button type="submit" style={{ padding: 16, border: 0, borderRadius: 9, background: "#173e70", color: "#ffffff", fontWeight: 800, cursor: "pointer" }}>{ready ? "Continue to secure recurring card checkout →" : "Continue (test mode — no charge) →"}</button>
