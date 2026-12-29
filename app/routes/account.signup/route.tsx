@@ -47,7 +47,7 @@ export default function AccountSignup() {
           </select>
           <button className={styles.submit} type="submit">Continue to secure payment <span>→</span></button>
         </Form>
-        <p className={styles.footnote}>Your Shopify store domain will be requested only after Safepay confirms your subscription. Card details are entered on Safepay, not stored by ProfitPilot.</p>
+        <p className={styles.footnote}>Your Shopify store domain will be requested only after Creem confirms your subscription. Card details are entered on Creem, not stored by ProfitPilot.</p>
         <div className={styles.divider}><span>ALREADY REGISTERED?</span></div>
         <a className={styles.secondary} href="/account/login">Sign in to your account <span>↗</span></a>
       </section>
