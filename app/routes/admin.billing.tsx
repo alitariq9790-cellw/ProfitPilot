@@ -2,6 +2,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
 import prisma from "../db.server";
+import { Safepay } from "@sfpy/node-sdk";
+
+function safepayClient() {
+  const apiKey = process.env.SAFEPAY_SECRET_KEY;
+  if (!apiKey) throw new Error("Safepay secret key is not configured.");
+  const environment = process.env.SAFEPAY_ENV === "production" ? "production" : "sandbox";
+  return new Safepay({ environment, apiKey, v1Secret: process.env.SAFEPAY_V1_SECRET || "", webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET || "" });
+}
 
 const cookieName = "pp_manual_billing_admin";
 function secret() { return process.env.MANUAL_BILLING_ADMIN_SECRET || ""; }
@@ -54,8 +62,16 @@ export async function action({ request }: ActionFunctionArgs) {
     return { success: `Activated ${record.customerEmail} for ${days} days.` };
   }
   if (intent === "cancel") {
+    if (record.safepaySubscriptionId) {
+      try {
+        await safepayClient().subscription.cancel(record.safepaySubscriptionId);
+      } catch (error) {
+        console.error("Safepay cancellation failed", error);
+        return { error: "Safepay could not cancel recurring billing. ProfitPilot access was not changed; retry or cancel it in the Safepay merchant dashboard." };
+      }
+    }
     await prisma.billingSubscription.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    return { success: `Cancelled access for ${record.customerEmail}.` };
+    return { success: `Cancelled recurring billing and ProfitPilot access for ${record.customerEmail}.` };
   }
   return { error: "Unknown admin action." };
 }
@@ -66,7 +82,7 @@ export default function ManualBillingAdmin() {
   return <main style={{ minHeight: "100vh", padding: 32, background: "#f5f8fc", color: "#173354", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 1100, margin: "0 auto" }}>
       <a href="/" style={{ color: "#244f83" }}>← ProfitPilot</a>
-      <h1>Manual billing administration</h1>
+      <h1>Safepay subscription administration</h1>
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error}</p>}
       {result?.success && <p role="status" style={{ color: "#14734f" }}>{result.success}</p>}
       {!data.authenticated ? <section style={{ maxWidth: 420, padding: 24, background: "#fff", border: "1px solid #d8e1ed", borderRadius: 12 }}>
@@ -77,14 +93,14 @@ export default function ManualBillingAdmin() {
           <button style={button}>Sign in</button>
         </Form>
       </section> : <>
-        <p>Review transfer references, then activate verified subscriptions for a fixed number of days. No customer is activated automatically.</p>
+        <p>Review Safepay subscription status. Successful first payments activate access through verified webhooks. Only this admin panel can cancel recurring billing.</p>
         <div style={{ display: "grid", gap: 14 }}>
           {data.subscriptions.map(s => <section key={s.id} style={{ padding: 18, background: "#fff", border: "1px solid #d8e1ed", borderRadius: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <strong>{s.firstName || ""} {s.lastName || ""} · {s.customerEmail}</strong><strong>{s.status}</strong>
             </div>
             <p>{s.planCode.toUpperCase()} · Reference: {s.reference}</p>
-            <p>Payment reference: {s.paymentReference || "Not supplied"} · Requested: {new Date(s.createdAt).toLocaleString()}</p>
+            <p>Safepay subscription reference: {s.reference} · Requested: {new Date(s.createdAt).toLocaleString()}</p>
             <p>Access expiry: {s.manualExpiresAt ? new Date(s.manualExpiresAt).toLocaleString() : "Not set"}</p>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <Form method="post" style={{ display: "flex", gap: 8, alignItems: "center" }}>
