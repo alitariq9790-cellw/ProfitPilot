@@ -366,6 +366,8 @@ model BillingSubscription {
   id                     String   @id @default(cuid())
   reference              String   @unique
   customerEmail          String
+  firstName              String?
+  lastName               String?
   planCode               String
   safepayPlanId          String
   safepaySubscriptionId  String?  @unique
