@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { useState } from "react";
@@ -6,8 +5,6 @@ import type { CSSProperties } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
 
-const require = createRequire(import.meta.url);
-const Safepay = require("@sfpy/node-core");
 
 const plans = {
   foundation: { code: "foundation", name: "Foundation", planId: process.env.SAFEPAY_FOUNDATION_PLAN_ID || "", amount: 23900 },
@@ -65,14 +62,26 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const env = environment();
   const apiHost = env === "production" ? "https://api.getsafepay.com" : "https://sandbox.api.getsafepay.com";
-  const safepay = new Safepay(process.env.SAFEPAY_SECRET_KEY, { authType: "secret", host: apiHost });
   const origin = new URL(request.url).origin;
   const reference = `pp_${randomUUID()}`;
   try {
     // Persist our own correlation reference before redirecting; Safepay sends it back in subscription webhooks.
     await prisma.billingSubscription.create({ data: { reference, firstName, lastName, customerEmail: email, planCode: plan.code, safepayPlanId: plan.planId, status: "PENDING" } });
-    const passport = await safepay.auth.passport.create();
-    const authToken = passport?.data || passport?.token;
+    // Safepay's documented Passport endpoint. Calling it directly avoids SDK
+    // method-shape differences between installed node-core releases.
+    const passportResponse = await fetch(`${apiHost}/client/passport/v1/token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-SFPY-MERCHANT-SECRET": process.env.SAFEPAY_SECRET_KEY!,
+      },
+      body: "{}",
+    });
+    const passportPayload = await passportResponse.json().catch(() => null) as { data?: string } | null;
+    if (!passportResponse.ok) {
+      throw new Error(`Safepay authentication failed (HTTP ${passportResponse.status}). Check the Preview sandbox secret key.`);
+    }
+    const authToken = passportPayload?.data;
     if (!authToken) throw new Error("Safepay did not return a checkout authentication token.");
     const checkoutHost = process.env.SAFEPAY_CHECKOUT_HOST!;
     const checkoutUrl = new URL("/checkout/auth/login", checkoutHost);
