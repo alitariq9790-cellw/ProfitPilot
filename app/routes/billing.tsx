@@ -32,7 +32,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const planCode = String(form.get("plan") || "");
   const paymentReference = String(form.get("paymentReference") || "").trim();
   if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) return { error: "Enter your first and last name." };
-  if (!/^\\S+@\\S+\\.\\S+$/.test(email)) return { error: "Enter a valid email address." };
+  if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter a valid email address." };
   if (!Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
   if (paymentReference.length > 160) return { error: "Payment reference must be 160 characters or fewer." };
   const plan = plans[planCode as keyof typeof plans];
