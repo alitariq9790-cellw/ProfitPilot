@@ -114,7 +114,7 @@ export default function BillingPage() {
             <h2>{plan.name}</h2><p style={{ color: "#aeb4c7" }}>{plan.amount > 0 ? `${(plan.amount / 100).toFixed(2)} USD / month` : "Price to be announced"}</p>
           </label>)}
         </div>
-        <button type="submit" disabled={!ready} style={{ padding: 16, border: 0, borderRadius: 9, background: ready ? "#173e70" : "#8b9bb0", color: "#ffffff", fontWeight: 800, cursor: ready ? "pointer" : "not-allowed" }}>Continue to secure recurring card checkout →</button>
+        <button type="submit" style={{ padding: 16, border: 0, borderRadius: 9, background: "#173e70", color: "#ffffff", fontWeight: 800, cursor: "pointer" }}>{ready ? "Continue to secure recurring card checkout →" : "Continue (test mode — no charge) →"}</button>
       </Form>
       <p style={{ color: "#aeb4c7", fontSize: 13, marginTop: 16 }}>Need a ProfitPilot account? <a href="/account/signup" style={{ color: "#b6a9ff" }}>Create your account</a> · <a href="/account/login" style={{ color: "#b6a9ff" }}>Already registered? Sign in</a></p><p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>Checkout provider: Safepay. ProfitPilot never stores card numbers or CVV. Subscription activation and renewal status are confirmed by signed Safepay webhooks—not by the browser redirect.</p>
     </div>
