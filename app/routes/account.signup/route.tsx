@@ -17,7 +17,7 @@ export default function AccountSignup() {
       <div className={styles.story}>
         <div className={styles.eyebrow}><i/> GET STARTED WITH PROFITPILOT</div>
         <h1>Make every<br/><span>margin matter.</span></h1>
-        <p>Create your ProfitPilot account, choose a plan and complete secure payment. You will connect Shopify after payment is confirmed.</p>
+        <p>Create your ProfitPilot account and request a plan. ProfitPilot manually verifies payments before activating access.</p>
         <div className={styles.features}>
           <div><b>01</b><span><strong>Profit clarity</strong><small>Understand revenue, product costs, marketing and contribution.</small></span></div>
           <div><b>02</b><span><strong>Actionable intelligence</strong><small>Investigate inventory, customer and operational risks.</small></span></div>
@@ -28,7 +28,7 @@ export default function AccountSignup() {
         <div className={styles.cardIcon}>P</div>
         <p className={styles.cardEyebrow}>CREATE YOUR WORKSPACE</p>
         <h2 id="signup-title">Sign up for ProfitPilot</h2>
-        <p className={styles.intro}>Enter your details and select a plan. Your Shopify store domain comes after payment.</p>
+        <p className={styles.intro}>Enter your details and select a plan. Your Shopify store domain comes after payment approval.</p>
         <div className={styles.planCard}>
           <div><span>FOUNDATION</span><strong>$239<small>/month</small></strong><p>Profit and marketing analytics for growing stores.</p></div>
           <div><span>AUTOMATE</span><strong>$549<small>/month</small></strong><p>Advanced intelligence and approval-first automation.</p></div>
@@ -45,9 +45,9 @@ export default function AccountSignup() {
             <option value="foundation">Foundation — $239/month</option>
             <option value="automate">Automate — $549/month</option>
           </select>
-          <button className={styles.submit} type="submit">Continue to secure payment <span>→</span></button>
+          <button className={styles.submit} type="submit">Submit subscription request <span>→</span></button>
         </Form>
-        <p className={styles.footnote}>Your Shopify store domain will be requested only after Creem confirms your subscription. Card details are entered on Creem, not stored by ProfitPilot.</p>
+        <p className={styles.footnote}>Payment is reviewed manually. No card details are collected or automatically charged by ProfitPilot.</p>
         <div className={styles.divider}><span>ALREADY REGISTERED?</span></div>
         <a className={styles.secondary} href="/account/login">Sign in to your account <span>↗</span></a>
       </section>
