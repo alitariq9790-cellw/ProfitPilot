@@ -30,7 +30,8 @@ function configured() {
     amountIsValid(plans.automate.amount)
   );
 }
-export async function loader(_args: LoaderFunctionArgs) {
+export async function loader({ request }: LoaderFunctionArgs) {
+  const params = new URL(request.url).searchParams;
   // The public pricing page remains visible in test mode; checkout requires an explicit enable flag.
   return {
     plans: Object.values(plans).map(({ code, name, amount }) => ({ code, name, amount })),
@@ -38,6 +39,12 @@ export async function loader(_args: LoaderFunctionArgs) {
     paymentsEnabled: process.env.PAYMENTS_ENABLED === "true",
     currency: "USD",
     environment: environment(),
+    initial: {
+      firstName: params.get("firstName") || "",
+      lastName: params.get("lastName") || "",
+      email: params.get("email") || "",
+      plan: params.get("plan") === "automate" ? "automate" : "foundation",
+    },
   };
 }
 export async function action({ request }: ActionFunctionArgs) {
@@ -45,8 +52,11 @@ export async function action({ request }: ActionFunctionArgs) {
     return { error: "Online payments are disabled while ProfitPilot is in test mode. Checkout will open after sandbox verification." };
   }
   const form = await request.formData();
+  const firstName = String(form.get("firstName") || "").trim();
+  const lastName = String(form.get("lastName") || "").trim();
   const email = String(form.get("email") || "").trim().toLowerCase();
   const planCode = String(form.get("plan") || "");
+  if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) return { error: "Enter your first and last name." };
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter a valid email address." };
   if (!Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
   const plan = plans[planCode as keyof typeof plans];
@@ -59,7 +69,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const reference = `pp_${randomUUID()}`;
   try {
     // Persist our own correlation reference before redirecting; Safepay sends it back in subscription webhooks.
-    await prisma.billingSubscription.create({ data: { reference, customerEmail: email, planCode: plan.code, safepayPlanId: plan.planId, status: "PENDING" } });
+    await prisma.billingSubscription.create({ data: { reference, firstName, lastName, customerEmail: email, planCode: plan.code, safepayPlanId: plan.planId, status: "PENDING" } });
     const passport = await safepay.auth.passport.create();
     const authToken = passport?.data || passport?.token;
     if (!authToken) throw new Error("Safepay did not return a checkout authentication token.");
@@ -81,7 +91,7 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 }
 export default function BillingPage() {
-  const { plans: availablePlans, configured: isConfigured, paymentsEnabled, environment: paymentEnvironment } = useLoaderData<typeof loader>();
+  const { plans: availablePlans, configured: isConfigured, paymentsEnabled, environment: paymentEnvironment, initial } = useLoaderData<typeof loader>();
   const ready = isConfigured && paymentsEnabled;
   const result = useActionData<typeof action>();
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
@@ -95,10 +105,12 @@ export default function BillingPage() {
       {ready && <p style={{ color: "#aeb4c7" }}>Payment environment: {paymentEnvironment === "production" ? "Live" : "Safepay sandbox"}.</p>}
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error}</p>}
       <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
-        <label style={{ display: "grid", gap: 8 }}>Email address<input name="email" type="email" required placeholder="you@company.com" style={fieldStyle}/></label>
+        <label style={{ display: "grid", gap: 8 }}>First name<input name="firstName" type="text" required maxLength={80} defaultValue={initial.firstName} placeholder="First name" style={fieldStyle}/></label>
+        <label style={{ display: "grid", gap: 8 }}>Last name<input name="lastName" type="text" required maxLength={80} defaultValue={initial.lastName} placeholder="Last name" style={fieldStyle}/></label>
+        <label style={{ display: "grid", gap: 8 }}>Email address<input name="email" type="email" required defaultValue={initial.email} placeholder="you@company.com" style={fieldStyle}/></label>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
           {availablePlans.map((plan) => <label key={plan.code} style={{ border: "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: "#ffffff", color: "#173354", boxShadow: "0 5px 20px rgba(18,43,73,.06)", cursor: "pointer" }}>
-            <input type="radio" name="plan" value={plan.code} required defaultChecked={plan.code === "foundation"}/>
+            <input type="radio" name="plan" value={plan.code} required defaultChecked={initial.plan === plan.code}/>
             <h2>{plan.name}</h2><p style={{ color: "#aeb4c7" }}>{plan.amount > 0 ? `${(plan.amount / 100).toFixed(2)} USD / month` : "Price to be announced"}</p>
           </label>)}
         </div>
@@ -108,4 +120,4 @@ export default function BillingPage() {
     </div>
   </main>;
 }
-const fieldStyle: CSSProperties = { padding: 13, borderRadius: 8, border: "1px solid #cbd7e6", background: "#111729", color: "white", maxWidth: 480 };
+const fieldStyle: CSSProperties = { padding: 13, borderRadius: 8, border: "1px solid #cbd7e6", background: "#ffffff", color: "#173354", maxWidth: 480 };
