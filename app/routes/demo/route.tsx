@@ -53,7 +53,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const session = readSession(request);
   const account = session ? configuredAccounts().find((item) => item.id === session.account) : null;
   const theme = request.headers.get("Cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${THEME_COOKIE}=`))?.slice(THEME_COOKIE.length + 1) === "dark" ? "dark" : "light";
-  return { theme, account: account ? { id: account.id, email: account.email, plan: account.plan } : null, configured: configuredAccounts().length === 2 && Boolean(process.env.DEMO_SESSION_SECRET && process.env.DEMO_SESSION_SECRET.length >= 32) };
+  return { theme, account: account ? { id: account.id, email: account.email, plan: account.plan } : null, configured: configuredAccounts().length === 2 && Boolean(process.env.DEMO_SESSION_SECRET && process.env.DEMO_SESSION_SECRET.length >= 32), geminiConfigured: Boolean(process.env.GEMINI_API_KEY), geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash-lite" };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -342,7 +342,7 @@ export default function DemoWorkspace() {
     </section>
 
     <section id="gemini-ai" className={styles.sectionBlock}>
-      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>LIVE AI FEATURE TEST</p><h2>Gemini AI Business Analyst</h2><p className={styles.muted}>Ask questions and receive a real response from Google's Gemini API using this demo's fictional store data.</p></div><span className={styles.liveBadge}>{process.env.GEMINI_API_KEY ? "API key detected" : "API key missing"}</span></div>
+      <div className={styles.sectionHead}><div><p className={styles.eyebrow}>LIVE AI FEATURE TEST</p><h2>Gemini AI Business Analyst</h2><p className={styles.muted}>Ask questions and receive a real response from Google's Gemini API using this demo's fictional store data.</p></div><span className={styles.liveBadge}>{data.geminiConfigured ? "API key detected" : "API key missing"}</span></div>
       <div className={styles.panel}>
         <div className={styles.warning}>DEMO DATA ONLY · No Shopify store or ad account is connected. All figures are fictional examples.</div>
         <Form method="post" style={{ display: "grid", gap: 12, marginTop: 18 }}>
