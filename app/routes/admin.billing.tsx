@@ -2,6 +2,18 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
 import prisma from "../db.server";
+import { Safepay } from "@sfpy/node-sdk";
+
+function getSafepayClient() {
+  const apiKey = process.env.SAFEPAY_SECRET_KEY;
+  if (!apiKey) throw new Error("Safepay secret key is not configured.");
+  return new Safepay({
+    environment: process.env.SAFEPAY_ENV === "production" ? "production" : "sandbox",
+    apiKey,
+    v1Secret: process.env.SAFEPAY_V1_SECRET || "",
+    webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET || "",
+  });
+}
 
 const cookieName = "pp_manual_billing_admin";
 function secret() { return process.env.MANUAL_BILLING_ADMIN_SECRET || ""; }
@@ -55,10 +67,18 @@ export async function action({ request }: ActionFunctionArgs) {
   }
   if (intent === "cancel") {
     if (record.safepaySubscriptionId) {
-      return { error: "Cancel this recurring subscription in your Safepay merchant dashboard first. ProfitPilot will not revoke access while recurring billing may still be active." };
+      try {
+        await getSafepayClient().subscription.cancel(record.safepaySubscriptionId);
+      } catch (error) {
+        console.error("Safepay cancellation failed", error);
+        return { error: "Safepay could not cancel recurring billing. No ProfitPilot access changes were made. Please retry or cancel this subscription in the Safepay merchant dashboard." };
+      }
     }
-    await prisma.billingSubscription.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    return { success: `Cancelled ProfitPilot access for ${record.customerEmail}.` };
+    await prisma.billingSubscription.update({
+      where: { id },
+      data: { status: "CANCELLED", cancelledAt: new Date() },
+    });
+    return { success: `Cancelled recurring billing and ProfitPilot access for ${record.customerEmail}.` };
   }
   return { error: "Unknown admin action." };
 }
