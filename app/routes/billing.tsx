@@ -60,6 +60,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     initialPlan: params.get("plan") === "automate" ? "automate" : "foundation",
     customer: user ? { firstName: user.firstName, lastName: user.lastName, email: user.email } : null,
     manualBankMode: isManualBankMode(),
+    requestReference: params.get("request") || "",
     bank: getBankInstructions(),
     subscriptions,
   };
@@ -134,9 +135,8 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function BillingPage() {
-  const { plans: availablePlans, initialPlan, customer, manualBankMode, bank, subscriptions } = useLoaderData<typeof loader>();
+  const { plans: availablePlans, initialPlan, customer, manualBankMode, bank, subscriptions, requestReference } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  const requestReference = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("request") || "";
   const selectedRequest = subscriptions.find((item) => item.reference === requestReference);
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
