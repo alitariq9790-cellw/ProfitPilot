@@ -12,7 +12,7 @@ export const meta: MetaFunction = () => [
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await getCustomerUser(request);
   if (user) {
-    const active = await prisma.billingSubscription.findFirst({ where: { userId: user.id, status: "ACTIVE" }, select: { id: true } });
+    const active = await prisma.billingSubscription.findFirst({ where: { userId: user.id, status: { in: ["ACTIVE", "TRIALING"] } }, select: { id: true } });
     return redirect(active ? "/account/shopify" : "/billing");
   }
   return null;
@@ -28,7 +28,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const valid = user ? verifyCustomerPassword(password, user.passwordHash) : false;
   if (!user || !valid) return { error: "Email or password is incorrect." };
 
-  const active = await prisma.billingSubscription.findFirst({ where: { userId: user.id, status: "ACTIVE" }, select: { id: true } });
+  const active = await prisma.billingSubscription.findFirst({ where: { userId: user.id, status: { in: ["ACTIVE", "TRIALING"] } }, select: { id: true } });
   return redirect(active ? "/account/shopify" : "/billing", { headers: { "Set-Cookie": customerSessionCookie(user.id) } });
 }
 
