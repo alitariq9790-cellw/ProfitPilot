@@ -4,7 +4,11 @@ import { redirect, useLoaderData, useRevalidator } from "react-router";
 import prisma from "../db.server";
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const reference = new URL(request.url).searchParams.get("reference");
+  const rawReference = new URL(request.url).searchParams.get("reference");
+  // Safepay may append its own return parameters using a second "?" rather
+  // than "&". In that case URLSearchParams includes "?plan_id=..." in the
+  // reference value. Keep only the original ProfitPilot reference.
+  const reference = rawReference?.split("?")[0]?.trim();
   if (!reference || !/^pp_[0-9a-f-]{36}$/i.test(reference)) {
     return { status: "NOT_FOUND" as const };
   }
