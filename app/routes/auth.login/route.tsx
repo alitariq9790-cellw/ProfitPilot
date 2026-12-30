@@ -1,10 +1,9 @@
 import { useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
-import { Form, useActionData, useLoaderData } from "react-router";
+import { Form, redirect, useActionData, useLoaderData } from "react-router";
 
 import { login } from "../../shopify.server";
 import { requireActiveCustomer } from "../../lib/customer-auth.server";
-import { redirect } from "react-router";
 import { loginErrorMessage } from "./error.server";
 import styles from "./styles.module.css";
 
