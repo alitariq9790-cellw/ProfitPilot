@@ -58,7 +58,7 @@ function run(command, args) {
 try {
   await writeFile(vercelSchemaPath, vercelSchema, { flag: "wx" });
   const command = process.platform === "win32" ? "npx.cmd" : "npx";
-  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "fix/vercel-react-router-runtime") {
+  if (process.env.VERCEL_ENV === "preview") {
     run(command, ["prisma", "migrate", "deploy", "--schema", vercelSchemaPath]);
   }
   run(command, ["prisma", "generate", "--schema", vercelSchemaPath]);
