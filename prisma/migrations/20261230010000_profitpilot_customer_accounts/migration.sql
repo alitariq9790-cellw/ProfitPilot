@@ -10,14 +10,15 @@ CREATE TABLE "ProfitPilotUser" (
 );
 
 CREATE UNIQUE INDEX "ProfitPilotUser_email_key" ON "ProfitPilotUser"("email");
-CREATE UNIQUE INDEX "MerchantAccount_ownerUserId_key" ON "MerchantAccount"("ownerUserId");
-CREATE INDEX "BillingSubscription_userId_status_idx" ON "BillingSubscription"("userId", "status");
 
 ALTER TABLE "MerchantAccount"
 ADD COLUMN "ownerUserId" TEXT;
 
 ALTER TABLE "BillingSubscription"
 ADD COLUMN "userId" TEXT;
+
+CREATE UNIQUE INDEX "MerchantAccount_ownerUserId_key" ON "MerchantAccount"("ownerUserId");
+CREATE INDEX "BillingSubscription_userId_status_idx" ON "BillingSubscription"("userId", "status");
 
 ALTER TABLE "MerchantAccount"
 ADD CONSTRAINT "MerchantAccount_ownerUserId_fkey"
