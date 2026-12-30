@@ -74,6 +74,10 @@ async function applySubscriptionEvent(event: SafepayEvent) {
       });
       return;
     case "subscription.payment.failed":
+    case "subscription.unpaid":
+      // A failed billing cycle is not the same as a merchant-approved
+      // cancellation. Keep it in a payment-attention state until a verified
+      // cancellation event or an admin cancellation is received.
       await prisma.billingSubscription.update({
         where: { id: subscription.id },
         data: { ...common, status: "PAYMENT_FAILED" },
