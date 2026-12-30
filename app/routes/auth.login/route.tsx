@@ -3,15 +3,23 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
 
 import { login } from "../../shopify.server";
+import { requireActiveCustomer } from "../../lib/customer-auth.server";
+import { redirect } from "react-router";
 import { loginErrorMessage } from "./error.server";
 import styles from "./styles.module.css";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { user, subscription } = await requireActiveCustomer(request);
+  if (!user) return redirect("/account/login");
+  if (!subscription) return redirect("/billing");
   const errors = loginErrorMessage(await login(request));
   return { errors };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
+  const { user, subscription } = await requireActiveCustomer(request);
+  if (!user) return redirect("/account/login");
+  if (!subscription) return redirect("/billing");
   const errors = loginErrorMessage(await login(request));
   return { errors };
 };
