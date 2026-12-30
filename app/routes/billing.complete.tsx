@@ -19,7 +19,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   // Never send a customer to Shopify setup until Safepay's signed webhook
   // has confirmed the subscription is active.
   if (subscription.status === "ACTIVE" || subscription.status === "TRIALING") {
-    return redirect("/account/login?billing=active");
+    return redirect("/account/shopify");
   }
 
   return { status: subscription.status };
