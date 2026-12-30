@@ -10,6 +10,18 @@ const plans = {
   automate: { code: "automate", name: "Automate", amount: 54900, envKey: "SAFEPAY_AUTOMATE_PLAN_ID" },
 } as const;
 
+function isManualBankMode() {
+  return process.env.PROFITPILOT_PAYMENT_MODE === "manual_bank";
+}
+
+function getBankInstructions() {
+  const bankName = process.env.PROFITPILOT_BANK_NAME || "";
+  const accountTitle = process.env.PROFITPILOT_BANK_ACCOUNT_TITLE || "";
+  const iban = process.env.PROFITPILOT_BANK_IBAN || "";
+  const swift = process.env.PROFITPILOT_BANK_SWIFT || "";
+  return { bankName, accountTitle, iban, swift, configured: Boolean(bankName && accountTitle && iban) };
+}
+
 function getSafepayClient() {
   const apiKey = process.env.SAFEPAY_SECRET_KEY;
   if (!apiKey) throw new Error("Safepay secret key is not configured.");
@@ -37,10 +49,19 @@ async function createSafepayCheckout(planId: string, reference: string, request:
 export async function loader({ request }: LoaderFunctionArgs) {
   const params = new URL(request.url).searchParams;
   const user = await getCustomerUser(request);
+  const subscriptions = user ? await prisma.billingSubscription.findMany({
+    where: { userId: user.id, status: { in: ["PENDING", "PAYMENT_REVIEW", "PAYMENT_FAILED"] } },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    select: { reference: true, planCode: true, status: true, paymentReference: true, paymentSubmittedAt: true, createdAt: true },
+  }) : [];
   return {
     plans: Object.values(plans).map(({ code, name, amount }) => ({ code, name, amount })),
     initialPlan: params.get("plan") === "automate" ? "automate" : "foundation",
     customer: user ? { firstName: user.firstName, lastName: user.lastName, email: user.email } : null,
+    manualBankMode: isManualBankMode(),
+    bank: getBankInstructions(),
+    subscriptions,
   };
 }
 
@@ -49,15 +70,47 @@ export async function action({ request }: ActionFunctionArgs) {
   if (!user) return { error: "Create or sign in to your ProfitPilot account before checkout.", needsAccount: true };
 
   const form = await request.formData();
+  const intent = String(form.get("intent") || "checkout");
+
+  if (intent === "submit_transfer") {
+    if (!isManualBankMode()) return { error: "Manual bank transfer is not enabled." };
+    const reference = String(form.get("reference") || "").trim();
+    const paymentReference = String(form.get("paymentReference") || "").trim().slice(0, 120);
+    if (!reference || paymentReference.length < 4) return { error: "Enter the bank transaction reference (at least 4 characters)." };
+    const updated = await prisma.billingSubscription.updateMany({
+      where: { reference, userId: user.id, status: "PENDING" },
+      data: { paymentReference, paymentSubmittedAt: new Date(), status: "PAYMENT_REVIEW" },
+    });
+    if (updated.count !== 1) return { error: "This payment request was not found or has already been submitted." };
+    return { success: "Your transfer reference was submitted. ProfitPilot will verify the payment before activating your subscription." };
+  }
+
   const planCode = String(form.get("plan") || "");
   if (!Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
   const active = await prisma.billingSubscription.findFirst({ where: { userId: user.id, status: "ACTIVE" }, select: { id: true } });
   if (active) return redirect("/account/shopify");
 
   const plan = plans[planCode as keyof typeof plans];
+  const reference = `pp_${randomUUID()}`;
+
+  if (isManualBankMode()) {
+    await prisma.billingSubscription.create({
+      data: {
+        reference,
+        userId: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        customerEmail: user.email,
+        planCode: plan.code,
+        status: "PENDING",
+        adminNotes: "Manual bank transfer requested. Verify cleared funds before activation.",
+      },
+    });
+    return redirect(`/billing?request=${encodeURIComponent(reference)}`);
+  }
+
   const planId = process.env[plan.envKey];
   if (!planId) return { error: `Safepay plan ID is missing. Configure ${plan.envKey} in this Preview environment.` };
-  const reference = `pp_${randomUUID()}`;
   try {
     await prisma.billingSubscription.create({
       data: {
@@ -81,27 +134,54 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function BillingPage() {
-  const { plans: availablePlans, initialPlan, customer } = useLoaderData<typeof loader>();
+  const { plans: availablePlans, initialPlan, customer, manualBankMode, bank, subscriptions } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
+  const requestReference = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("request") || "";
+  const selectedRequest = subscriptions.find((item) => item.reference === requestReference);
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
       <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
       <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1>
       <p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
-      <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by ProfitPilot.</p>
-      {customer ? <p style={{padding:14,borderRadius:10,background:"#eef5ff",color:"#173354"}}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{color:"#a12b36"}}>Please <a href="/account/signup">create a ProfitPilot account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
+      {manualBankMode
+        ? <p style={{ color: "#536985" }}>Bank transfer payment requests are reviewed manually. Your subscription starts only after ProfitPilot verifies that funds have cleared. This is not an automatic card-payment gateway.</p>
+        : <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by ProfitPilot.</p>}
+      {customer ? <p style={{ padding: 14, borderRadius: 10, background: "#eef5ff", color: "#173354" }}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{ color: "#a12b36" }}>Please <a href="/account/signup">create a ProfitPilot account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error} <a href="/account/signup">Create account</a></p>}
+      {result?.success && <p role="status" style={{ color: "#14734f" }}>{result.success}</p>}
+      {manualBankMode && selectedRequest && <section style={{ marginTop: 24, padding: 20, border: "1px solid #d8e1ed", borderRadius: 12, background: "#f7faff" }}>
+        <h2>Bank transfer instructions</h2>
+        <p>Payment request: <strong>{selectedRequest.reference}</strong> · Plan: <strong>{selectedRequest.planCode.toUpperCase()}</strong></p>
+        {bank.configured ? <div style={{ lineHeight: 1.8 }}>
+          <p><strong>Bank:</strong> {bank.bankName}</p><p><strong>Account title:</strong> {bank.accountTitle}</p><p><strong>IBAN:</strong> {bank.iban}</p>
+          {bank.swift && <p><strong>SWIFT/BIC:</strong> {bank.swift}</p>}
+        </div> : <p>Bank details have not been configured yet. Contact ProfitPilot support to receive verified transfer instructions. Do not transfer money to an unverified account.</p>}
+        <p>Confirm the exact amount and currency with ProfitPilot before sending. For international transfers, intermediary-bank fees and exchange rates may apply.</p>
+        {selectedRequest.status === "PENDING" ? <Form method="post" style={{ display: "grid", gap: 10 }}>
+          <input type="hidden" name="intent" value="submit_transfer" /><input type="hidden" name="reference" value={selectedRequest.reference} />
+          <label htmlFor="paymentReference">Bank transaction reference</label>
+          <input id="paymentReference" name="paymentReference" required minLength={4} maxLength={120} placeholder="Enter your bank transfer reference" style={field} />
+          <button type="submit" style={button}>Submit transfer reference</button>
+        </Form> : <p>Submitted reference: <strong>{selectedRequest.paymentReference || "Awaiting submission"}</strong> · Status: <strong>{selectedRequest.status}</strong></p>}
+      </section>}
       <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
           {availablePlans.map((plan) => <label key={plan.code} style={{ display: "block", border: "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: "#ffffff", color: "#173354", cursor: "pointer", userSelect: "none" }}>
-            <input type="radio" name="plan" value={plan.code} required defaultChecked={initialPlan === plan.code} style={{ width: 20, height: 20, accentColor: "#1d5da8", cursor: "pointer"}}/>
+            <input type="radio" name="plan" value={plan.code} required defaultChecked={initialPlan === plan.code} style={{ width: 20, height: 20, accentColor: "#1d5da8", cursor: "pointer" }} />
             <h2 style={{ margin: "12px 0 8px", color: "#173354" }}>{plan.name}</h2><p style={{ color: "#294568", fontWeight: 700, margin: 0 }}>{(plan.amount / 100).toFixed(2)} USD / month</p>
           </label>)}
         </div>
-        <button type="submit" disabled={!customer} style={{ padding: 16, border: 0, borderRadius: 9, background: customer ? "#173e70" : "#9aa9bb", color: "#ffffff", fontWeight: 800, cursor: customer ? "pointer" : "not-allowed" }}>Continue to secure card checkout →</button>
+        <button type="submit" disabled={!customer} style={{ padding: 16, border: 0, borderRadius: 9, background: customer ? "#173e70" : "#9aa9bb", color: "#ffffff", fontWeight: 800, cursor: customer ? "pointer" : "not-allowed" }}>{manualBankMode ? "Request bank transfer instructions →" : "Continue to secure card checkout →"}</button>
       </Form>
+      {manualBankMode && subscriptions.length > 0 && <section style={{ marginTop: 28 }}>
+        <h2>Recent payment requests</h2>
+        {subscriptions.map((item) => <p key={item.reference}>{item.planCode.toUpperCase()} · {item.reference} · {item.status}</p>)}
+      </section>}
       <p style={{ color: "#718198", fontSize: 13, marginTop: 16 }}><a href="/account/login" style={{ color: "#244f83" }}>Sign in to a different account</a></p>
-      <p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>Subscriptions renew monthly until cancelled by ProfitPilot support. Contact us to request cancellation. Access is activated only after Safepay confirms the first successful payment.</p>
+      <p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>{manualBankMode ? "Bank transfers are verified manually. Access is activated only by ProfitPilot administration after cleared funds are confirmed. Recurring automatic card billing is not enabled in bank-transfer mode." : "Subscriptions renew monthly until cancelled by ProfitPilot support. Contact us to request cancellation. Access is activated only after Safepay confirms the first successful payment."}</p>
     </div>
   </main>;
 }
+
+const field = { padding: 11, border: "1px solid #cbd7e6", borderRadius: 8, background: "#fff", color: "#173354" };
+const button = { padding: "11px 16px", border: 0, borderRadius: 8, background: "#173e70", color: "#fff", fontWeight: 700, cursor: "pointer" };
