@@ -19,13 +19,27 @@ datasource db {
 
 // A merchant account groups explicitly linked Shopify stores. Store membership
 // is never inferred from matching email addresses or Shopify shop names.
+model ProfitPilotUser {
+  id             String               @id @default(cuid())
+  email          String               @unique
+  firstName      String
+  lastName       String
+  passwordHash   String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  subscriptions  BillingSubscription[]
+  merchantAccount MerchantAccount?
+}
+
 model MerchantAccount {
-  id        String          @id @default(cuid())
-  name      String
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  stores    MerchantStore[]
-  invites   StoreLinkInvite[]
+  id          String          @id @default(cuid())
+  name        String
+  ownerUserId String?         @unique
+  owner       ProfitPilotUser? @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  stores      MerchantStore[]
+  invites     StoreLinkInvite[]
 }
 
 model MerchantStore {
@@ -365,6 +379,8 @@ model DashboardSnapshotCache {
 model BillingSubscription {
   id                     String   @id @default(cuid())
   reference              String   @unique
+  userId                 String?
+  user                   ProfitPilotUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
   customerEmail          String
   firstName              String?
   lastName               String?
