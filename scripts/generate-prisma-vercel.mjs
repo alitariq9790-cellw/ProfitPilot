@@ -59,6 +59,29 @@ try {
   await writeFile(vercelSchemaPath, vercelSchema, { flag: "wx" });
   const command = process.platform === "win32" ? "npx.cmd" : "npx";
   if (process.env.VERCEL_ENV === "preview") {
+    // A previous Preview build may have stopped after a migration partially
+    // applied. This migration is now idempotent, so clear only its failed
+    // marker before retrying the normal migration deploy.
+    const recovery = spawnSync(command, [
+      "prisma",
+      "migrate",
+      "resolve",
+      "--rolled-back",
+      "20261220120000_meta_creative_attribution",
+      "--schema",
+      vercelSchemaPath,
+    ], {
+      cwd: root,
+      stdio: "inherit",
+      env: process.env,
+    });
+    if (recovery.error) throw recovery.error;
+    if (recovery.status !== 0) {
+      const output = `${recovery.stdout ?? ""}${recovery.stderr ?? ""}`;
+      if (!/not found|no failed migration|already applied/i.test(output)) {
+        throw new Error("Could not safely recover the previous Preview migration state.");
+      }
+    }
     run(command, ["prisma", "migrate", "deploy", "--schema", vercelSchemaPath]);
   }
   run(command, ["prisma", "generate", "--schema", vercelSchemaPath]);
