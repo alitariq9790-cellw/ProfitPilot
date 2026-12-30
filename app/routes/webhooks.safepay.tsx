@@ -13,6 +13,7 @@ type SafepayEvent = {
     plan_id?: string;
     customer_email?: string;
     transaction_id?: string;
+    status?: string;
   };
 };
 
@@ -61,9 +62,16 @@ async function applySubscriptionEvent(event: SafepayEvent) {
 
   switch (type) {
     case "subscription.created":
+      // Safepay can create a subscription in TRIALING status without
+      // an initial charge. Grant trial access from this verified webhook.
       await prisma.billingSubscription.update({
         where: { id: subscription.id },
-        data: common,
+        data: {
+          ...common,
+          ...(data.status?.toUpperCase() === "TRIALING"
+            ? { status: "TRIALING", activatedAt: subscription.activatedAt || new Date() }
+            : {}),
+        },
       });
       return;
     case "subscription.payment.succeeded":
