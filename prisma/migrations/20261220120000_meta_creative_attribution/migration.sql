@@ -28,5 +28,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS "MetaAdAttributionDaily_shop_externalAccountId
   ON "MetaAdAttributionDaily"("shop","externalAccountId","adId","spendDate","attributionWindow");
 CREATE INDEX IF NOT EXISTS "MetaAdAttributionDaily_shop_spendDate_attributionWindow_idx"
   ON "MetaAdAttributionDaily"("shop","spendDate","attributionWindow");
-CREATE INDEX "MetaAdAttributionDaily_shop_campaignId_spendDate_idx"
+CREATE INDEX IF NOT EXISTS "MetaAdAttributionDaily_shop_campaignId_spendDate_idx"
   ON "MetaAdAttributionDaily"("shop","campaignId","spendDate");
