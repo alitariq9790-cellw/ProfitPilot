@@ -22,7 +22,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const form = await request.formData();
   const email = String(form.get("email") || "").trim().toLowerCase();
   const password = String(form.get("password") || "");
-  if (!/^\\S+@\\S+\\.\\S+$/.test(email) || !password || password.length > 200) return { error: "Enter your email and password." };
+  if (!/^\S+@\S+\.\S+$/.test(email) || !password || password.length > 200) return { error: "Enter your email and password." };
 
   const user = await prisma.profitPilotUser.findUnique({ where: { email } });
   const valid = user ? verifyCustomerPassword(password, user.passwordHash) : false;
