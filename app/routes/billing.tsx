@@ -90,7 +90,7 @@ export default function BillingPage() {
       <p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
       <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by ProfitPilot.</p>
       {customer ? <p style={{padding:14,borderRadius:10,background:"#eef5ff",color:"#173354"}}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{color:"#a12b36"}}>Please <a href="/account/signup">create a ProfitPilot account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
-      {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error} {result.needsAccount && <a href="/account/signup">Create account</a>}</p>}
+      {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error} <a href="/account/signup">Create account</a></p>}
       <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
           {availablePlans.map((plan) => <label key={plan.code} style={{ display: "block", border: "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: "#ffffff", color: "#173354", cursor: "pointer", userSelect: "none" }}>
