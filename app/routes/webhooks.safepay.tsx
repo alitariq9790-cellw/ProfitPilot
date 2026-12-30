@@ -22,7 +22,7 @@ async function findSubscription(data: NonNullable<SafepayEvent["data"]>) {
     const byReference = await prisma.billingSubscription.findUnique({ where: { reference: data.reference } });
     if (byReference) return byReference;
   }
-  const subscriptionId = data.id || data.subscription_id;
+  const subscriptionId = data.subscription_id || data.id;
   if (subscriptionId) {
     const bySafepayId = await prisma.billingSubscription.findUnique({ where: { safepaySubscriptionId: subscriptionId } });
     if (bySafepayId) return bySafepayId;
@@ -54,7 +54,7 @@ async function applySubscriptionEvent(event: SafepayEvent) {
     throw new Error("No unique pending ProfitPilot subscription matched this Safepay event.");
   }
 
-  const safepaySubscriptionId = data.id || data.subscription_id;
+  const safepaySubscriptionId = data.subscription_id || data.id;
   const common = {
     ...(safepaySubscriptionId ? { safepaySubscriptionId } : {}),
     ...(data.transaction_id ? { lastTransactionId: data.transaction_id } : {}),
