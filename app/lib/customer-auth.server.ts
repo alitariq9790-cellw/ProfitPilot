@@ -63,7 +63,7 @@ export async function requireActiveCustomer(request: Request) {
   const user = await getCustomerUser(request);
   if (!user) return { user: null, subscription: null };
   const subscription = await prisma.billingSubscription.findFirst({
-    where: { userId: user.id, status: "ACTIVE" },
+    where: { userId: user.id, status: { in: ["ACTIVE", "TRIALING"] } },
     orderBy: { activatedAt: "desc" },
     select: { id: true, planCode: true, status: true },
   });
