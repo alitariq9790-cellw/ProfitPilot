@@ -402,6 +402,7 @@ model BillingSubscription {
 
   @@index([customerEmail, createdAt])
   @@index([status, createdAt])
+  @@index([userId, status])
 }
 
 model CreemWebhookEvent {
