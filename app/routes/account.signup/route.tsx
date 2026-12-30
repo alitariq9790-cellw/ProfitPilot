@@ -19,7 +19,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const plan = String(form.get("plan") || "foundation") === "automate" ? "automate" : "foundation";
 
   if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) return { error: "Enter your first and last name." };
-  if (!/^\\S+@\\S+\\.\\S+$/.test(email) || email.length > 254) return { error: "Enter a valid email address." };
+  if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254) return { error: "Enter a valid email address." };
   if (password.length < 12 || password.length > 200) return { error: "Use a password between 12 and 200 characters." };
   if (password !== confirmPassword) return { error: "The passwords do not match." };
 
