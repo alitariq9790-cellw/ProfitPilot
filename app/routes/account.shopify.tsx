@@ -1,6 +1,5 @@
+import { Form, redirect } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
-import { Form } from "react-router";
-import { redirect } from "react-router";
 import { requireActiveCustomer } from "../lib/customer-auth.server";
 
 export async function loader({ request }: LoaderFunctionArgs) {
