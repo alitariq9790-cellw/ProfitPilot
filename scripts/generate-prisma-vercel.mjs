@@ -59,27 +59,28 @@ try {
   await writeFile(vercelSchemaPath, vercelSchema, { flag: "wx" });
   const command = process.platform === "win32" ? "npx.cmd" : "npx";
   if (process.env.VERCEL_ENV === "preview") {
-    // A previous Preview build may have stopped after a migration partially
-    // applied. This migration is now idempotent, so clear only its failed
-    // marker before retrying the normal migration deploy.
-    const recovery = spawnSync(command, [
-      "prisma",
-      "migrate",
-      "resolve",
-      "--rolled-back",
+    // Preview migrations can be interrupted after some DDL has already landed.
+    // These migrations are idempotent; clear their failed Prisma markers before retrying.
+    for (const migration of [
       "20261220120000_meta_creative_attribution",
-      "--schema",
-      vercelSchemaPath,
-    ], {
-      cwd: root,
-      stdio: "inherit",
-      env: process.env,
-    });
-    if (recovery.error) throw recovery.error;
-    if (recovery.status !== 0) {
-      const output = `${recovery.stdout ?? ""}${recovery.stderr ?? ""}`;
-      if (!/not found|no failed migration|already applied/i.test(output)) {
-        throw new Error("Could not safely recover the previous Preview migration state.");
+      "20261229010000_billing_customer_names",
+    ]) {
+      const recovery = spawnSync(command, [
+        "prisma", "migrate", "resolve", "--rolled-back", migration,
+        "--schema", vercelSchemaPath,
+      ], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: "pipe",
+        env: process.env,
+      });
+      if (recovery.error) throw recovery.error;
+      if (recovery.status !== 0) {
+        const output = `${recovery.stdout ?? ""}\n${recovery.stderr ?? ""}`;
+        if (!/not found|no failed migration|already applied|already recorded as applied/i.test(output)) {
+          process.stderr.write(output);
+          throw new Error(`Could not safely recover Preview migration state for ${migration}.`);
+        }
       }
     }
     run(command, ["prisma", "migrate", "deploy", "--schema", vercelSchemaPath]);
