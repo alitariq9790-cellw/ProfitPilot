@@ -75,12 +75,11 @@ export async function action({ request }: ActionFunctionArgs) {
     if (!["PENDING", "PAYMENT_REVIEW"].includes(record.status)) return { error: "Only pending payment requests can be manually activated." };
     const paymentReference = String(form.get("paymentReference") || record.paymentReference || "").trim().slice(0, 120);
     const verificationNote = String(form.get("verificationNote") || "").trim().slice(0, 500);
-    if (paymentReference.length < 4) return { error: "Enter the bank or payment transaction reference after verifying cleared funds." };
     if (String(form.get("verified") || "") !== "yes") return { error: "Confirm that the funds have cleared before activation." };
     const days = Number(form.get("days") || 30);
     if (!Number.isInteger(days) || days < 1 || days > 366) return { error: "Access duration must be between 1 and 366 days." };
     const expires = new Date(Date.now() + days * 86400000);
-    const audit = `Manual payment approved by administrator at ${new Date().toISOString()}; payment reference: ${paymentReference}. ${verificationNote}`;
+    const audit = `Manual payment approved by administrator at ${new Date().toISOString()}; payment reference: ${paymentReference || "not provided"}. ${verificationNote}`;
     const notes = [record.adminNotes, audit].filter(Boolean).join("\\n");
     const updated = await prisma.billingSubscription.updateMany({
       where: { id, status: record.status },
@@ -128,7 +127,7 @@ export default function ManualBillingAdmin() {
         </Form>
       </section> : <>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <p>Mode: <strong>{data.paymentMode === "manual_bank" ? "Manual bank transfer" : "Safepay"}</strong>. For any manual approval, independently verify cleared funds and record the transaction reference before activating access.</p>
+          <p>Mode: <strong>{data.paymentMode === "manual_bank" ? "Manual bank transfer" : "Safepay"}</strong>. For any manual approval, independently verify cleared funds. A transaction reference is optional when unavailable.</p>
           <Form method="post"><input type="hidden" name="intent" value="logout"/><button style={{ ...button, background: "#52677f" }}>Sign out</button></Form>
         </div>
         <div style={{ display: "grid", gap: 14 }}>
@@ -146,7 +145,7 @@ export default function ManualBillingAdmin() {
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                 {["PAYMENT_REVIEW", "PENDING"].includes(s.status) && <Form method="post" style={{ display: "grid", gap: 9, minWidth: 260 }}>
                   <input type="hidden" name="id" value={s.id}/><input type="hidden" name="intent" value="activate"/>
-                  {!s.paymentReference && <label>Payment / bank transaction reference<input name="paymentReference" required minLength={4} maxLength={120} placeholder="Enter verified transaction reference" style={field}/></label>}
+                  {!s.paymentReference && <label>Payment / bank transaction reference (optional)<input name="paymentReference" maxLength={120} placeholder="Leave blank if unavailable" style={field}/></label>}
                   <label>Access duration
                     <select name="days" defaultValue="30" style={field}><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">365 days</option></select>
                   </label>
