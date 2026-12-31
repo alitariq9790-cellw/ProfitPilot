@@ -129,7 +129,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const raw = await request.text();
   const signature = request.headers.get("X-SFPY-SIGNATURE") || request.headers.get("x-sfpy-signature") || "";
-  const expected = createHmac("sha512", secret).update(Buffer.from(raw, "utf8")).digest("hex");
+  const expected = createHmac("sha256", secret).update(Buffer.from(raw, "utf8")).digest("hex");
   let valid = false;
   try {
     const a = Buffer.from(expected, "hex");
