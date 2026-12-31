@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Form, redirect, useActionData, useLoaderData } from "react-router";
+import { Form, Outlet, redirect, useActionData, useLoaderData, useLocation } from "react-router";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
 import { getCustomerUser } from "../lib/customer-auth.server";
@@ -140,6 +140,8 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function BillingPage() {
+  const location = useLocation();
+  if (location.pathname !== "/billing") return <Outlet />;
   const { plans: availablePlans, initialPlan, customer, manualBankMode, bank, subscriptions, requestReference } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const selectedRequest = subscriptions.find((item) => item.reference === requestReference);
