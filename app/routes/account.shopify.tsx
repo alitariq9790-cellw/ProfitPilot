@@ -11,7 +11,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export default function ShopifySetup() {
   return (
-    <main style={{ minHeight: "100vh", padding: "64px 20px", background: "#f5f8fc", color: "#173354", fontFamily: "Inter,system-ui,sans-serif" }}>
+    <main className="shopifySetupPage" style={{ minHeight: "100vh", padding: "64px 20px", background: "#f5f8fc", color: "#173354", fontFamily: "Inter,system-ui,sans-serif" }}>
       <section style={{ maxWidth: 560, margin: "0 auto", padding: 32, border: "1px solid #d8e1ed", borderRadius: 18, background: "#fff", boxShadow: "0 18px 60px rgba(20,50,85,.08)" }}>
         <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
         <p style={{ marginTop: 28, color: "#426b9c", fontSize: 11, fontWeight: 800, letterSpacing: 1.5 }}>SUBSCRIPTION ACTIVE</p>
