@@ -128,7 +128,12 @@ export async function action({ request }: ActionFunctionArgs) {
     const checkoutUrl = await createSafepayCheckout(planId, reference, request);
     return new Response(null, { status: 303, headers: { Location: checkoutUrl } });
   } catch (error) {
-    console.error("Safepay checkout initialization failed", error);
+    // Never log the raw SDK/Axios error: it contains request headers, including the merchant secret.
+    const safeError = error as { response?: { status?: number }; code?: string };
+    console.error("Safepay checkout initialization failed", {
+      status: safeError.response?.status || null,
+      code: safeError.code || null,
+    });
     await prisma.billingSubscription.updateMany({ where: { reference, status: "PENDING" }, data: { status: "CHECKOUT_ERROR" } }).catch(() => undefined);
     return { error: "Unable to start Safepay checkout. Please try again." };
   }
