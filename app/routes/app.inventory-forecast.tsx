@@ -309,7 +309,7 @@ export default function InventoryForecast() {
         </s-table>}
         {d.rows.length > 250 && <s-paragraph>Showing the 250 highest-priority variants. {d.rows.length - 250} additional tracked variants are included in summary totals.</s-paragraph>}
       </s-section>
-      <s-section heading="Supplier profiles">
+      <s-section heading="Supplier profiles">\n        <form method="post">\n          <input type="hidden" name="intent" value="create_supplier" />\n          <label>New supplier name <input name="supplierName" required maxLength={120} placeholder="Supplier company" /></label>\n          <label>Supplier currency <input name="supplierCurrency" defaultValue={d.currency} maxLength={3} /></label>\n          <button type="submit">Add supplier</button>\n        </form>
         <s-paragraph>Assign suppliers to variants and set their actual lead time, MOQ, order multiple and purchase unit cost. Supplier values are used in reorder quantities and cost estimates.</s-paragraph>
         {d.suppliers.length === 0 ? <s-banner tone="info">Add suppliers before configuring supplier-aware reorder recommendations. Supplier records can be created in the Suppliers area when available.</s-banner> : null}
         {reorderRows.slice(0, 30).map((row) => <s-section key={row.id} heading={row.title + (row.variantTitle ? " · " + row.variantTitle : "")}>
@@ -364,7 +364,7 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
-  if (intent === "save_supplier_profile") {
+  if (intent === "create_supplier") {\n    const name = String(form.get("supplierName") ?? "").trim().slice(0, 120);\n    if (!name) return Response.json({ error: "Enter a supplier name." }, { status: 400 });\n    const currency = String(form.get("supplierCurrency") ?? "USD").slice(0, 3).toUpperCase();\n    await prisma.supplier.upsert({ where: { shop_name: { shop: session.shop, name } }, create: { shop: session.shop, name, currency }, update: { currency } });\n    return Response.redirect(new URL("/app/inventory-forecast", request.url));\n  }\n  if (intent === "save_supplier_profile") {
     const variantId = String(form.get("variantId") ?? "");
     const supplierId = String(form.get("supplierId") ?? "");
     const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, shop: session.shop } });
