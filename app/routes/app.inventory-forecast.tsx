@@ -32,7 +32,7 @@ const ORDERS_QUERY = `#graphql
       }
       pageInfo { hasNextPage endCursor }
     }
-    shop { currencyCode }
+    shop { currencyCode email }
   }`;
 
 const VARIANTS_QUERY = `#graphql
@@ -55,6 +55,16 @@ const VARIANTS_QUERY = `#graphql
   }`;
 
 type DailyDemand = { [key: string]: number };
+type SupplierProfile = {
+  variantId: string;
+  supplierId: string;
+  leadTimeDays: number;
+  minimumOrderQuantity: number;
+  orderMultiple: number;
+  unitCost: number | null;
+  currency: string;
+  supplier: { name: string };
+};
 function dayKey(date: Date) {
   return date.toISOString().slice(0, 10);
 }
@@ -83,12 +93,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   since.setDate(since.getDate() - HISTORY_DAYS);
   const orderQuery = `created_at:>=${since.toISOString()}`;
 
-  const [supplierProfiles, suppliers, automateSubscription] = await Promise.all([
+  const [supplierProfilesRaw, suppliersRaw] = await Promise.all([
     prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true } }),
     prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    session.email ? prisma.billingSubscription.findFirst({ where: { customerEmail: session.email, planCode: { in: ["AUTOMATE", "automate"] }, status: { in: ["ACTIVE", "active"] } }, orderBy: { createdAt: "desc" } }) : null,
   ]);
-  const profileByVariant = new Map(supplierProfiles.map((profile) => [profile.variantId, profile]));
+  const supplierProfiles = supplierProfilesRaw as SupplierProfile[];
+  const suppliers = suppliersRaw as { id: string; name: string }[];
+  const profileByVariant = new Map<string, SupplierProfile>(supplierProfiles.map((profile) => [profile.variantId, profile]));
+  const automateSubscription = shopEmail ? await prisma.billingSubscription.findFirst({
+    where: { customerEmail: shopEmail, planCode: "automate", status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+  }) : null;
   const demandByVariant = new Map<string, DailyDemand>();
   let orderCount = 0;
   let hasMoreOrders = true;
@@ -96,13 +111,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let orderLimitReached = false;
   let lineItemLimitReached = false;
   let currency = "USD";
+  let shopEmail: string | null = null;
 
   while (hasMoreOrders && orderCount < MAX_ORDERS) {
-    const response = await admin.graphql(ORDERS_QUERY, { variables: { after: orderAfter, query: orderQuery } });
-    const body = await response.json();
+    const response: any = await admin.graphql(ORDERS_QUERY, { variables: { after: orderAfter, query: orderQuery } });
+    const body: any = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((error: any) => error.message).join("; "));
     currency = body.data?.shop?.currencyCode ?? currency;
-    const connection = body.data?.orders;
+    shopEmail = body.data?.shop?.email ?? shopEmail;
+    const connection: any = body.data?.orders;
     for (const edge of connection?.edges ?? []) {
       const order = edge.node;
       orderCount += 1;
@@ -133,10 +150,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let hasMoreVariants = true;
   let variantLimitReached = false;
   while (hasMoreVariants && variants.length < MAX_VARIANTS) {
-    const response = await admin.graphql(VARIANTS_QUERY, { variables: { after: variantsAfter } });
-    const body = await response.json();
+    const response: any = await admin.graphql(VARIANTS_QUERY, { variables: { after: variantsAfter } });
+    const body: any = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((error: any) => error.message).join("; "));
-    const connection = body.data?.productVariants;
+    const connection: any = body.data?.productVariants;
     variants.push(...(connection?.edges ?? []).map((edge: any) => edge.node));
     const variantsHaveNextPage = Boolean(connection?.pageInfo?.hasNextPage);
     if (variants.length >= MAX_VARIANTS && variantsHaveNextPage) variantLimitReached = true;
@@ -400,7 +417,7 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
       query VerifySupplierVariant($id: ID!) {
         node(id: $id) { ... on ProductVariant { id } }
       }`, { variables: { id: variantId } });
-    const variantBody = await variantResponse.json();
+    const variantBody: any = await variantResponse.json();
     if (variantBody.errors?.length || variantBody.data?.node?.id !== variantId) {
       return Response.json({ error: "That variant could not be verified in this Shopify store." }, { status: 400 });
     }
@@ -420,8 +437,11 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
     return Response.json({ saved: true });
   }
   if (intent !== "explain") return Response.json({ error: "Unsupported action." }, { status: 400 });
-  const subscription = session.email ? await prisma.billingSubscription.findFirst({
-    where: { customerEmail: session.email, planCode: { in: ["AUTOMATE", "automate"] }, status: { in: ["ACTIVE", "active"] } },
+  const shopResponse: any = await admin.graphql("#graphql query ReorderShopEmail { shop { email } }");
+  const shopBody: any = await shopResponse.json();
+  const shopEmail = shopBody.data?.shop?.email as string | undefined;
+  const subscription = shopEmail ? await prisma.billingSubscription.findFirst({
+    where: { customerEmail: shopEmail, planCode: "automate", status: "ACTIVE" },
     orderBy: { createdAt: "desc" },
   }) : null;
   if (!subscription) return Response.json({ error: "AI reorder explanations require an active Automate subscription linked to this Shopify account." }, { status: 403 });
