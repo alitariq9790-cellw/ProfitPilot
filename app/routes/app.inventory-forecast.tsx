@@ -100,10 +100,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const supplierProfiles = supplierProfilesRaw as SupplierProfile[];
   const suppliers = suppliersRaw as { id: string; name: string }[];
   const profileByVariant = new Map<string, SupplierProfile>(supplierProfiles.map((profile) => [profile.variantId, profile]));
-  const automateSubscription = shopEmail ? await prisma.billingSubscription.findFirst({
-    where: { customerEmail: shopEmail, planCode: "automate", status: "ACTIVE" },
-    orderBy: { createdAt: "desc" },
-  }) : null;
   const demandByVariant = new Map<string, DailyDemand>();
   let orderCount = 0;
   let hasMoreOrders = true;
@@ -144,6 +140,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     orderAfter = connection?.pageInfo?.endCursor ?? null;
     if (hasMoreOrders && !orderAfter) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
+
+  const automateSubscription = shopEmail ? await prisma.billingSubscription.findFirst({
+    where: { customerEmail: shopEmail, planCode: "automate", status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+  }) : null;
 
   const variants: any[] = [];
   let variantsAfter: string | null = null;
