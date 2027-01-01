@@ -33,21 +33,27 @@ export function forecastInventory(input: {
   const trend = previousDaily > 0 ? (recentDaily - previousDaily) / previousDaily : 0;
   const adjustedDemand = Math.max(0, dailyDemand * (1 + Math.max(-0.5, Math.min(0.5, trend * 0.5))));
   const safetyDays = Math.max(0, input.safetyStockDays ?? 7);
-  const leadTime = Math.max(0, ...((input.suppliers ?? []).map((s) => s.leadTimeDays)));
   const daysUntilStockout = adjustedDemand > 0 ? input.currentStock / adjustedDemand : null;
-  const targetUnits = Math.ceil(adjustedDemand * (leadTime + safetyDays + (input.targetCoverDays ?? 14)));
-  const rawReorder = Math.max(0, targetUnits - input.currentStock);
+  const targetCoverDays = Math.max(0, input.targetCoverDays ?? 14);
+  const rawReorder = Math.max(0, Math.ceil(adjustedDemand * (safetyDays + targetCoverDays)) - input.currentStock);
   const supplierOptions = (input.suppliers ?? [])
     .filter((s) => s.unitCost >= 0 && s.leadTimeDays >= 0)
-    .map((s) => ({
-      ...s,
-      recommendedQuantity: rawReorder > 0
-        ? Math.max(rawReorder, s.minimumOrderQuantity ?? 0)
-        : 0,
-      estimatedPurchaseCost: (rawReorder > 0 ? Math.max(rawReorder, s.minimumOrderQuantity ?? 0) : 0) * s.unitCost,
-    }))
-    .sort((a, b) => a.estimatedPurchaseCost - b.estimatedPurchaseCost || a.leadTimeDays - b.leadTimeDays);
-  const preferredSupplier = supplierOptions[0] ?? null;
+    .map((s) => {
+      const supplierReorder = Math.max(0, Math.ceil(adjustedDemand * (s.leadTimeDays + safetyDays + targetCoverDays)) - input.currentStock);
+      const recommendedQuantity = supplierReorder > 0
+        ? Math.max(supplierReorder, s.minimumOrderQuantity ?? 0)
+        : 0;
+      return {
+        ...s,
+        recommendedQuantity,
+        estimatedPurchaseCost: recommendedQuantity * s.unitCost,
+        safeBeforeStockout: daysUntilStockout === null || daysUntilStockout > s.leadTimeDays + safetyDays,
+      };
+    })
+    .sort((a, b) => Number(b.safeBeforeStockout) - Number(a.safeBeforeStockout)
+      || a.estimatedPurchaseCost - b.estimatedPurchaseCost
+      || a.leadTimeDays - b.leadTimeDays);
+  const preferredSupplier = supplierOptions.find((s) => s.safeBeforeStockout) ?? supplierOptions[0] ?? null;
   return {
     sku: input.sku,
     title: input.title,
