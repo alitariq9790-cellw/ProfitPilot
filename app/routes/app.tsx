@@ -18,7 +18,7 @@ export default function App() {
       <s-app-nav>
         <s-link href="/app">Vexomera dashboard</s-link>
         <s-link href="/app/products">Product profitability</s-link>
-        <s-link href="/app/inventory-forecast">Inventory forecasting</s-link>
+        <s-link href="/app/inventory-forecast">Inventory & supplier recommendations</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
         <s-link href="/app/insights">AI profit manager</s-link>
         <s-link href="/app/autopilot">Autopilot</s-link>
