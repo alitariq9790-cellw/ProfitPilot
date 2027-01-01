@@ -70,6 +70,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     selectedPlan,
     customer: user ? { firstName: user.firstName, lastName: user.lastName, email: user.email } : null,
     manualBankMode: isManualBankMode(),
+    paymentsEnabled: process.env.PAYMENTS_ENABLED !== "false",
     requestReference: params.get("request") || pending?.reference || "",
     bank: getBankInstructions(),
     subscriptions,
@@ -82,6 +83,9 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const form = await request.formData();
   const intent = String(form.get("intent") || "checkout");
+  if (process.env.PAYMENTS_ENABLED === "false" && intent !== "submit_transfer") {
+    return { error: "Checkout is not enabled in this environment yet. Live payment setup must be completed first." };
+  }
 
   if (intent === "submit_transfer") {
     if (!isManualBankMode()) return { error: "Manual bank transfer is not enabled." };
@@ -184,7 +188,7 @@ export async function action({ request }: ActionFunctionArgs) {
 export default function BillingPage() {
   const location = useLocation();
   if (location.pathname !== "/billing") return <Outlet />;
-  const { plans: availablePlans, selectedPlan, customer, manualBankMode, bank, subscriptions, requestReference } = useLoaderData<typeof loader>();
+  const { plans: availablePlans, selectedPlan, customer, manualBankMode, paymentsEnabled, bank, subscriptions, requestReference } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const selectedRequest = subscriptions.find((item) => item.reference === requestReference);
   const selectedPlanDetails = availablePlans.find((plan) => plan.code === selectedPlan);
@@ -193,9 +197,11 @@ export default function BillingPage() {
       <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← Vexomera</a>
       <h1 style={{ fontSize: 42, marginBottom: 8 }}>{selectedRequest ? "Your subscription request" : selectedPlanDetails ? "Confirm your plan" : "Choose your plan"}</h1>
       <p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
-      {manualBankMode
-        ? <p style={{ color: "#536985" }}>Bank transfer payment requests are reviewed manually. Your subscription starts only after Vexomera verifies that funds have cleared. This is not an automatic card-payment gateway.</p>
-        : <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by Vexomera.</p>}
+      {!paymentsEnabled
+        ? <p style={{ color: "#9a4b16", fontWeight: 700 }}>Checkout is not enabled in this environment yet. Live payment setup must be completed first; sandbox checkout will not be started.</p>
+        : manualBankMode
+          ? <p style={{ color: "#536985" }}>Bank transfer payment requests are reviewed manually. Your subscription starts only after Vexomera verifies that funds have cleared. This is not an automatic card-payment gateway.</p>
+          : <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by Vexomera.</p>}
       {customer ? <p style={{ padding: 14, borderRadius: 10, background: "#eef5ff", color: "#173354" }}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{ color: "#a12b36" }}>Please <a href="/account/signup">create a Vexomera account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error} <a href="/account/signup">Create account</a></p>}
       {result?.success && <p role="status" style={{ color: "#14734f" }}>{result.success}</p>}
@@ -217,7 +223,7 @@ export default function BillingPage() {
           </Form>
         </> : !manualBankMode && selectedRequest.status === "PENDING" ? <>
           <p>Your existing request is still pending. Resume its checkout instead of creating another subscription request.</p>
-          <Form method="post"><input type="hidden" name="intent" value="retry_checkout" /><input type="hidden" name="reference" value={selectedRequest.reference} /><button type="submit" style={button}>Resume secure checkout →</button></Form>
+          <Form method="post"><input type="hidden" name="intent" value="retry_checkout" /><input type="hidden" name="reference" value={selectedRequest.reference} /><button type="submit" disabled={!paymentsEnabled} style={{ ...button, opacity: paymentsEnabled ? 1 : 0.55 }}>Resume secure checkout →</button></Form>
         </> : <p>{selectedRequest.status === "PAYMENT_REVIEW" ? "Your payment reference has been submitted. We will activate your subscription after verifying the cleared funds." : "This payment request is being processed. You do not need to choose a plan again."}</p>}
       </section>}
       {!selectedRequest && <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
@@ -232,7 +238,7 @@ export default function BillingPage() {
             <h2 style={{ margin: "12px 0 8px", color: "#173354" }}>{plan.name}</h2><p style={{ color: "#294568", fontWeight: 700, margin: 0 }}>{(plan.amount / 100).toFixed(2)} USD / month</p>
           </label>)}
         </div>}
-        <button type="submit" disabled={!customer} style={{ padding: 16, border: 0, borderRadius: 9, background: customer ? "#173e70" : "#9aa9bb", color: "#ffffff", fontWeight: 800, cursor: customer ? "pointer" : "not-allowed" }}>{manualBankMode ? "Request bank transfer instructions →" : "Continue to secure card checkout →"}</button>
+        <button type="submit" disabled={!customer || !paymentsEnabled} style={{ padding: 16, border: 0, borderRadius: 9, background: customer && paymentsEnabled ? "#173e70" : "#9aa9bb", color: "#ffffff", fontWeight: 800, cursor: customer && paymentsEnabled ? "pointer" : "not-allowed" }}>{manualBankMode ? "Request bank transfer instructions →" : "Continue to secure card checkout →"}</button>
       </Form>}
       {manualBankMode && subscriptions.length > 0 && <section style={{ marginTop: 28 }}>
         <h2>Recent payment requests</h2>
