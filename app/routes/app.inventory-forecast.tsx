@@ -162,10 +162,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       // Blend short-, medium- and long-term rates to reduce noise while reacting to recent changes.
       const forecastDaily = avg14 * 0.5 + avg30 * 0.3 + avg90 * 0.2;
       const volatility = standardDeviation(days.slice(-30));
-      const safetyStock = Math.ceil(zScore * volatility * Math.sqrt(effectiveLeadTime));
       const stock = safeNumber(variant.inventoryQuantity);
       const supplierProfile = profileByVariant.get(variant.id);
       const effectiveLeadTime = supplierProfile?.leadTimeDays ?? leadTimeDays;
+      const safetyStock = Math.ceil(zScore * volatility * Math.sqrt(effectiveLeadTime));
       const daysCover = forecastDaily > 0 ? stock / forecastDaily : null;
       const reorderPoint = Math.ceil(forecastDaily * effectiveLeadTime + safetyStock);
       const targetStock = Math.ceil(forecastDaily * (effectiveLeadTime + targetCoverDays) + safetyStock);
@@ -178,7 +178,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const forecast14 = forecastDaily * 14;
       const forecast30 = forecastDaily * 30;
       const confidence = orderCount < 10 ? "Low" : avg90 === 0 ? "No recent sales" : days.filter((value) => value > 0).length >= 20 ? "Moderate" : "Low";
-      const status = stock <= 0 ? "Out of stock" : stock <= reorderPoint ? "Reorder now" : daysCover != null && daysCover < leadTimeDays + 7 ? "At risk" : "Healthy";
+      const status = stock <= 0 ? "Out of stock" : stock <= reorderPoint ? "Reorder now" : daysCover != null && daysCover < effectiveLeadTime + 7 ? "At risk" : "Healthy";
       return {
         id: variant.id,
         supplierId: supplierProfile?.supplierId ?? "",
@@ -333,6 +333,9 @@ export default function InventoryForecast() {
           <s-table-body>{reorderRows.slice(0, 100).map((row) => <s-table-row key={row.id}>
             <s-table-cell>{row.title}{row.variantTitle ? " · " + row.variantTitle : ""}</s-table-cell>
             <s-table-cell>{row.sku || "—"}</s-table-cell>
+            <s-table-cell>{row.supplierName}</s-table-cell>
+            <s-table-cell>{row.supplierLeadTime} days</s-table-cell>
+            <s-table-cell>{row.supplierMoq} / {row.supplierMultiple}</s-table-cell>
             <s-table-cell>{row.suggestedReorder}</s-table-cell>
             <s-table-cell>{row.unitCost == null ? "Missing" : money(row.unitCost, row.costCurrency)}</s-table-cell>
             <s-table-cell>{row.unitCost == null ? "Unknown" : money(row.unitCost * row.suggestedReorder, row.costCurrency)}</s-table-cell>
