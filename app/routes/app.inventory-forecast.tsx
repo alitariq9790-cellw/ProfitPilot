@@ -423,26 +423,35 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
     orderBy: { createdAt: "desc" },
   }) : null;
   if (!subscription) return Response.json({ error: "AI reorder explanations require an active Automate subscription linked to this Shopify account." }, { status: 403 });
-  const apiKey = process.env.AI_GATEWAY_API_KEY;
-  const model = process.env.AI_REORDER_MODEL;
-  if (!apiKey || !model) return Response.json({ error: "AI is not configured yet. Add AI_GATEWAY_API_KEY and AI_REORDER_MODEL in the deployment environment." }, { status: 503 });
+  const apiKey = process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  if (!apiKey || !/^[a-zA-Z0-9._-]+$/.test(model)) return Response.json({ error: "Gemini AI is not configured for this deployment. Add GEMINI_API_KEY and, optionally, GEMINI_MODEL." }, { status: 503 });
   let recommendations: unknown[] = [];
   try {
     const parsed = JSON.parse(String(form.get("recommendations") ?? "[]"));
     if (Array.isArray(parsed)) recommendations = parsed.slice(0, 20).map((item: any) => ({ product: String(item.product ?? "").slice(0, 120), variant: String(item.variant ?? "").slice(0, 80), sku: String(item.sku ?? "").slice(0, 80), supplier: String(item.supplier ?? "").slice(0, 120), availableStock: Math.max(0, Number(item.availableStock) || 0), forecastDailyUnits: Math.max(0, Number(item.forecastDailyUnits) || 0), leadTimeDays: Math.min(180, Math.max(1, Number(item.leadTimeDays) || 14)), safetyStock: Math.max(0, Number(item.safetyStock) || 0), reorderPoint: Math.max(0, Number(item.reorderPoint) || 0), suggestedOrderUnits: Math.max(0, Number(item.suggestedOrderUnits) || 0), minimumOrderQuantity: Math.max(1, Number(item.minimumOrderQuantity) || 1), orderMultiple: Math.max(1, Number(item.orderMultiple) || 1), unitCost: item.unitCost == null ? null : Math.max(0, Number(item.unitCost) || 0), currency: String(item.currency ?? "").slice(0, 3), confidence: String(item.confidence ?? "Unknown").slice(0, 30) }));
   } catch { return Response.json({ error: "Could not read the current recommendation details. Refresh the page and try again." }, { status: 400 });
   }
-  const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+  const prompt = [
+    "You are Vexomera's inventory replenishment analyst.",
+    "Explain supplier-aware reorder decisions using only supplied facts.",
+    "Highlight supplier lead time, MOQ, order multiples, unit cost and uncertainty.",
+    "Never invent supplier facts or claim a purchase order was placed.",
+    "If supplier profiles are missing, explicitly say so.",
+    JSON.stringify({ currentPageRecommendations: recommendations, instruction: "Explain the highest-priority reorder recommendations: why each quantity is suggested, how supplier lead time, MOQ and order multiple affect it, estimated cost where known, and what uncertainty or missing supplier data the merchant should verify. Clearly distinguish calculated forecast estimates from facts. Do not recommend placing orders automatically." }),
+  ].join("\n\n");
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages: [
-      { role: "system", content: "You are Vexomera's inventory replenishment analyst. Explain supplier-aware reorder decisions using only supplied facts. Highlight lead time, MOQ, order multiples, unit cost and uncertainty. Never invent supplier facts or claim a purchase order was placed. If supplier profiles are missing, explicitly say so." },
-      { role: "user", content: JSON.stringify({ currentPageRecommendations: recommendations, instruction: "Explain the highest-priority reorder recommendations: why each quantity is suggested, how supplier lead time, MOQ and order multiple affect it, estimated cost where known, and what uncertainty or missing supplier data the merchant should verify. Clearly distinguish calculated forecast estimates from facts. Do not recommend placing orders automatically." }) }
-    ] }),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
+    }),
   });
-  if (!response.ok) return Response.json({ error: "The AI provider could not generate an explanation. Try again later." }, { status: 502 });
+  if (!response.ok) return Response.json({ error: "Gemini could not generate the explanation. Check the API key, model access and quota, then try again." }, { status: 502 });
   const result = await response.json();
-  return Response.json({ explanation: result.choices?.[0]?.message?.content ?? "No explanation was returned." });
+  const explanation = result.candidates?.[0]?.content?.parts?.map((part: any) => part.text ?? "").join("\n").trim();
+  return Response.json({ explanation: explanation || "Gemini returned no explanation." });
 };
 
 export const headers: HeadersFunction = (args) => boundary.headers(args);
