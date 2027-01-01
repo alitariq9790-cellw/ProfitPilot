@@ -82,9 +82,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   since.setDate(since.getDate() - HISTORY_DAYS);
   const orderQuery = `created_at:>=${since.toISOString()}`;
 
-  const [supplierProfiles, suppliers] = await Promise.all([
+  const [supplierProfiles, suppliers, automateSubscription] = await Promise.all([
     prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true } }),
     prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    session.email ? prisma.billingSubscription.findFirst({ where: { customerEmail: session.email, planCode: { in: ["AUTOMATE", "automate"] }, status: { in: ["ACTIVE", "active"] } }, orderBy: { createdAt: "desc" } }) : null,
   ]);
   const profileByVariant = new Map(supplierProfiles.map((profile) => [profile.variantId, profile]));
   const demandByVariant = new Map<string, DailyDemand>();
@@ -348,7 +349,7 @@ export default function InventoryForecast() {
           </s-table-row>)}</s-table-body>
         </s-table>}
       </s-section>
-      <s-section heading="Automate AI explanation">
+      {d.canUseAi ? <s-section heading="Automate AI explanation">
         <s-paragraph>AI explanations are available only to active Automate subscribers. The model explains the highest-priority supplier-aware recommendations; it does not place orders.</s-paragraph>
         <aiFetcher.Form method="post">
           <input type="hidden" name="intent" value="explain" />
@@ -357,7 +358,7 @@ export default function InventoryForecast() {
         </aiFetcher.Form>
         {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}
         {aiFetcher.data?.error ? <s-banner tone="warning">{aiFetcher.data.error}</s-banner> : null}
-      </s-section>
+      </s-section> : null}
       <s-section slot="aside" heading="Forecast quality and assumptions">
         <s-paragraph>{d.orderCount.toLocaleString()} orders analyzed across 90 days. {d.noSalesCount} tracked variants had no sales in this period.</s-paragraph>
         <s-paragraph>Recent demand receives greater weight, but the model does not yet include promotions, stockout-censored demand, supplier calendars, purchase-order inbound quantities, seasonality beyond the 90-day window or channel-specific inventory reservations.</s-paragraph>
