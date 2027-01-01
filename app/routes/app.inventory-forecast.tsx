@@ -1,7 +1,7 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
-import { boundary } from "@shopify/shopify-app-react-router/server";
+import { boundary } from "@shopify/shopify-app-react-router/server";\nimport { useFetcher } from "react-router";\nimport prisma from "../db.server";
 
 const HISTORY_DAYS = 90;
 const MAX_ORDERS = 10000;
@@ -69,7 +69,7 @@ function safeNumber(value: unknown, fallback = 0) {
 }
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const url = new URL(request.url);
   const leadTimeDays = Math.min(120, Math.max(1, Math.round(safeNumber(url.searchParams.get("leadTime"), 14))));
   const targetCoverDays = Math.min(180, Math.max(7, Math.round(safeNumber(url.searchParams.get("cover"), 30))));
@@ -80,7 +80,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   since.setDate(since.getDate() - HISTORY_DAYS);
   const orderQuery = `created_at:>=${since.toISOString()}`;
 
-  const demandByVariant = new Map<string, DailyDemand>();
+  const supplierProfiles = await prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true } });\n  const profileByVariant = new Map(supplierProfiles.map((profile) => [profile.variantId, profile]));\n  const demandByVariant = new Map<string, DailyDemand>();
   let orderCount = 0;
   let hasMoreOrders = true;
   let orderAfter: string | null = null;
@@ -155,12 +155,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       // Blend short-, medium- and long-term rates to reduce noise while reacting to recent changes.
       const forecastDaily = avg14 * 0.5 + avg30 * 0.3 + avg90 * 0.2;
       const volatility = standardDeviation(days.slice(-30));
-      const safetyStock = Math.ceil(zScore * volatility * Math.sqrt(leadTimeDays));
-      const stock = safeNumber(variant.inventoryQuantity);
+      const safetyStock = Math.ceil(zScore * volatility * Math.sqrt(effectiveLeadTime));
+      const stock = safeNumber(variant.inventoryQuantity);\n      const supplierProfile = profileByVariant.get(variant.id);\n      const effectiveLeadTime = supplierProfile?.leadTimeDays ?? leadTimeDays;
       const daysCover = forecastDaily > 0 ? stock / forecastDaily : null;
-      const reorderPoint = Math.ceil(forecastDaily * leadTimeDays + safetyStock);
-      const targetStock = Math.ceil(forecastDaily * (leadTimeDays + targetCoverDays) + safetyStock);
-      const suggestedReorder = Math.max(0, targetStock - stock);
+      const reorderPoint = Math.ceil(forecastDaily * effectiveLeadTime + safetyStock);
+      const targetStock = Math.ceil(forecastDaily * (effectiveLeadTime + targetCoverDays) + safetyStock);
+      const rawReorder = Math.max(0, targetStock - stock);\n      const moq = Math.max(1, supplierProfile?.minimumOrderQuantity ?? 1);\n      const multiple = Math.max(1, supplierProfile?.orderMultiple ?? 1);\n      const suggestedReorder = rawReorder > 0 ? Math.max(moq, Math.ceil(rawReorder / multiple) * multiple) : 0;
       const trendPct = prior7 > 0 ? ((last7 - prior7) / prior7) * 100 : (last7 > 0 ? 100 : 0);
       const forecast7 = forecastDaily * 7;
       const forecast14 = forecastDaily * 14;
@@ -168,7 +168,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const confidence = orderCount < 10 ? "Low" : avg90 === 0 ? "No recent sales" : days.filter((value) => value > 0).length >= 20 ? "Moderate" : "Low";
       const status = stock <= 0 ? "Out of stock" : stock <= reorderPoint ? "Reorder now" : daysCover != null && daysCover < leadTimeDays + 7 ? "At risk" : "Healthy";
       return {
-        id: variant.id,
+        id: variant.id,\n        supplierId: supplierProfile?.supplierId ?? "",\n        supplierName: supplierProfile?.supplier?.name ?? "Unassigned",\n        supplierLeadTime: effectiveLeadTime,\n        supplierMoq: moq,\n        supplierMultiple: multiple,
         title: variant.product?.title ?? "Untitled product",
         variantTitle: variant.title === "Default Title" ? "" : variant.title,
         sku: variant.sku ?? "",
@@ -184,8 +184,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         trendPct,
         confidence,
         status,
-        unitCost: variant.inventoryItem?.unitCost?.amount == null ? null : safeNumber(variant.inventoryItem.unitCost.amount),
-        costCurrency: variant.inventoryItem?.unitCost?.currencyCode ?? currency,
+        unitCost: supplierProfile?.unitCost ?? (variant.inventoryItem?.unitCost?.amount == null ? null : safeNumber(variant.inventoryItem.unitCost.amount)),
+        costCurrency: supplierProfile?.currency ?? variant.inventoryItem?.unitCost?.currencyCode ?? currency,
         inventoryPolicy: variant.inventoryPolicy,
         activeDays: days.filter((value) => value > 0).length,
       };
@@ -227,7 +227,7 @@ function money(value: number, currency: string) {
   catch { return value.toFixed(2) + " " + currency; }
 }
 
-export default function InventoryForecast() {
+export default function InventoryForecast() {\n  const aiFetcher = useFetcher<{ explanation?: string; error?: string }>();
   const d = useLoaderData<typeof loader>();
   const reorderRows = d.rows.filter((row) => row.suggestedReorder > 0);
   return (
@@ -250,7 +250,7 @@ export default function InventoryForecast() {
         <s-grid-item><s-section heading="At risk / reorder now"><s-heading>{d.atRiskCount.toLocaleString()}</s-heading></s-section></s-grid-item>
       </s-grid>
       <s-section heading="Reorder planning">
-        <s-paragraph>Assumed supplier lead time: {d.leadTimeDays} days. Target cover after replenishment: {d.targetCoverDays} days. Safety stock targets a 95% service level using recent daily demand variability. This is a suggested purchase quantity, not a purchase order.</s-paragraph>
+        <s-paragraph>Supplier lead times, minimum order quantities (MOQ), order multiples and supplier-specific unit costs override store-wide assumptions when configured. Unmapped variants use the selected default lead time. Assumed supplier lead time: {d.leadTimeDays} days. Target cover after replenishment: {d.targetCoverDays} days. Safety stock targets a 95% service level using recent daily demand variability. This is a suggested purchase quantity, not a purchase order.</s-paragraph>
         <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
           <s-grid-item><s-heading>{money(d.estimatedReorderValue, d.currency)}</s-heading><s-text>Estimated reorder cost with known unit costs in {d.currency}</s-text></s-grid-item>
           <s-grid-item><s-heading>{d.costCoverage.toFixed(1)}%</s-heading><s-text>Tracked variants with unit cost available</s-text></s-grid-item>
@@ -293,7 +293,7 @@ export default function InventoryForecast() {
       </s-section>
       <s-section heading="Reorder queue">
         {reorderRows.length === 0 ? <s-paragraph>No variants currently cross the reorder threshold based on the selected lead time and target cover.</s-paragraph> : <s-table>
-          <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>SKU</s-table-header><s-table-header>Suggested quantity</s-table-header><s-table-header>Unit cost</s-table-header><s-table-header>Estimated cost</s-table-header></s-table-header-row>
+          <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>SKU</s-table-header><s-table-header>Supplier</s-table-header><s-table-header>Lead time</s-table-header><s-table-header>MOQ / multiple</s-table-header><s-table-header>Suggested quantity</s-table-header><s-table-header>Unit cost</s-table-header><s-table-header>Estimated cost</s-table-header></s-table-header-row>
           <s-table-body>{reorderRows.slice(0, 100).map((row) => <s-table-row key={row.id}>
             <s-table-cell>{row.title}{row.variantTitle ? " · " + row.variantTitle : ""}</s-table-cell>
             <s-table-cell>{row.sku || "—"}</s-table-cell>
@@ -303,7 +303,7 @@ export default function InventoryForecast() {
           </s-table-row>)}</s-table-body>
         </s-table>}
       </s-section>
-      <s-section slot="aside" heading="Forecast quality and assumptions">
+      <s-section heading="Automate AI explanation">\n        <s-paragraph>AI explanations are available only to active Automate subscribers. The model explains the highest-priority supplier-aware recommendations; it does not place orders.</s-paragraph>\n        <aiFetcher.Form method="post">\n          <input type="hidden" name="intent" value="explain" />\n          <s-button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</s-button>\n        </aiFetcher.Form>\n        {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}\n        {aiFetcher.data?.error ? <s-banner tone="warning">{aiFetcher.data.error}</s-banner> : null}\n      </s-section>\n      <s-section slot="aside" heading="Forecast quality and assumptions">
         <s-paragraph>{d.orderCount.toLocaleString()} orders analyzed across 90 days. {d.noSalesCount} tracked variants had no sales in this period.</s-paragraph>
         <s-paragraph>Recent demand receives greater weight, but the model does not yet include promotions, stockout-censored demand, supplier calendars, purchase-order inbound quantities, seasonality beyond the 90-day window or channel-specific inventory reservations.</s-paragraph>
         <s-paragraph>Estimated reorder value includes only variants whose unit-cost currency matches the shop currency. Reorder cost currency coverage: {d.reorderCostCurrencyCoverage.toFixed(1)}% of recommended variants. Costs in other currencies are excluded from the total rather than converted using an assumed exchange rate.</s-paragraph>
@@ -311,5 +311,31 @@ export default function InventoryForecast() {
     </s-page>
   );
 }
+
+export const action = async ({ request }: LoaderFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const form = await request.formData();
+  if (form.get("intent") !== "explain") return Response.json({ error: "Unsupported action." }, { status: 400 });
+  const subscription = session.email ? await prisma.billingSubscription.findFirst({
+    where: { customerEmail: session.email, planCode: { in: ["AUTOMATE", "automate"] }, status: { in: ["ACTIVE", "active"] } },
+    orderBy: { createdAt: "desc" },
+  }) : null;
+  if (!subscription) return Response.json({ error: "AI reorder explanations require an active Automate subscription linked to this Shopify account." }, { status: 403 });
+  const apiKey = process.env.AI_GATEWAY_API_KEY;
+  if (!apiKey) return Response.json({ error: "AI is not configured yet. Add AI_GATEWAY_API_KEY in the deployment environment." }, { status: 503 });
+  const profiles = await prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true }, take: 100 });
+  const summary = profiles.map((p) => ({ sku: p.sku, supplier: p.supplier.name, leadTimeDays: p.leadTimeDays, minimumOrderQuantity: p.minimumOrderQuantity, orderMultiple: p.orderMultiple, unitCost: p.unitCost, currency: p.currency }));
+  const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: process.env.AI_REORDER_MODEL || "google/gemini-2.5-flash", messages: [
+      { role: "system", content: "You are Vexomera's inventory replenishment analyst. Explain supplier-aware reorder decisions using only supplied facts. Highlight lead time, MOQ, order multiples, unit cost and uncertainty. Never invent supplier facts or claim a purchase order was placed. If supplier profiles are missing, explicitly say so." },
+      { role: "user", content: JSON.stringify({ supplierProfiles: summary, instruction: "Explain what supplier data is configured and how it affects replenishment recommendations. Be concise and actionable." }) }
+    ] }),
+  });
+  if (!response.ok) return Response.json({ error: "The AI provider could not generate an explanation. Try again later." }, { status: 502 });
+  const result = await response.json();
+  return Response.json({ explanation: result.choices?.[0]?.message?.content ?? "No explanation was returned." });
+};
 
 export const headers: HeadersFunction = (args) => boundary.headers(args);
