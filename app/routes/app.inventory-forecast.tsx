@@ -230,6 +230,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     currency,
     suppliers,
     canUseAi: Boolean(automateSubscription),
+    aiConfigured: Boolean(process.env.GEMINI_API_KEY),
     leadTimeDays,
     targetCoverDays,
     serviceLevel,
@@ -360,10 +361,11 @@ export default function InventoryForecast() {
       </s-section>
       {d.canUseAi ? <s-section heading="Automate AI explanation">
         <s-paragraph>AI explanations are available only to active Automate subscribers. The model explains the highest-priority supplier-aware recommendations; it does not place orders.</s-paragraph>
+        {!d.aiConfigured ? <s-banner tone="warning">Gemini is not configured for this Preview branch yet. Add GEMINI_API_KEY in Vercel Preview environment variables for this branch.</s-banner> : null}
         <aiFetcher.Form method="post">
           <input type="hidden" name="intent" value="explain" />
           <input type="hidden" name="recommendations" value={JSON.stringify(reorderRows.slice(0, 20).map((row) => ({ product: row.title, variant: row.variantTitle, sku: row.sku, supplier: row.supplierName, availableStock: row.stock, forecastDailyUnits: Number(row.avgDaily.toFixed(3)), leadTimeDays: row.supplierLeadTime, safetyStock: row.safetyStock, reorderPoint: row.reorderPoint, suggestedOrderUnits: row.suggestedReorder, minimumOrderQuantity: row.supplierMoq, orderMultiple: row.supplierMultiple, unitCost: row.unitCost, currency: row.costCurrency, confidence: row.confidence })))}/>
-          <button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</button>
+          <button type="submit" disabled={aiFetcher.state !== "idle" || !d.aiConfigured}>Generate AI reorder explanation</button>
         </aiFetcher.Form>
         {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}
         {aiFetcher.data?.error ? <s-banner tone="warning">{aiFetcher.data.error}</s-banner> : null}
