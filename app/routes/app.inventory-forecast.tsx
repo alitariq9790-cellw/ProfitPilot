@@ -282,11 +282,11 @@ export default function InventoryForecast() {
       <s-section>
         <s-paragraph>Demand estimates use Shopify order-line quantities from the last 90 days, blending the latest 14-day, 30-day and 90-day daily sales rates. Forecasts are operational estimates, not machine-learning predictions. Cancelled orders are excluded; Shopify current quantities are used so refunded/removed units are not counted as retained sales.</s-paragraph>
         <s-stack direction="inline" gap="small">
-          <s-button href="/app/inventory-forecast?leadTime=7&cover=${d.targetCoverDays}" variant={d.leadTimeDays === 7 ? "primary" : "secondary"}>7-day lead</s-button>
-          <s-button href="/app/inventory-forecast?leadTime=14&cover=${d.targetCoverDays}" variant={d.leadTimeDays === 14 ? "primary" : "secondary"}>14-day lead</s-button>
-          <s-button href="/app/inventory-forecast?leadTime=30&cover=${d.targetCoverDays}" variant={d.leadTimeDays === 30 ? "primary" : "secondary"}>30-day lead</s-button>
-          <s-button href="/app/inventory-forecast?leadTime=${d.leadTimeDays}&cover=30" variant={d.targetCoverDays === 30 ? "primary" : "secondary"}>30-day cover</s-button>
-          <s-button href="/app/inventory-forecast?leadTime=${d.leadTimeDays}&cover=60" variant={d.targetCoverDays === 60 ? "primary" : "secondary"}>60-day cover</s-button>
+          <s-button href={`/app/inventory-forecast?leadTime=7&cover=${d.targetCoverDays}`} variant={d.leadTimeDays === 7 ? "primary" : "secondary"}>7-day lead</s-button>
+          <s-button href={`/app/inventory-forecast?leadTime=14&cover=${d.targetCoverDays}`} variant={d.leadTimeDays === 14 ? "primary" : "secondary"}>14-day lead</s-button>
+          <s-button href={`/app/inventory-forecast?leadTime=30&cover=${d.targetCoverDays}`} variant={d.leadTimeDays === 30 ? "primary" : "secondary"}>30-day lead</s-button>
+          <s-button href={`/app/inventory-forecast?leadTime=${d.leadTimeDays}&cover=30`} variant={d.targetCoverDays === 30 ? "primary" : "secondary"}>30-day cover</s-button>
+          <s-button href={`/app/inventory-forecast?leadTime=${d.leadTimeDays}&cover=60`} variant={d.targetCoverDays === 60 ? "primary" : "secondary"}>60-day cover</s-button>
         </s-stack>
       </s-section>
       {(d.orderLimitReached || d.variantLimitReached || d.lineItemLimitReached) && <s-section><s-banner tone="warning" heading="Large store reporting limit">This forecast reached a safety limit or encountered an order with more than 250 line items. Some sales history or variants may be missing, so reorder quantities may be understated.</s-banner></s-section>}
