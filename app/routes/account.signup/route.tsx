@@ -49,7 +49,7 @@ export default function AccountSignup() {
       <div className={styles.story}>
         <div className={styles.eyebrow}><i/> GET STARTED WITH PROFITPILOT</div>
         <h1>Make every<br/><span>margin matter.</span></h1>
-        <p>Create your Vexomera account and choose a plan. Secure card payments are processed by Safepay, and access activates automatically after payment confirmation.</p>
+        <p>Create your Vexomera account and select your plan once. You will not be asked to select it again at checkout. Secure card payments are processed by Safepay, and access activates automatically after payment confirmation.</p>
         <div className={styles.features}>
           <div><b>01</b><span><strong>Profit clarity</strong><small>Understand revenue, product costs, marketing and contribution.</small></span></div>
           <div><b>02</b><span><strong>Actionable intelligence</strong><small>Investigate inventory, customer and operational risks.</small></span></div>
@@ -60,7 +60,7 @@ export default function AccountSignup() {
         <div className={styles.cardIcon}>P</div>
         <p className={styles.cardEyebrow}>CREATE YOUR WORKSPACE</p>
         <h2 id="signup-title">Sign up for Vexomera</h2>
-        <p className={styles.intro}>Create your secure Vexomera login first. Your Shopify store domain comes after checkout.</p>
+        <p className={styles.intro}>Create your secure Vexomera login and select your subscription. Your Shopify store domain comes after checkout.</p>
         <div className={styles.planCard}>
           <div><span>FOUNDATION</span><strong>$239<small>/month</small></strong><p>Profit and marketing analytics for growing stores.</p></div>
           <div><span>AUTOMATE</span><strong>$549<small>/month</small></strong><p>Advanced intelligence and approval-first automation.</p></div>

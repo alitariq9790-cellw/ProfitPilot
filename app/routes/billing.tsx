@@ -49,18 +49,28 @@ async function createSafepayCheckout(planId: string, reference: string, request:
 export async function loader({ request }: LoaderFunctionArgs) {
   const params = new URL(request.url).searchParams;
   const user = await getCustomerUser(request);
+  if (user) {
+    const active = await prisma.billingSubscription.findFirst({
+      where: { userId: user.id, status: { in: ["ACTIVE", "TRIALING"] } },
+      select: { id: true },
+    });
+    if (active) return redirect("/account/shopify");
+  }
   const subscriptions = user ? await prisma.billingSubscription.findMany({
-    where: { userId: user.id, status: { in: ["PENDING", "PAYMENT_REVIEW", "PAYMENT_FAILED"] } },
+    where: { userId: user.id, status: { in: ["PENDING", "PAYMENT_REVIEW"] } },
     orderBy: { createdAt: "desc" },
     take: 5,
     select: { reference: true, planCode: true, status: true, paymentReference: true, paymentSubmittedAt: true, createdAt: true },
   }) : [];
+  const pending = subscriptions[0];
+  const requestedPlan = params.get("plan");
+  const selectedPlan = pending?.planCode || (requestedPlan === "foundation" || requestedPlan === "automate" ? requestedPlan : "");
   return {
     plans: Object.values(plans).map(({ code, name, amount }) => ({ code, name, amount })),
-    initialPlan: params.get("plan") === "automate" ? "automate" : "foundation",
+    selectedPlan,
     customer: user ? { firstName: user.firstName, lastName: user.lastName, email: user.email } : null,
     manualBankMode: isManualBankMode(),
-    requestReference: params.get("request") || "",
+    requestReference: params.get("request") || pending?.reference || "",
     bank: getBankInstructions(),
     subscriptions,
   };
@@ -88,8 +98,40 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const planCode = String(form.get("plan") || "");
   if (!Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
-  const active = await prisma.billingSubscription.findFirst({ where: { userId: user.id, status: "ACTIVE" }, select: { id: true } });
+  if (intent === "retry_checkout") {
+    const reference = String(form.get("reference") || "");
+    const existing = await prisma.billingSubscription.findFirst({
+      where: { reference, userId: user.id, status: "PENDING" },
+      select: { reference: true, planCode: true, safepayPlanId: true },
+    });
+    if (!existing) return { error: "This payment request is no longer available. Please contact support." };
+    if (isManualBankMode()) return { error: "Use the bank transfer instructions shown for this request." };
+    const existingPlan = plans[existing.planCode as keyof typeof plans];
+    if (!existingPlan) return { error: "The saved plan is invalid. Please contact support." };
+    const existingPlanId = existing.safepayPlanId || process.env[existingPlan.envKey];
+    if (!existingPlanId) return { error: "The payment plan is not configured. Please contact support." };
+    try {
+      const checkoutUrl = await createSafepayCheckout(existingPlanId, existing.reference, request);
+      return new Response(null, { status: 303, headers: { Location: checkoutUrl } });
+    } catch (error) {
+      const safeError = error as { response?: { status?: number }; code?: string };
+      console.error("Safepay checkout retry failed", { status: safeError.response?.status || null, code: safeError.code || null });
+      return { error: "Unable to reopen secure checkout. Please try again." };
+    }
+  }
+
+  const active = await prisma.billingSubscription.findFirst({
+    where: { userId: user.id, status: { in: ["ACTIVE", "TRIALING"] } },
+    select: { id: true },
+  });
   if (active) return redirect("/account/shopify");
+
+  const pending = await prisma.billingSubscription.findFirst({
+    where: { userId: user.id, status: { in: ["PENDING", "PAYMENT_REVIEW"] } },
+    orderBy: { createdAt: "desc" },
+    select: { reference: true },
+  });
+  if (pending) return redirect(`/billing?request=${encodeURIComponent(pending.reference)}`);
 
   const plan = plans[planCode as keyof typeof plans];
   const reference = `pp_${randomUUID()}`;
@@ -142,13 +184,14 @@ export async function action({ request }: ActionFunctionArgs) {
 export default function BillingPage() {
   const location = useLocation();
   if (location.pathname !== "/billing") return <Outlet />;
-  const { plans: availablePlans, initialPlan, customer, manualBankMode, bank, subscriptions, requestReference } = useLoaderData<typeof loader>();
+  const { plans: availablePlans, selectedPlan, customer, manualBankMode, bank, subscriptions, requestReference } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const selectedRequest = subscriptions.find((item) => item.reference === requestReference);
+  const selectedPlanDetails = availablePlans.find((plan) => plan.code === selectedPlan);
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
       <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← Vexomera</a>
-      <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1>
+      <h1 style={{ fontSize: 42, marginBottom: 8 }}>{selectedRequest ? "Your subscription request" : selectedPlanDetails ? "Confirm your plan" : "Choose your plan"}</h1>
       <p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
       {manualBankMode
         ? <p style={{ color: "#536985" }}>Bank transfer payment requests are reviewed manually. Your subscription starts only after Vexomera verifies that funds have cleared. This is not an automatic card-payment gateway.</p>
@@ -156,30 +199,41 @@ export default function BillingPage() {
       {customer ? <p style={{ padding: 14, borderRadius: 10, background: "#eef5ff", color: "#173354" }}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{ color: "#a12b36" }}>Please <a href="/account/signup">create a Vexomera account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error} <a href="/account/signup">Create account</a></p>}
       {result?.success && <p role="status" style={{ color: "#14734f" }}>{result.success}</p>}
-      {manualBankMode && selectedRequest && <section style={{ marginTop: 24, padding: 20, border: "1px solid #d8e1ed", borderRadius: 12, background: "#f7faff" }}>
-        <h2>Bank transfer instructions</h2>
-        <p>Payment request: <strong>{selectedRequest.reference}</strong> · Plan: <strong>{selectedRequest.planCode.toUpperCase()}</strong></p>
-        {bank.configured ? <div style={{ lineHeight: 1.8 }}>
-          <p><strong>Bank:</strong> {bank.bankName}</p><p><strong>Account title:</strong> {bank.accountTitle}</p><p><strong>IBAN:</strong> {bank.iban}</p>
-          {bank.swift && <p><strong>SWIFT/BIC:</strong> {bank.swift}</p>}
-        </div> : <p>Bank details have not been configured yet. Contact Vexomera support to receive verified transfer instructions. Do not transfer money to an unverified account.</p>}
-        <p>Confirm the exact amount and currency with Vexomera before sending. For international transfers, intermediary-bank fees and exchange rates may apply.</p>
-        {selectedRequest.status === "PENDING" ? <Form method="post" style={{ display: "grid", gap: 10 }}>
-          <input type="hidden" name="intent" value="submit_transfer" /><input type="hidden" name="reference" value={selectedRequest.reference} />
-          <label htmlFor="paymentReference">Bank transaction reference</label>
-          <input id="paymentReference" name="paymentReference" required minLength={4} maxLength={120} placeholder="Enter your bank transfer reference" style={field} />
-          <button type="submit" style={button}>Submit transfer reference</button>
-        </Form> : <p>Submitted reference: <strong>{selectedRequest.paymentReference || "Awaiting submission"}</strong> · Status: <strong>{selectedRequest.status}</strong></p>}
+      {selectedRequest && <section style={{ marginTop: 24, padding: 20, border: "1px solid #d8e1ed", borderRadius: 12, background: "#f7faff" }}>
+        <h2>Existing payment request</h2>
+        <p>Request: <strong>{selectedRequest.reference}</strong> · Plan: <strong>{selectedRequest.planCode.toUpperCase()}</strong> · Status: <strong>{selectedRequest.status}</strong></p>
+        {manualBankMode && selectedRequest.status === "PENDING" ? <>
+          <h3>Bank transfer instructions</h3>
+          {bank.configured ? <div style={{ lineHeight: 1.8 }}>
+            <p><strong>Bank:</strong> {bank.bankName}</p><p><strong>Account title:</strong> {bank.accountTitle}</p><p><strong>IBAN:</strong> {bank.iban}</p>
+            {bank.swift && <p><strong>SWIFT/BIC:</strong> {bank.swift}</p>}
+          </div> : <p>Bank details have not been configured yet. Contact Vexomera support to receive verified transfer instructions. Do not transfer money to an unverified account.</p>}
+          <p>Confirm the exact amount and currency with Vexomera before sending. For international transfers, intermediary-bank fees and exchange rates may apply.</p>
+          <Form method="post" style={{ display: "grid", gap: 10 }}>
+            <input type="hidden" name="intent" value="submit_transfer" /><input type="hidden" name="reference" value={selectedRequest.reference} />
+            <label htmlFor="paymentReference">Bank transaction reference</label>
+            <input id="paymentReference" name="paymentReference" required minLength={4} maxLength={120} placeholder="Enter your bank transfer reference" style={field} />
+            <button type="submit" style={button}>Submit transfer reference</button>
+          </Form>
+        </> : !manualBankMode && selectedRequest.status === "PENDING" ? <>
+          <p>Your existing request is still pending. Resume its checkout instead of creating another subscription request.</p>
+          <Form method="post"><input type="hidden" name="intent" value="retry_checkout" /><input type="hidden" name="reference" value={selectedRequest.reference} /><button type="submit" style={button}>Resume secure checkout →</button></Form>
+        </> : <p>{selectedRequest.status === "PAYMENT_REVIEW" ? "Your payment reference has been submitted. We will activate your subscription after verifying the cleared funds." : "This payment request is being processed. You do not need to choose a plan again."}</p>}
       </section>}
-      <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
+      {!selectedRequest && <Form method="post" style={{ marginTop: 28, display: "grid", gap: 18 }}>
+        {selectedPlanDetails ? <div style={{ border: "1px solid #b9cbe0", borderRadius: 14, padding: 20, background: "#f7faff", color: "#173354" }}>
+          <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>YOUR SELECTED PLAN</span>
+          <h2 style={{ margin: "10px 0 8px" }}>{selectedPlanDetails.name}</h2>
+          <p style={{ color: "#294568", fontWeight: 700, margin: 0 }}>{(selectedPlanDetails.amount / 100).toFixed(2)} USD / month</p>
+          <input type="hidden" name="plan" value={selectedPlanDetails.code} />
+        </div> : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
           {availablePlans.map((plan) => <label key={plan.code} style={{ display: "block", border: "1px solid #d8e1ed", borderRadius: 14, padding: 20, background: "#ffffff", color: "#173354", cursor: "pointer", userSelect: "none" }}>
-            <input type="radio" name="plan" value={plan.code} required defaultChecked={initialPlan === plan.code} style={{ width: 20, height: 20, accentColor: "#1d5da8", cursor: "pointer" }} />
+            <input type="radio" name="plan" value={plan.code} required style={{ width: 20, height: 20, accentColor: "#1d5da8", cursor: "pointer" }} />
             <h2 style={{ margin: "12px 0 8px", color: "#173354" }}>{plan.name}</h2><p style={{ color: "#294568", fontWeight: 700, margin: 0 }}>{(plan.amount / 100).toFixed(2)} USD / month</p>
           </label>)}
-        </div>
+        </div>}
         <button type="submit" disabled={!customer} style={{ padding: 16, border: 0, borderRadius: 9, background: customer ? "#173e70" : "#9aa9bb", color: "#ffffff", fontWeight: 800, cursor: customer ? "pointer" : "not-allowed" }}>{manualBankMode ? "Request bank transfer instructions →" : "Continue to secure card checkout →"}</button>
-      </Form>
+      </Form>}
       {manualBankMode && subscriptions.length > 0 && <section style={{ marginTop: 28 }}>
         <h2>Recent payment requests</h2>
         {subscriptions.map((item) => <p key={item.reference}>{item.planCode.toUpperCase()} · {item.reference} · {item.status}</p>)}
