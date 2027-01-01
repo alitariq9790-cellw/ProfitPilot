@@ -1,7 +1,9 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
-import { boundary } from "@shopify/shopify-app-react-router/server";\nimport { useFetcher } from "react-router";\nimport prisma from "../db.server";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import { useFetcher } from "react-router";
+import prisma from "../db.server";
 
 const HISTORY_DAYS = 90;
 const MAX_ORDERS = 10000;
@@ -80,7 +82,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   since.setDate(since.getDate() - HISTORY_DAYS);
   const orderQuery = `created_at:>=${since.toISOString()}`;
 
-  const [supplierProfiles, suppliers] = await Promise.all([\n    prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true } }),\n    prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, select: { id: true, name: true } }),\n  ]);\n  const profileByVariant = new Map(supplierProfiles.map((profile) => [profile.variantId, profile]));\n  const demandByVariant = new Map<string, DailyDemand>();
+  const [supplierProfiles, suppliers] = await Promise.all([
+    prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true } }),
+    prisma.supplier.findMany({ where: { shop: session.shop }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
+  const profileByVariant = new Map(supplierProfiles.map((profile) => [profile.variantId, profile]));
+  const demandByVariant = new Map<string, DailyDemand>();
   let orderCount = 0;
   let hasMoreOrders = true;
   let orderAfter: string | null = null;
@@ -156,11 +163,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const forecastDaily = avg14 * 0.5 + avg30 * 0.3 + avg90 * 0.2;
       const volatility = standardDeviation(days.slice(-30));
       const safetyStock = Math.ceil(zScore * volatility * Math.sqrt(effectiveLeadTime));
-      const stock = safeNumber(variant.inventoryQuantity);\n      const supplierProfile = profileByVariant.get(variant.id);\n      const effectiveLeadTime = supplierProfile?.leadTimeDays ?? leadTimeDays;
+      const stock = safeNumber(variant.inventoryQuantity);
+      const supplierProfile = profileByVariant.get(variant.id);
+      const effectiveLeadTime = supplierProfile?.leadTimeDays ?? leadTimeDays;
       const daysCover = forecastDaily > 0 ? stock / forecastDaily : null;
       const reorderPoint = Math.ceil(forecastDaily * effectiveLeadTime + safetyStock);
       const targetStock = Math.ceil(forecastDaily * (effectiveLeadTime + targetCoverDays) + safetyStock);
-      const rawReorder = Math.max(0, targetStock - stock);\n      const moq = Math.max(1, supplierProfile?.minimumOrderQuantity ?? 1);\n      const multiple = Math.max(1, supplierProfile?.orderMultiple ?? 1);\n      const suggestedReorder = rawReorder > 0 ? Math.max(moq, Math.ceil(rawReorder / multiple) * multiple) : 0;
+      const rawReorder = Math.max(0, targetStock - stock);
+      const moq = Math.max(1, supplierProfile?.minimumOrderQuantity ?? 1);
+      const multiple = Math.max(1, supplierProfile?.orderMultiple ?? 1);
+      const suggestedReorder = rawReorder > 0 ? Math.max(moq, Math.ceil(rawReorder / multiple) * multiple) : 0;
       const trendPct = prior7 > 0 ? ((last7 - prior7) / prior7) * 100 : (last7 > 0 ? 100 : 0);
       const forecast7 = forecastDaily * 7;
       const forecast14 = forecastDaily * 14;
@@ -168,7 +180,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const confidence = orderCount < 10 ? "Low" : avg90 === 0 ? "No recent sales" : days.filter((value) => value > 0).length >= 20 ? "Moderate" : "Low";
       const status = stock <= 0 ? "Out of stock" : stock <= reorderPoint ? "Reorder now" : daysCover != null && daysCover < leadTimeDays + 7 ? "At risk" : "Healthy";
       return {
-        id: variant.id,\n        supplierId: supplierProfile?.supplierId ?? "",\n        supplierName: supplierProfile?.supplier?.name ?? "Unassigned",\n        supplierLeadTime: effectiveLeadTime,\n        supplierMoq: moq,\n        supplierMultiple: multiple,
+        id: variant.id,
+        supplierId: supplierProfile?.supplierId ?? "",
+        supplierName: supplierProfile?.supplier?.name ?? "Unassigned",
+        supplierLeadTime: effectiveLeadTime,
+        supplierMoq: moq,
+        supplierMultiple: multiple,
         title: variant.product?.title ?? "Untitled product",
         variantTitle: variant.title === "Default Title" ? "" : variant.title,
         sku: variant.sku ?? "",
@@ -227,7 +244,8 @@ function money(value: number, currency: string) {
   catch { return value.toFixed(2) + " " + currency; }
 }
 
-export default function InventoryForecast() {\n  const aiFetcher = useFetcher<{ explanation?: string; error?: string }>();
+export default function InventoryForecast() {
+  const aiFetcher = useFetcher<{ explanation?: string; error?: string }>();
   const d = useLoaderData<typeof loader>();
   const reorderRows = d.rows.filter((row) => row.suggestedReorder > 0);
   return (
@@ -291,7 +309,25 @@ export default function InventoryForecast() {\n  const aiFetcher = useFetcher<{ 
         </s-table>}
         {d.rows.length > 250 && <s-paragraph>Showing the 250 highest-priority variants. {d.rows.length - 250} additional tracked variants are included in summary totals.</s-paragraph>}
       </s-section>
-      <s-section heading="Supplier profiles">\n        <s-paragraph>Assign suppliers to variants and set their actual lead time, MOQ, order multiple and purchase unit cost. Supplier values are used in reorder quantities and cost estimates.</s-paragraph>\n        {d.suppliers.length === 0 ? <s-banner tone="info">Add suppliers before configuring supplier-aware reorder recommendations. Supplier records can be created in the Suppliers area when available.</s-banner> : null}\n        {reorderRows.slice(0, 30).map((row) => <s-section key={row.id} heading={row.title + (row.variantTitle ? " · " + row.variantTitle : "")}>\n          <form method="post">\n            <input type="hidden" name="intent" value="save_supplier_profile" />\n            <input type="hidden" name="variantId" value={row.id} />\n            <input type="hidden" name="sku" value={row.sku} />\n            <label>Supplier <select name="supplierId" defaultValue={row.supplierId}><option value="">Choose supplier</option>{d.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>\n            <label>Lead time (days) <input name="leadTimeDays" type="number" min="1" max="180" defaultValue={row.supplierLeadTime} /></label>\n            <label>Minimum order quantity <input name="minimumOrderQuantity" type="number" min="1" defaultValue={row.supplierMoq} /></label>\n            <label>Order multiple <input name="orderMultiple" type="number" min="1" defaultValue={row.supplierMultiple} /></label>\n            <label>Unit cost <input name="unitCost" type="number" min="0" step="0.01" defaultValue={row.unitCost ?? ""} /></label>\n            <label>Currency <input name="currency" maxLength={3} defaultValue={row.costCurrency} /></label>\n            <button type="submit">Save supplier profile</button>\n          </form>\n        </s-section>)}\n      </s-section>\n      <s-section heading="Reorder queue">
+      <s-section heading="Supplier profiles">
+        <s-paragraph>Assign suppliers to variants and set their actual lead time, MOQ, order multiple and purchase unit cost. Supplier values are used in reorder quantities and cost estimates.</s-paragraph>
+        {d.suppliers.length === 0 ? <s-banner tone="info">Add suppliers before configuring supplier-aware reorder recommendations. Supplier records can be created in the Suppliers area when available.</s-banner> : null}
+        {reorderRows.slice(0, 30).map((row) => <s-section key={row.id} heading={row.title + (row.variantTitle ? " · " + row.variantTitle : "")}>
+          <form method="post">
+            <input type="hidden" name="intent" value="save_supplier_profile" />
+            <input type="hidden" name="variantId" value={row.id} />
+            <input type="hidden" name="sku" value={row.sku} />
+            <label>Supplier <select name="supplierId" defaultValue={row.supplierId}><option value="">Choose supplier</option>{d.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>
+            <label>Lead time (days) <input name="leadTimeDays" type="number" min="1" max="180" defaultValue={row.supplierLeadTime} /></label>
+            <label>Minimum order quantity <input name="minimumOrderQuantity" type="number" min="1" defaultValue={row.supplierMoq} /></label>
+            <label>Order multiple <input name="orderMultiple" type="number" min="1" defaultValue={row.supplierMultiple} /></label>
+            <label>Unit cost <input name="unitCost" type="number" min="0" step="0.01" defaultValue={row.unitCost ?? ""} /></label>
+            <label>Currency <input name="currency" maxLength={3} defaultValue={row.costCurrency} /></label>
+            <button type="submit">Save supplier profile</button>
+          </form>
+        </s-section>)}
+      </s-section>
+      <s-section heading="Reorder queue">
         {reorderRows.length === 0 ? <s-paragraph>No variants currently cross the reorder threshold based on the selected lead time and target cover.</s-paragraph> : <s-table>
           <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>SKU</s-table-header><s-table-header>Supplier</s-table-header><s-table-header>Lead time</s-table-header><s-table-header>MOQ / multiple</s-table-header><s-table-header>Suggested quantity</s-table-header><s-table-header>Unit cost</s-table-header><s-table-header>Estimated cost</s-table-header></s-table-header-row>
           <s-table-body>{reorderRows.slice(0, 100).map((row) => <s-table-row key={row.id}>
@@ -303,7 +339,16 @@ export default function InventoryForecast() {\n  const aiFetcher = useFetcher<{ 
           </s-table-row>)}</s-table-body>
         </s-table>}
       </s-section>
-      <s-section heading="Automate AI explanation">\n        <s-paragraph>AI explanations are available only to active Automate subscribers. The model explains the highest-priority supplier-aware recommendations; it does not place orders.</s-paragraph>\n        <aiFetcher.Form method="post">\n          <input type="hidden" name="intent" value="explain" />\n          <s-button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</s-button>\n        </aiFetcher.Form>\n        {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}\n        {aiFetcher.data?.error ? <s-banner tone="warning">{aiFetcher.data.error}</s-banner> : null}\n      </s-section>\n      <s-section slot="aside" heading="Forecast quality and assumptions">
+      <s-section heading="Automate AI explanation">
+        <s-paragraph>AI explanations are available only to active Automate subscribers. The model explains the highest-priority supplier-aware recommendations; it does not place orders.</s-paragraph>
+        <aiFetcher.Form method="post">
+          <input type="hidden" name="intent" value="explain" />
+          <s-button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</s-button>
+        </aiFetcher.Form>
+        {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}
+        {aiFetcher.data?.error ? <s-banner tone="warning">{aiFetcher.data.error}</s-banner> : null}
+      </s-section>
+      <s-section slot="aside" heading="Forecast quality and assumptions">
         <s-paragraph>{d.orderCount.toLocaleString()} orders analyzed across 90 days. {d.noSalesCount} tracked variants had no sales in this period.</s-paragraph>
         <s-paragraph>Recent demand receives greater weight, but the model does not yet include promotions, stockout-censored demand, supplier calendars, purchase-order inbound quantities, seasonality beyond the 90-day window or channel-specific inventory reservations.</s-paragraph>
         <s-paragraph>Estimated reorder value includes only variants whose unit-cost currency matches the shop currency. Reorder cost currency coverage: {d.reorderCostCurrencyCoverage.toFixed(1)}% of recommended variants. Costs in other currencies are excluded from the total rather than converted using an assumed exchange rate.</s-paragraph>
@@ -315,7 +360,21 @@ export default function InventoryForecast() {\n  const aiFetcher = useFetcher<{ 
 export const action = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const form = await request.formData();
-  const intent = String(form.get("intent") ?? "");\n  if (intent === "save_supplier_profile") {\n    const variantId = String(form.get("variantId") ?? "");\n    const supplierId = String(form.get("supplierId") ?? "");\n    const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, shop: session.shop } });\n    if (!variantId || !supplier) return Response.json({ error: "Choose a valid supplier for this Shopify variant." }, { status: 400 });\n    const integer = (key: string, fallback: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(form.get(key)) || fallback)));\n    await prisma.supplierVariantProfile.upsert({\n      where: { shop_variantId: { shop: session.shop, variantId } },\n      create: { shop: session.shop, variantId, supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: form.get("unitCost") === "" ? null : Math.max(0, Number(form.get("unitCost")) || 0), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },\n      update: { supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: form.get("unitCost") === "" ? null : Math.max(0, Number(form.get("unitCost")) || 0), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },\n    });\n    return Response.json({ saved: true });\n  }\n  if (intent !== "explain") return Response.json({ error: "Unsupported action." }, { status: 400 });
+  const intent = String(form.get("intent") ?? "");
+  if (intent === "save_supplier_profile") {
+    const variantId = String(form.get("variantId") ?? "");
+    const supplierId = String(form.get("supplierId") ?? "");
+    const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, shop: session.shop } });
+    if (!variantId || !supplier) return Response.json({ error: "Choose a valid supplier for this Shopify variant." }, { status: 400 });
+    const integer = (key: string, fallback: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(form.get(key)) || fallback)));
+    await prisma.supplierVariantProfile.upsert({
+      where: { shop_variantId: { shop: session.shop, variantId } },
+      create: { shop: session.shop, variantId, supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: form.get("unitCost") === "" ? null : Math.max(0, Number(form.get("unitCost")) || 0), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },
+      update: { supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: form.get("unitCost") === "" ? null : Math.max(0, Number(form.get("unitCost")) || 0), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },
+    });
+    return Response.json({ saved: true });
+  }
+  if (intent !== "explain") return Response.json({ error: "Unsupported action." }, { status: 400 });
   const subscription = session.email ? await prisma.billingSubscription.findFirst({
     where: { customerEmail: session.email, planCode: { in: ["AUTOMATE", "automate"] }, status: { in: ["ACTIVE", "active"] } },
     orderBy: { createdAt: "desc" },
