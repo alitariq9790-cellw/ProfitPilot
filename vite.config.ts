@@ -1,10 +1,7 @@
-import { cloudflare } from "@cloudflare/vite-plugin";
 import { reactRouter } from "@react-router/dev/vite";
 import { defineConfig, type UserConfig } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 
-// Shopify CLI may provide HOST during local development. Preserve the existing
-// Shopify URL behavior while running the app in the Workers Vite environment.
 if (
   process.env.HOST &&
   (!process.env.SHOPIFY_APP_URL ||
@@ -41,14 +38,7 @@ export default defineConfig({
     hmr: hmrConfig,
     fs: { allow: ["app", "node_modules"] },
   },
-  plugins: [
-    cloudflare({ viteEnvironment: { name: "ssr" } }),
-    reactRouter(),
-    tsconfigPaths(),
-  ],
-  // Prisma generates its runtime entry under node_modules/.prisma.
-  // Bundle the client into the Worker SSR build so Vite does not leave
-  // the generated .prisma/client import for the Worker runtime to resolve.
+  plugins: [reactRouter(), tsconfigPaths()],
   ssr: {
     noExternal: ["@prisma/client"],
   },
