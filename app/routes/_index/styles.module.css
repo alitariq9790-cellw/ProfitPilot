@@ -2,7 +2,7 @@
 :global(html){scroll-behavior:smooth}
 :global(body){margin:0;background:#f7f9fc;color:#142b43;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .site{--navy:#12385e;--blue:#2563a6;--green:#24a47d;--muted:#61758a;overflow:hidden;background:#f7f9fc;color:#142b43}
-.header{height:76px;max-width:1440px;margin:auto;padding:0 6%;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e2e9f0;position:relative;z-index:5}
+.header{height:76px;max-width:1440px;margin:auto;padding:0 6%;display:flex;align-items:center;justify-content:space-between;background:#e9eff6;border-bottom:1px solid #cfd9e5;box-shadow:0 2px 10px #173b5b0a;position:relative;z-index:5}
 .brand{display:inline-flex;align-items:center;gap:10px;color:#142b43;text-decoration:none;font-size:20px;font-weight:800;letter-spacing:-.8px}
 .brandMark,.miniMark,.ctaMark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#12385e,#2b77ad);color:white;font-size:17px;font-weight:850}
 .brandAccent{color:var(--blue)}
