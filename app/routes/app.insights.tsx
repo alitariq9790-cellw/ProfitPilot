@@ -9,7 +9,7 @@ export default function ProfitManager() {
   return <s-page heading="Profit insights">
     <s-section><s-banner tone="info" heading="Automated insights preview">These recommendations are currently generated from transparent rules, not a connected generative AI model. AI-powered chat and custom recommendations can be added after a provider is configured.</s-banner></s-section>
     <s-section heading="Recommendations">
-      {data.insights.map((insight, index) => <s-section key={index}><s-text>{insight}</s-text></s-section>)}
+      {data.insights.map((insight: string, index: number) => <s-section key={index}><s-text>{insight}</s-text></s-section>)}
     </s-section>
     <s-section heading="Advertising performance"><s-heading>{new Intl.NumberFormat("en-US", { style: "currency", currency: data.currency, maximumFractionDigits: 2 }).format(data.adSpend)}</s-heading><s-paragraph>Advertising costs recorded in Expenses. Campaign-level ROAS and profit attribution require a Meta Ads or Google Ads connection; these are not connected yet.</s-paragraph></s-section>
     <s-section heading="What the manager can currently assess"><s-unordered-list><s-list-item>Missing product cost data that can overstate profit.</s-list-item><s-list-item>Recorded advertising spend as a share of revenue.</s-list-item><s-list-item>Products with negative gross profit when their costs are known.</s-list-item><s-list-item>Whether recorded expenses exceed revenue in the selected period.</s-list-item></s-unordered-list></s-section>
