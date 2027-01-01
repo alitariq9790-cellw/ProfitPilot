@@ -463,9 +463,9 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
     "If supplier profiles are missing, explicitly say so.",
     JSON.stringify({ currentPageRecommendations: recommendations, instruction: "Explain the highest-priority reorder recommendations: why each quantity is suggested, how supplier lead time, MOQ and order multiple affect it, estimated cost where known, and what uncertainty or missing supplier data the merchant should verify. Clearly distinguish calculated forecast estimates from facts. Do not recommend placing orders automatically." }),
   ].join("\n\n");
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
