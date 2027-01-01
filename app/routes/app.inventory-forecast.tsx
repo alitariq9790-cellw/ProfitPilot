@@ -190,7 +190,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
 
   const reorderRows = rows.filter((row) => row.suggestedReorder > 0);
-  const estimatedReorderValue = reorderRows.reduce((sum, row) => sum + (row.unitCost == null ? 0 : row.unitCost * row.suggestedReorder), 0);
+  const estimatedReorderValue = reorderRows.reduce((sum, row) => sum + (row.unitCost == null || row.costCurrency !== currency ? 0 : row.unitCost * row.suggestedReorder), 0);
+  const reorderCostCurrencyCoverage = reorderRows.length ? reorderRows.filter((row) => row.unitCost != null && row.costCurrency === currency).length / reorderRows.length * 100 : 0;
   const costCoverage = rows.length ? rows.filter((row) => row.unitCost != null).length / rows.length * 100 : 0;
   const noSalesCount = rows.filter((row) => row.avgDaily === 0).length;
 
@@ -207,6 +208,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     outOfStockCount: rows.filter((row) => row.status === "Out of stock").length,
     atRiskCount: rows.filter((row) => row.status === "At risk" || row.status === "Reorder now").length,
     estimatedReorderValue,
+    reorderCostCurrencyCoverage,
     costCoverage,
     noSalesCount,
     variantLimitReached: variants.length >= MAX_VARIANTS && hasMoreVariants,
@@ -243,7 +245,7 @@ export default function InventoryForecast() {
       <s-section heading="Reorder planning">
         <s-paragraph>Assumed supplier lead time: {d.leadTimeDays} days. Target cover after replenishment: {d.targetCoverDays} days. Safety stock targets a 95% service level using recent daily demand variability. This is a suggested purchase quantity, not a purchase order.</s-paragraph>
         <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
-          <s-grid-item><s-heading>{money(d.estimatedReorderValue, d.currency)}</s-heading><s-text>Estimated reorder cost for variants with known unit costs</s-text></s-grid-item>
+          <s-grid-item><s-heading>{money(d.estimatedReorderValue, d.currency)}</s-heading><s-text>Estimated reorder cost with known unit costs in {d.currency}</s-text></s-grid-item>
           <s-grid-item><s-heading>{d.costCoverage.toFixed(1)}%</s-heading><s-text>Tracked variants with unit cost available</s-text></s-grid-item>
         </s-grid>
       </s-section>
@@ -293,7 +295,7 @@ export default function InventoryForecast() {
       <s-section slot="aside" heading="Forecast quality and assumptions">
         <s-paragraph>{d.orderCount.toLocaleString()} orders analyzed across 90 days. {d.noSalesCount} tracked variants had no sales in this period.</s-paragraph>
         <s-paragraph>Recent demand receives greater weight, but the model does not yet include promotions, stockout-censored demand, supplier calendars, purchase-order inbound quantities, seasonality beyond the 90-day window or channel-specific inventory reservations.</s-paragraph>
-        <s-paragraph>Estimated reorder value excludes variants without a Shopify unit cost. Mixed-currency product costs are displayed in their source currency and should not be summed into a single currency total unless they match the shop currency.</s-paragraph>
+        <s-paragraph>Estimated reorder value includes only variants whose unit-cost currency matches the shop currency. Reorder cost currency coverage: {d.reorderCostCurrencyCoverage.toFixed(1)}% of recommended variants. Costs in other currencies are excluded from the total rather than converted using an assumed exchange rate.</s-paragraph>
       </s-section>
     </s-page>
   );
