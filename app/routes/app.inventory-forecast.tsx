@@ -384,7 +384,8 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
   if (intent === "create_supplier") {
     const name = String(form.get("supplierName") ?? "").trim().slice(0, 120);
     if (!name) return Response.json({ error: "Enter a supplier name." }, { status: 400 });
-    const currency = String(form.get("supplierCurrency") ?? "USD").slice(0, 3).toUpperCase();
+    const currency = String(form.get("supplierCurrency") ?? "USD").trim().slice(0, 3).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return Response.json({ error: "Enter a valid three-letter currency code." }, { status: 400 });
     await prisma.supplier.upsert({ where: { shop_name: { shop: session.shop, name } }, create: { shop: session.shop, name, currency }, update: { currency } });
     return Response.redirect(new URL("/app/inventory-forecast", request.url));
   }
@@ -401,6 +402,8 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
     if (variantBody.errors?.length || variantBody.data?.node?.id !== variantId) {
       return Response.json({ error: "That variant could not be verified in this Shopify store." }, { status: 400 });
     }
+    const currency = String(form.get("currency") ?? "USD").trim().slice(0, 3).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return Response.json({ error: "Enter a valid three-letter currency code." }, { status: 400 });
     const parseCost = () => {
       if (form.get("unitCost") === "") return null;
       const value = Number(form.get("unitCost"));
@@ -409,8 +412,8 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
     const integer = (key: string, fallback: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(form.get(key)) || fallback)));
     await prisma.supplierVariantProfile.upsert({
       where: { shop_variantId: { shop: session.shop, variantId } },
-      create: { shop: session.shop, variantId, supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: parseCost(), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },
-      update: { supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: form.get("unitCost") === "" ? null : Math.max(0, Number(form.get("unitCost")) || 0), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },
+      create: { shop: session.shop, variantId, supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: parseCost(), currency },
+      update: { supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: parseCost(), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },
     });
     return Response.json({ saved: true });
   }
