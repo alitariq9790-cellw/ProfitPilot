@@ -397,7 +397,8 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
   }) : null;
   if (!subscription) return Response.json({ error: "AI reorder explanations require an active Automate subscription linked to this Shopify account." }, { status: 403 });
   const apiKey = process.env.AI_GATEWAY_API_KEY;
-  if (!apiKey) return Response.json({ error: "AI is not configured yet. Add AI_GATEWAY_API_KEY and AI_REORDER_MODEL in the deployment environment." }, { status: 503 });
+  const model = process.env.AI_REORDER_MODEL;
+  if (!apiKey || !model) return Response.json({ error: "AI is not configured yet. Add AI_GATEWAY_API_KEY and AI_REORDER_MODEL in the deployment environment." }, { status: 503 });
   const profiles = await prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true }, take: 100 });
   const summary = profiles.map((p) => ({ sku: p.sku, supplier: p.supplier.name, leadTimeDays: p.leadTimeDays, minimumOrderQuantity: p.minimumOrderQuantity, orderMultiple: p.orderMultiple, unitCost: p.unitCost, currency: p.currency }));
   const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
