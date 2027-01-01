@@ -1,13 +1,22 @@
 import { Form, useLoaderData } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
+import { requireActiveCustomer } from "../lib/customer-auth.server";
+import { redirect } from "react-router";
 
 export async function loader({ request }: LoaderFunctionArgs) {
+  const { user, subscription: activeSubscription } = await requireActiveCustomer(request);
+  if (!user) return redirect("/account/login");
+  if (!activeSubscription) return redirect("/billing");
+
   const reference = new URL(request.url).searchParams.get("reference");
-  const subscription = reference ? await prisma.billingSubscription.findUnique({
-    where: { reference },
+  const subscription = reference ? await prisma.billingSubscription.findFirst({
+    where: { reference, userId: user.id },
     select: { status: true, planCode: true },
   }) : null;
+  if (!subscription || !["ACTIVE", "TRIALING"].includes(subscription.status)) {
+    return redirect("/account/shopify");
+  }
   return { subscription };
 }
 
