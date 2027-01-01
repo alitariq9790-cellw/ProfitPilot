@@ -33,6 +33,8 @@ jobs:
       - name: Test supplier reorder calculations
         run: npm run test:supplier-reorder
       - name: Typecheck
+        id: typecheck
         run: npm run typecheck
       - name: Build
+        if: always() && steps.typecheck.outcome != 'skipped'
         run: npm run build
