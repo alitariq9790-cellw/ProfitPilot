@@ -217,3 +217,127 @@ html[data-theme="dark"] body main.shopifySetupPage button{background:#173e70!imp
  body main.shopifySetupPage{padding:28px 14px!important}
  body main.shopifySetupPage>section{padding:24px 20px!important}
 }
+
+
+/* Accessible dark theme pass — overrides legacy page-specific light/dark rules consistently. */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --pp-page:#0b1424;
+  --pp-surface:#132238;
+  --pp-surface-muted:#1b2d46;
+  --pp-text:#e8eef7;
+  --pp-text-muted:#b8c6d9;
+  --pp-heading:#f7f9fd;
+  --pp-border:#354b68;
+  --pp-link:#a9c9fa;
+  --pp-input:#101d30;
+  --pp-shadow:0 8px 28px rgba(0,0,0,.28);
+}
+html[data-theme="dark"] body,
+html[data-theme="dark"] body main,
+html[data-theme="dark"] body [class*="page_"],
+html[data-theme="dark"] body [class*="Page_"],
+html[data-theme="dark"] body [class*="layout_"],
+html[data-theme="dark"] body [class*="Layout_"],
+html[data-theme="dark"] body [class*="shell_"],
+html[data-theme="dark"] body [class*="Shell_"],
+html[data-theme="dark"] body [class*="workspace_"],
+html[data-theme="dark"] body [class*="Workspace_"]{
+  background-color:var(--pp-page)!important;
+  color:var(--pp-text)!important;
+}
+html[data-theme="dark"] body :is(h1,h2,h3,h4,h5,h6,strong,b,label,legend,th),
+html[data-theme="dark"] body [class*="page_"] :is(h1,h2,h3,h4,h5,h6,strong,b,label),
+html[data-theme="dark"] body [class*="workspace_"] :is(h1,h2,h3,h4,h5,h6,strong,b,label){
+  color:var(--pp-heading)!important;
+}
+html[data-theme="dark"] body :is(p,small,span,li,dt,dd,figcaption,td),
+html[data-theme="dark"] body [class*="page_"] :is(p,small,span,li),
+html[data-theme="dark"] body [class*="workspace_"] :is(p,small,span,li){
+  color:var(--pp-text)!important;
+}
+html[data-theme="dark"] body :is(.muted,.subtle,.secondary,.description,.caption,.helperText),
+html[data-theme="dark"] body [class*="page_"] :is(.intro_,.footnote_,.story_>p,.features_ small),
+html[data-theme="dark"] body [class*="workspace_"] :is(.email_,.dashIntro_>p){
+  color:var(--pp-text-muted)!important;
+}
+html[data-theme="dark"] body a{color:var(--pp-link)}
+html[data-theme="dark"] body :is(input,textarea,select){
+  background:var(--pp-input)!important;color:var(--pp-text)!important;
+  border-color:var(--pp-border)!important;
+}
+html[data-theme="dark"] body :is(input,textarea,select)::placeholder{color:#9aabc2!important;opacity:1}
+html[data-theme="dark"] body [class*="card_"],
+html[data-theme="dark"] body [class*="Card_"],
+html[data-theme="dark"] body [class*="panel_"],
+html[data-theme="dark"] body [class*="Panel_"],
+html[data-theme="dark"] body [class*="metric_"],
+html[data-theme="dark"] body [class*="Metric_"],
+html[data-theme="dark"] body [class*="tableWrap_"],
+html[data-theme="dark"] body [class*="exploreCard_"]{
+  background:var(--pp-surface)!important;
+  color:var(--pp-text)!important;
+  border-color:var(--pp-border)!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"]>div{
+  background:#172a43!important;border:1px solid #405875!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"]>div+div{
+  background:#1d3554!important;border-color:#7397c5!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"] :is(span,strong){
+  color:#f4f7fc!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"] p,
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"] strong small{
+  color:#c1cee0!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="submit_"],
+html[data-theme="dark"] body [class*="workspace_"] [class*="primary_"]{
+  background:#8db8f0!important;color:#10223b!important;border-color:#8db8f0!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="secondary_"]{
+  background:#1a2b43!important;color:#dce9fb!important;border-color:#405875!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="demoNav_"] a{
+  background:#172a43!important;color:#dce9fb!important;border-color:#405875!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="dataTable_"] :is(th,td){
+  background:#132238!important;color:#e1eaf6!important;border-color:#354b68!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="statusGood_"]{
+  background:#123b32!important;color:#a8ebcf!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="statusWarn_"]{
+  background:#473719!important;color:#ffe0a0!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="brand_"],
+html[data-theme="dark"] body [class*="page_"] [class*="backLink_"],
+html[data-theme="dark"] body [class*="page_"] [class*="footer_"] a{
+  color:#d5e4fa!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="brandAccent_"],
+html[data-theme="dark"] body [class*="page_"] [class*="story_"] h1 span{
+  color:#9fc4fa!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="features_"] b{color:#a9c9fa!important}
+html[data-theme="dark"] body [class*="page_"] [class*="features_"] small{color:#b8c6d9!important}
+html[data-theme="dark"] body [class*="page_"] [class*="cardIcon_"],
+html[data-theme="dark"] body [class*="page_"] [class*="brandMark_"]{
+  background:#8db8f0!important;color:#10223b!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="cardEyebrow_"],
+html[data-theme="dark"] body [class*="page_"] [class*="eyebrow_"]{color:#a9c9fa!important}
+html[data-theme="dark"] body [class*="page_"] [class*="form_"] label{color:#e2eaf5!important}
+html[data-theme="dark"] body [class*="page_"] [class*="form_"] input,
+html[data-theme="dark"] body [class*="page_"] [class*="form_"] select{
+  background:#101d30!important;color:#f2f6fc!important;border-color:#405875!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="submit_"]{color:#10223b!important}
+html[data-theme="dark"] .theme-global-toggle{
+  background:#1a2b45!important;color:#f4f7fc!important;border-color:#466184!important;
+}
+html[data-theme="dark"] body :is(button,a):focus-visible,
+html[data-theme="dark"] body :is(input,select,textarea):focus-visible{
+  outline:3px solid #8db8f0!important;outline-offset:3px;
+}
