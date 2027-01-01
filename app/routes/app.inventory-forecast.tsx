@@ -353,7 +353,7 @@ export default function InventoryForecast() {
         <aiFetcher.Form method="post">
           <input type="hidden" name="intent" value="explain" />
           <input type="hidden" name="recommendations" value={JSON.stringify(reorderRows.slice(0, 20).map((row) => ({ product: row.title, variant: row.variantTitle, sku: row.sku, supplier: row.supplierName, availableStock: row.stock, forecastDailyUnits: Number(row.avgDaily.toFixed(3)), leadTimeDays: row.supplierLeadTime, safetyStock: row.safetyStock, reorderPoint: row.reorderPoint, suggestedOrderUnits: row.suggestedReorder, minimumOrderQuantity: row.supplierMoq, orderMultiple: row.supplierMultiple, unitCost: row.unitCost, currency: row.costCurrency, confidence: row.confidence })))}/>
-          <s-button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</s-button>
+          <button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</button>
         </aiFetcher.Form>
         {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}
         {aiFetcher.data?.error ? <s-banner tone="warning">{aiFetcher.data.error}</s-banner> : null}
