@@ -85,6 +85,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let hasMoreOrders = true;
   let orderAfter: string | null = null;
   let orderLimitReached = false;
+  let lineItemLimitReached = false;
   let currency = "USD";
 
   while (hasMoreOrders && orderCount < MAX_ORDERS) {
@@ -96,6 +97,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     for (const edge of connection?.edges ?? []) {
       const order = edge.node;
       orderCount += 1;
+      if (order.lineItems?.pageInfo?.hasNextPage) lineItemLimitReached = true;
       if (order.cancelledAt) continue;
       const orderDay = dayKey(new Date(order.createdAt));
       for (const lineEdge of order.lineItems?.edges ?? []) {
@@ -110,22 +112,26 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }
       if (orderCount >= MAX_ORDERS) break;
     }
-    hasMoreOrders = Boolean(connection?.pageInfo?.hasNextPage) && orderCount < MAX_ORDERS;
+    const ordersHaveNextPage = Boolean(connection?.pageInfo?.hasNextPage);
+    if (orderCount >= MAX_ORDERS && ordersHaveNextPage) orderLimitReached = true;
+    hasMoreOrders = ordersHaveNextPage && orderCount < MAX_ORDERS;
     orderAfter = connection?.pageInfo?.endCursor ?? null;
     if (hasMoreOrders && !orderAfter) throw new Error("Shopify order pagination stopped unexpectedly.");
   }
-  orderLimitReached = orderCount >= MAX_ORDERS && hasMoreOrders;
 
   const variants: any[] = [];
   let variantsAfter: string | null = null;
   let hasMoreVariants = true;
+  let variantLimitReached = false;
   while (hasMoreVariants && variants.length < MAX_VARIANTS) {
     const response = await admin.graphql(VARIANTS_QUERY, { variables: { after: variantsAfter } });
     const body = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((error: any) => error.message).join("; "));
     const connection = body.data?.productVariants;
     variants.push(...(connection?.edges ?? []).map((edge: any) => edge.node));
-    hasMoreVariants = Boolean(connection?.pageInfo?.hasNextPage) && variants.length < MAX_VARIANTS;
+    const variantsHaveNextPage = Boolean(connection?.pageInfo?.hasNextPage);
+    if (variants.length >= MAX_VARIANTS && variantsHaveNextPage) variantLimitReached = true;
+    hasMoreVariants = variantsHaveNextPage && variants.length < MAX_VARIANTS;
     variantsAfter = connection?.pageInfo?.endCursor ?? null;
     if (hasMoreVariants && !variantsAfter) throw new Error("Shopify variant pagination stopped unexpectedly.");
   }
@@ -211,7 +217,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     reorderCostCurrencyCoverage,
     costCoverage,
     noSalesCount,
-    variantLimitReached: variants.length >= MAX_VARIANTS && hasMoreVariants,
+    variantLimitReached,
+    lineItemLimitReached,
   };
 };
 
@@ -235,7 +242,7 @@ export default function InventoryForecast() {
           <s-button href="/app/inventory-forecast?leadTime=${d.leadTimeDays}&cover=60" variant={d.targetCoverDays === 60 ? "primary" : "secondary"}>60-day cover</s-button>
         </s-stack>
       </s-section>
-      {(d.orderLimitReached || d.variantLimitReached) && <s-section><s-banner tone="warning" heading="Large store reporting limit">This forecast reached a safety limit. Some orders or variants may be missing, so reorder quantities may be understated.</s-banner></s-section>}
+      {(d.orderLimitReached || d.variantLimitReached || d.lineItemLimitReached) && <s-section><s-banner tone="warning" heading="Large store reporting limit">This forecast reached a safety limit or encountered an order with more than 250 line items. Some sales history or variants may be missing, so reorder quantities may be understated.</s-banner></s-section>}
       <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
         <s-grid-item><s-section heading="Tracked variants"><s-heading>{d.variantCount.toLocaleString()}</s-heading></s-section></s-grid-item>
         <s-grid-item><s-section heading="Reorder recommendations"><s-heading>{d.reorderCount.toLocaleString()}</s-heading></s-section></s-grid-item>
@@ -259,6 +266,8 @@ export default function InventoryForecast() {
             <s-table-header>14-day demand</s-table-header>
             <s-table-header>30-day demand</s-table-header>
             <s-table-header>Days cover</s-table-header>
+            <s-table-header>30-day trend</s-table-header>
+            <s-table-header>Safety stock</s-table-header>
             <s-table-header>Reorder point</s-table-header>
             <s-table-header>Suggested order</s-table-header>
             <s-table-header>Status</s-table-header>
@@ -272,6 +281,8 @@ export default function InventoryForecast() {
               <s-table-cell>{row.forecast14.toFixed(1)}</s-table-cell>
               <s-table-cell>{row.forecast30.toFixed(1)}</s-table-cell>
               <s-table-cell>{row.daysCover == null ? "No recent sales" : row.daysCover.toFixed(1)}</s-table-cell>
+              <s-table-cell>{row.trendPct > 0 ? "+" : ""}{row.trendPct.toFixed(1)}%</s-table-cell>
+              <s-table-cell>{row.safetyStock}</s-table-cell>
               <s-table-cell>{row.reorderPoint}</s-table-cell>
               <s-table-cell>{row.suggestedReorder || "—"}</s-table-cell>
               <s-table-cell>{row.status} · {row.confidence}</s-table-cell>
