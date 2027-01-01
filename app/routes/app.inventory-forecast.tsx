@@ -4,6 +4,7 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { Form, useFetcher } from "react-router";
 import prisma from "../db.server";
+import { calculateSupplierReorderPlan } from "../lib/reorder-planning.server";
 
 const HISTORY_DAYS = 90;
 const MAX_ORDERS = 10000;
@@ -166,14 +167,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const stock = safeNumber(variant.inventoryQuantity);
       const supplierProfile = profileByVariant.get(variant.id);
       const effectiveLeadTime = supplierProfile?.leadTimeDays ?? leadTimeDays;
-      const safetyStock = Math.ceil(zScore * volatility * Math.sqrt(effectiveLeadTime));
-      const daysCover = forecastDaily > 0 ? stock / forecastDaily : null;
-      const reorderPoint = Math.ceil(forecastDaily * effectiveLeadTime + safetyStock);
-      const targetStock = Math.ceil(forecastDaily * (effectiveLeadTime + targetCoverDays) + safetyStock);
-      const rawReorder = Math.max(0, targetStock - stock);
       const moq = Math.max(1, supplierProfile?.minimumOrderQuantity ?? 1);
       const multiple = Math.max(1, supplierProfile?.orderMultiple ?? 1);
-      const suggestedReorder = rawReorder > 0 ? Math.ceil(Math.max(rawReorder, moq) / multiple) * multiple : 0;
+      const reorderPlan = calculateSupplierReorderPlan({
+        forecastDaily,
+        demandVolatility: volatility,
+        availableStock: stock,
+        leadTimeDays: effectiveLeadTime,
+        targetCoverDays,
+        minimumOrderQuantity: moq,
+        orderMultiple: multiple,
+        zScore,
+      });
+      const { safetyStock, reorderPoint, suggestedReorder } = reorderPlan;
+      const daysCover = forecastDaily > 0 ? stock / forecastDaily : null;
       const trendPct = prior7 > 0 ? ((last7 - prior7) / prior7) * 100 : (last7 > 0 ? 100 : 0);
       const forecast7 = forecastDaily * 7;
       const forecast14 = forecastDaily * 14;
