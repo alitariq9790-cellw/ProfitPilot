@@ -18,7 +18,7 @@ export default function App() {
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
-        <s-link href="/app">Profit dashboard</s-link>
+        <s-link href="/app">Vexomera dashboard</s-link>
         <s-link href="/app/products">Product profitability</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
         <s-link href="/app/insights">AI profit manager</s-link>

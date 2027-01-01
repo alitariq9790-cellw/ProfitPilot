@@ -14,10 +14,7 @@ export default function App() {
   return (
     <main className={styles.site}>
       <header className={styles.header}>
-        <a className={styles.brand} href="/" aria-label="Profit Dashboard home">
-          <span className={styles.brandMark}>p</span>
-          <span>profit<span className={styles.brandAccent}>pilot</span></span>
-        </a>
+        <a className={styles.brand} href="/" aria-label="Vexomera home"><img className={styles.brandLogo} src="/vexomera-logo.svg" alt="Vexomera" /></a>
         <nav className={styles.nav} aria-label="Main navigation">
           <a href="#platform">Platform</a>
           <a href="#measurement">Measurement</a>
@@ -110,11 +107,11 @@ export default function App() {
 
       <section className={styles.ctaSection} id="get-started">
         <div><div className={styles.eyebrow}>YOUR NEXT GROWTH DECISION STARTS HERE</div><h2>Make every growth dollar<br/><span>work harder.</span></h2><p>Connect your store and bring your business performance into focus.</p></div>
-        <div className={styles.loginCard}><div className={styles.loginCardTop}><span className={styles.brandMark}>p</span><div><b>Get started</b><small>Open your commerce dashboard</small></div></div>
+        <div className={styles.loginCard}><div className={styles.loginCardTop}><img className={styles.brandIcon} src="/favicon.svg" alt="" /><div><b>Get started</b><small>Open your commerce dashboard</small></div></div>
           <div className={styles.form}><a className={styles.primaryCta} href="/billing">Choose a plan & continue <span>→</span></a><small>Choose your plan and complete payment before connecting your stores.</small></div>
         </div>
       </section>
-      <footer className={styles.footer}><a className={styles.brand} href="/"><span className={styles.brandMark}>p</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a><span>Commerce performance, made clearer.</span><span>© 2026 ProfitPilot</span></footer>
+      <footer className={styles.footer}><a className={styles.brand} href="/" aria-label="Vexomera home"><img className={styles.brandLogo} src="/vexomera-logo.svg" alt="Vexomera" /></a><span>Commerce performance, made clearer.</span><span>© 2027 Vexomera</span></footer>
     </main>
   );
 }
