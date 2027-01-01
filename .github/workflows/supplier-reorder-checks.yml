@@ -28,6 +28,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Validate Prisma schema
         run: npx prisma validate
+      - name: Generate Prisma client
+        run: npx prisma generate
       - name: Test supplier reorder calculations
         run: npm run test:supplier-reorder
       - name: Typecheck
