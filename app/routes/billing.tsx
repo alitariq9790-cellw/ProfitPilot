@@ -97,7 +97,7 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   const planCode = String(form.get("plan") || "");
-  if (!Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
+  if (intent !== "retry_checkout" && !Object.prototype.hasOwnProperty.call(plans, planCode)) return { error: "Choose a valid plan." };
   if (intent === "retry_checkout") {
     const reference = String(form.get("reference") || "");
     const existing = await prisma.billingSubscription.findFirst({
