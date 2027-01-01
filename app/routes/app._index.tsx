@@ -24,7 +24,7 @@ export default function ProfitDashboard() {
     <s-page heading="Profit dashboard">
       <s-section>
         <s-stack direction="inline" gap="base" alignItems="center">
-          <s-badge color="success">Shop connected</s-badge>
+          <s-badge>Shop connected</s-badge>
           <s-text color="subdued">{data.shop} · Last {data.rangeDays} days · {data.currency}</s-text>
         </s-stack>
         <s-paragraph>Product sales are calculated from discounted order lines less refunded product-line subtotals. Shipping charged to customers is shown separately. Actual carrier charges and payment processing fees must be entered under Expenses unless connected through a supported integration. Product costs are saved per order line; older backfills are first-seen estimates, not verified historical purchase costs.</s-paragraph>
@@ -64,19 +64,19 @@ export default function ProfitDashboard() {
           <s-text>Units with known cost: {data.profitDataQuality.knownCostUnits} / {data.profitDataQuality.totalCogsUnits}</s-text>
           <s-text>Refund data: {data.profitDataQuality.refundStatus}</s-text>
           <s-text>Expense data: {data.profitDataQuality.expenseStatus}</s-text>
-          {data.profitDataQuality.issues.map((issue) => <s-banner key={issue} tone="warning">{issue}</s-banner>)}
+          {data.profitDataQuality.issues.map((issue: any) => <s-banner key={issue} tone="warning">{issue}</s-banner>)}
           <s-paragraph>{data.profitDataQuality.disclaimer}</s-paragraph>
         </s-stack>
       </s-section>
       <s-section heading="Profit alerts">
         {data.refundDataIncomplete && <s-banner tone="warning" heading="Refund data needs review">Some refunds could not be confirmed as fully processed, or Shopify returned a page limit. They are not silently deducted from sales. Check the affected orders in Shopify before relying on the estimate.</s-banner>}
-        {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
+        {data.alerts.length === 0 ? <s-banner tone="success" heading="No rule-based alerts">No issues were detected from the data currently available. This does not confirm that every business cost has been included.</s-banner> : data.alerts.map((alert: any) => <s-banner key={alert.title} tone={alert.severity === "critical" ? "critical" : "warning"} heading={alert.title}>{alert.detail}</s-banner>)}
       </s-section>
       <s-section heading="Product profit intelligence"><s-paragraph>{data.productProfitMethod} Meta advertising source: {data.adSpendSource}. Store margin comparison becomes available after at least two separate daily snapshots have been recorded for this reporting range.</s-paragraph></s-section>
       <s-section heading="Top products by sales">
         {data.products.length === 0 ? <s-paragraph>No orders found in the last 30 days.</s-paragraph> : <s-table>
           <s-table-header-row><s-table-header listSlot="primary">Product</s-table-header><s-table-header>Units</s-table-header><s-table-header>Sales</s-table-header><s-table-header>Gross profit</s-table-header><s-table-header>Allocated net profit</s-table-header><s-table-header>Net margin</s-table-header></s-table-header-row>
-          <s-table-body>{data.products.slice(0, 8).map((product) => <s-table-row key={product.id}><s-table-cell>{product.title}</s-table-cell><s-table-cell>{product.units}</s-table-cell><s-table-cell>{money(product.revenue, data.currency)}</s-table-cell><s-table-cell>{product.missingCostUnits ? "Incomplete cost" : money(product.profit, data.currency)}</s-table-cell><s-table-cell>{product.netProfit == null ? "Incomplete cost" : money(product.netProfit, data.currency)}</s-table-cell><s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell></s-table-row>)}</s-table-body>
+          <s-table-body>{data.products.slice(0, 8).map((product: any) => <s-table-row key={product.id}><s-table-cell>{product.title}</s-table-cell><s-table-cell>{product.units}</s-table-cell><s-table-cell>{money(product.revenue, data.currency)}</s-table-cell><s-table-cell>{product.missingCostUnits ? "Incomplete cost" : money(product.profit, data.currency)}</s-table-cell><s-table-cell>{product.netProfit == null ? "Incomplete cost" : money(product.netProfit, data.currency)}</s-table-cell><s-table-cell>{product.netMargin == null ? "Incomplete" : `${product.netMargin.toFixed(1)}%`}</s-table-cell></s-table-row>)}</s-table-body>
         </s-table>}
       </s-section>
       <s-section heading="Refund and return reconciliation">
@@ -108,7 +108,7 @@ export default function ProfitDashboard() {
         </s-stack>
       </s-section>
       <s-section heading="Expense breakdown">
-        {data.expenseBreakdown.length === 0 ? <s-paragraph>Add expenses to see where your money is going.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Category</s-table-header><s-table-header>Amount</s-table-header></s-table-header-row><s-table-body>{data.expenseBreakdown.map((item) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
+        {data.expenseBreakdown.length === 0 ? <s-paragraph>Add expenses to see where your money is going.</s-paragraph> : <s-table><s-table-header-row><s-table-header listSlot="primary">Category</s-table-header><s-table-header>Amount</s-table-header></s-table-header-row><s-table-body>{data.expenseBreakdown.map((item: any) => <s-table-row key={item.category}><s-table-cell>{item.category}</s-table-cell><s-table-cell>{money(item.amount, data.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>}
       </s-section>
       {(data.missingCostLines > 0 || data.reachedSafetyLimit) && <s-section><s-banner tone="warning" heading="Profit data is incomplete">{data.missingCostLines > 0 ? `${data.missingCostLines} order line(s) are missing product costs. ` : ""}{data.reachedSafetyLimit ? "The dashboard reached its 10,000-order safety limit; background syncing is needed for larger stores." : ""}</s-banner></s-section>}
       <s-section slot="aside" heading="Improve accuracy"><s-unordered-list><s-list-item>Enter accurate unit costs for every product in Shopify.</s-list-item><s-list-item>Record actual carrier charges and payment processing fees under Expenses; customer-paid shipping is not the same as carrier cost.</s-list-item><s-list-item>Use the Shipping and Payment fees expense categories for these costs.</s-list-item><s-list-item>Connect Meta Ads and sync ad-level spend; product allocations remain blended until reliable SKU-level attribution is available.</s-list-item><s-list-item>Review the estimate; it is not a reconciled accounting statement.</s-list-item></s-unordered-list></s-section>
