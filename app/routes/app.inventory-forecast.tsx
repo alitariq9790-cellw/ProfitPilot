@@ -413,7 +413,7 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
     await prisma.supplierVariantProfile.upsert({
       where: { shop_variantId: { shop: session.shop, variantId } },
       create: { shop: session.shop, variantId, supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: parseCost(), currency },
-      update: { supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: parseCost(), currency: String(form.get("currency") ?? "USD").slice(0, 3).toUpperCase() },
+      update: { supplierId, sku: String(form.get("sku") ?? "").slice(0, 100), leadTimeDays: integer("leadTimeDays", 14, 1, 180), minimumOrderQuantity: integer("minimumOrderQuantity", 1, 1, 100000), orderMultiple: integer("orderMultiple", 1, 1, 100000), unitCost: parseCost(), currency },
     });
     return Response.json({ saved: true });
   }
