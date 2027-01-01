@@ -355,6 +355,7 @@ model Supplier {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   purchaseOrders PurchaseOrder[]
+  variantProfiles SupplierVariantProfile[]
   @@unique([shop, name])
   @@index([shop, updatedAt])
 }
@@ -452,4 +453,25 @@ model MetaAdInsightDaily {
   @@unique([shop, externalAccountId, adId, spendDate])
   @@index([shop, spendDate])
   @@index([shop, campaignId, spendDate])
+}
+
+
+// Supplier-specific replenishment rules for a Shopify variant.
+model SupplierVariantProfile {
+  id                    String   @id @default(cuid())
+  shop                  String
+  supplierId            String
+  variantId             String
+  sku                   String?
+  leadTimeDays          Int      @default(14)
+  minimumOrderQuantity  Int      @default(1)
+  orderMultiple         Int      @default(1)
+  unitCost              Float?
+  currency              String   @default("USD")
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  supplier              Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  @@unique([shop, variantId])
+  @@index([shop, supplierId])
 }

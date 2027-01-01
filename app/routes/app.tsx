@@ -7,21 +7,20 @@ import { authenticate } from "../shopify.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-
   // eslint-disable-next-line no-undef
   return { apiKey: process.env.SHOPIFY_API_KEY || "" };
 };
 
 export default function App() {
   const { apiKey } = useLoaderData<typeof loader>();
-
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
         <s-link href="/app">Vexomera dashboard</s-link>
         <s-link href="/app/products">Product profitability</s-link>
+        <s-link href="/app/inventory-forecast">Inventory & supplier recommendations</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
-        <s-link href="/app/insights">AI profit manager</s-link>
+        <s-link href="/app/insights">Profit insights</s-link>
         <s-link href="/app/autopilot">Autopilot</s-link>
         <s-link href="/app/customers">Customer intelligence</s-link>
         <s-link href="/app/marketing">Marketing analytics</s-link>
@@ -36,11 +35,8 @@ export default function App() {
   );
 }
 
-// Shopify needs React Router to catch some thrown responses, so that their headers are included in the response.
 export function ErrorBoundary() {
   return boundary.error(useRouteError());
 }
 
-export const headers: HeadersFunction = (headersArgs) => {
-  return boundary.headers(headersArgs);
-};
+export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);
