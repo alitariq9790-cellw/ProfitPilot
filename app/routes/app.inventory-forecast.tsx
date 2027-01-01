@@ -172,7 +172,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const rawReorder = Math.max(0, targetStock - stock);
       const moq = Math.max(1, supplierProfile?.minimumOrderQuantity ?? 1);
       const multiple = Math.max(1, supplierProfile?.orderMultiple ?? 1);
-      const suggestedReorder = rawReorder > 0 ? Math.max(moq, Math.ceil(rawReorder / multiple) * multiple) : 0;
+      const suggestedReorder = rawReorder > 0 ? Math.ceil(Math.max(rawReorder, moq) / multiple) * multiple : 0;
       const trendPct = prior7 > 0 ? ((last7 - prior7) / prior7) * 100 : (last7 > 0 ? 100 : 0);
       const forecast7 = forecastDaily * 7;
       const forecast14 = forecastDaily * 14;
@@ -202,7 +202,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         confidence,
         status,
         unitCost: supplierProfile?.unitCost ?? (variant.inventoryItem?.unitCost?.amount == null ? null : safeNumber(variant.inventoryItem.unitCost.amount)),
-        costCurrency: supplierProfile?.currency ?? variant.inventoryItem?.unitCost?.currencyCode ?? currency,
+        costCurrency: supplierProfile?.unitCost != null ? supplierProfile.currency : variant.inventoryItem?.unitCost?.currencyCode ?? currency,
         inventoryPolicy: variant.inventoryPolicy,
         activeDays: days.filter((value) => value > 0).length,
       };
