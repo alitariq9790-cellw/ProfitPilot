@@ -91,7 +91,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   if (intent === "reject") {
     if (record.status !== "PAYMENT_REVIEW") return { error: "Only bank transfers awaiting review can be rejected." };
-    await prisma.billingSubscription.update({ where: { id }, data: { status: "PAYMENT_FAILED", adminNotes: "Bank transfer not verified. Customer should contact ProfitPilot support." } });
+    await prisma.billingSubscription.update({ where: { id }, data: { status: "PAYMENT_FAILED", adminNotes: "Bank transfer not verified. Customer should contact Vexomera support." } });
     return { success: `Marked ${record.customerEmail}'s transfer as not verified.` };
   }
 
@@ -100,11 +100,11 @@ export async function action({ request }: ActionFunctionArgs) {
       try { await getSafepayClient().subscription.cancel(record.safepaySubscriptionId); }
       catch (error) {
         console.error("Safepay cancellation failed", error);
-        return { error: "Safepay could not cancel recurring billing. No ProfitPilot access changes were made." };
+        return { error: "Safepay could not cancel recurring billing. No Vexomera access changes were made." };
       }
     }
     await prisma.billingSubscription.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    return { success: `Cancelled ProfitPilot access for ${record.customerEmail}.` };
+    return { success: `Cancelled Vexomera access for ${record.customerEmail}.` };
   }
   return { error: "Unknown admin action." };
 }
@@ -114,8 +114,8 @@ export default function ManualBillingAdmin() {
   const result = useActionData<typeof action>();
   return <main style={{ minHeight: "100vh", padding: 32, background: "#f5f8fc", color: "#173354", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 1120, margin: "0 auto" }}>
-      <a href="/" style={{ color: "#244f83" }}>← ProfitPilot</a>
-      <h1>ProfitPilot payment administration</h1>
+      <a href="/" style={{ color: "#244f83" }}>← Vexomera</a>
+      <h1>Vexomera payment administration</h1>
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error}</p>}
       {result?.success && <p role="status" style={{ color: "#14734f" }}>{result.success}</p>}
       {!data.authenticated ? <section style={{ maxWidth: 440, padding: 24, background: "#fff", border: "1px solid #d8e1ed", borderRadius: 12 }}>

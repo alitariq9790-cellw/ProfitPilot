@@ -68,7 +68,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export async function action({ request }: ActionFunctionArgs) {
   const user = await getCustomerUser(request);
-  if (!user) return { error: "Create or sign in to your ProfitPilot account before checkout.", needsAccount: true };
+  if (!user) return { error: "Create or sign in to your Vexomera account before checkout.", needsAccount: true };
 
   const form = await request.formData();
   const intent = String(form.get("intent") || "checkout");
@@ -83,7 +83,7 @@ export async function action({ request }: ActionFunctionArgs) {
       data: { paymentReference, paymentSubmittedAt: new Date(), status: "PAYMENT_REVIEW" },
     });
     if (updated.count !== 1) return { error: "This payment request was not found or has already been submitted." };
-    return { success: "Your transfer reference was submitted. ProfitPilot will verify the payment before activating your subscription." };
+    return { success: "Your transfer reference was submitted. Vexomera will verify the payment before activating your subscription." };
   }
 
   const planCode = String(form.get("plan") || "");
@@ -147,13 +147,13 @@ export default function BillingPage() {
   const selectedRequest = subscriptions.find((item) => item.reference === requestReference);
   return <main style={{ minHeight: "100vh", background: "#ffffff", color: "#173354", padding: "56px 20px", fontFamily: "Inter,system-ui,sans-serif" }}>
     <div style={{ maxWidth: 900, margin: "0 auto" }}>
-      <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← ProfitPilot</a>
+      <a href="/" style={{ color: "#244f83", textDecoration: "none" }}>← Vexomera</a>
       <h1 style={{ fontSize: 42, marginBottom: 8 }}>Choose your plan</h1>
       <p style={{ color: "#294568", fontSize: 17, fontWeight: 700 }}>Foundation $239/month · Automate $549/month</p>
       {manualBankMode
-        ? <p style={{ color: "#536985" }}>Bank transfer payment requests are reviewed manually. Your subscription starts only after ProfitPilot verifies that funds have cleared. This is not an automatic card-payment gateway.</p>
-        : <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by ProfitPilot.</p>}
-      {customer ? <p style={{ padding: 14, borderRadius: 10, background: "#eef5ff", color: "#173354" }}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{ color: "#a12b36" }}>Please <a href="/account/signup">create a ProfitPilot account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
+        ? <p style={{ color: "#536985" }}>Bank transfer payment requests are reviewed manually. Your subscription starts only after Vexomera verifies that funds have cleared. This is not an automatic card-payment gateway.</p>
+        : <p style={{ color: "#536985" }}>Secure recurring card payments are processed by Safepay. Your card details are entered on Safepay's hosted checkout, not stored by Vexomera.</p>}
+      {customer ? <p style={{ padding: 14, borderRadius: 10, background: "#eef5ff", color: "#173354" }}>Account: <strong>{customer.firstName} {customer.lastName}</strong> · {customer.email}</p> : <p role="alert" style={{ color: "#a12b36" }}>Please <a href="/account/signup">create a Vexomera account</a> or <a href="/account/login">sign in</a> before checkout.</p>}
       {result?.error && <p role="alert" style={{ color: "#b42318" }}>{result.error} <a href="/account/signup">Create account</a></p>}
       {result?.success && <p role="status" style={{ color: "#14734f" }}>{result.success}</p>}
       {manualBankMode && selectedRequest && <section style={{ marginTop: 24, padding: 20, border: "1px solid #d8e1ed", borderRadius: 12, background: "#f7faff" }}>
@@ -162,8 +162,8 @@ export default function BillingPage() {
         {bank.configured ? <div style={{ lineHeight: 1.8 }}>
           <p><strong>Bank:</strong> {bank.bankName}</p><p><strong>Account title:</strong> {bank.accountTitle}</p><p><strong>IBAN:</strong> {bank.iban}</p>
           {bank.swift && <p><strong>SWIFT/BIC:</strong> {bank.swift}</p>}
-        </div> : <p>Bank details have not been configured yet. Contact ProfitPilot support to receive verified transfer instructions. Do not transfer money to an unverified account.</p>}
-        <p>Confirm the exact amount and currency with ProfitPilot before sending. For international transfers, intermediary-bank fees and exchange rates may apply.</p>
+        </div> : <p>Bank details have not been configured yet. Contact Vexomera support to receive verified transfer instructions. Do not transfer money to an unverified account.</p>}
+        <p>Confirm the exact amount and currency with Vexomera before sending. For international transfers, intermediary-bank fees and exchange rates may apply.</p>
         {selectedRequest.status === "PENDING" ? <Form method="post" style={{ display: "grid", gap: 10 }}>
           <input type="hidden" name="intent" value="submit_transfer" /><input type="hidden" name="reference" value={selectedRequest.reference} />
           <label htmlFor="paymentReference">Bank transaction reference</label>
@@ -185,7 +185,7 @@ export default function BillingPage() {
         {subscriptions.map((item) => <p key={item.reference}>{item.planCode.toUpperCase()} · {item.reference} · {item.status}</p>)}
       </section>}
       <p style={{ color: "#718198", fontSize: 13, marginTop: 16 }}><a href="/account/login" style={{ color: "#244f83" }}>Sign in to a different account</a></p>
-      <p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>{manualBankMode ? "Bank transfers are verified manually. Access is activated only by ProfitPilot administration after cleared funds are confirmed. Recurring automatic card billing is not enabled in bank-transfer mode." : "Subscriptions renew monthly until cancelled by ProfitPilot support. Contact us to request cancellation. Access is activated only after Safepay confirms the first successful payment."}</p>
+      <p style={{ color: "#718198", fontSize: 12, marginTop: 24 }}>{manualBankMode ? "Bank transfers are verified manually. Access is activated only by Vexomera administration after cleared funds are confirmed. Recurring automatic card billing is not enabled in bank-transfer mode." : "Subscriptions renew monthly until cancelled by Vexomera support. Contact us to request cancellation. Access is activated only after Safepay confirms the first successful payment."}</p>
     </div>
   </main>;
 }

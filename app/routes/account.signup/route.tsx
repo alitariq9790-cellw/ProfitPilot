@@ -5,8 +5,8 @@ import { customerSessionCookie, hashCustomerPassword } from "../../lib/customer-
 import styles from "./styles.module.css";
 
 export const meta: MetaFunction = () => [
-  { title: "Sign up | ProfitPilot" },
-  { name: "description", content: "Create your ProfitPilot account and connect your Shopify store." },
+  { title: "Sign up | Vexomera" },
+  { name: "description", content: "Create your Vexomera account and connect your Shopify store." },
 ];
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -33,7 +33,7 @@ export async function action({ request }: ActionFunctionArgs) {
     });
     return redirect(`/billing?plan=${plan}`, { headers: { "Set-Cookie": customerSessionCookie(user.id) } });
   } catch (error) {
-    console.error("ProfitPilot account registration failed", error);
+    console.error("Vexomera account registration failed", error);
     return { error: "We couldn't create your account. Please try again." };
   }
 }
@@ -42,14 +42,14 @@ export default function AccountSignup() {
   const result = useActionData<typeof action>();
   return <main className={styles.page}>
     <header className={styles.topbar}>
-      <a className={styles.brand} href="/" aria-label="ProfitPilot home"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a>
+      <a className={styles.brand} href="/" aria-label="Vexomera home"><span className={styles.brandMark}>V</span><span>Vexomera</span></a>
       <a className={styles.backLink} href="/account/login">Already have an account? Sign in ↗</a>
     </header>
     <section className={styles.layout}>
       <div className={styles.story}>
         <div className={styles.eyebrow}><i/> GET STARTED WITH PROFITPILOT</div>
         <h1>Make every<br/><span>margin matter.</span></h1>
-        <p>Create your ProfitPilot account and choose a plan. Secure card payments are processed by Safepay, and access activates automatically after payment confirmation.</p>
+        <p>Create your Vexomera account and choose a plan. Secure card payments are processed by Safepay, and access activates automatically after payment confirmation.</p>
         <div className={styles.features}>
           <div><b>01</b><span><strong>Profit clarity</strong><small>Understand revenue, product costs, marketing and contribution.</small></span></div>
           <div><b>02</b><span><strong>Actionable intelligence</strong><small>Investigate inventory, customer and operational risks.</small></span></div>
@@ -59,8 +59,8 @@ export default function AccountSignup() {
       <section className={styles.card} aria-labelledby="signup-title">
         <div className={styles.cardIcon}>P</div>
         <p className={styles.cardEyebrow}>CREATE YOUR WORKSPACE</p>
-        <h2 id="signup-title">Sign up for ProfitPilot</h2>
-        <p className={styles.intro}>Create your secure ProfitPilot login first. Your Shopify store domain comes after checkout.</p>
+        <h2 id="signup-title">Sign up for Vexomera</h2>
+        <p className={styles.intro}>Create your secure Vexomera login first. Your Shopify store domain comes after checkout.</p>
         <div className={styles.planCard}>
           <div><span>FOUNDATION</span><strong>$239<small>/month</small></strong><p>Profit and marketing analytics for growing stores.</p></div>
           <div><span>AUTOMATE</span><strong>$549<small>/month</small></strong><p>Advanced intelligence and approval-first automation.</p></div>
@@ -84,11 +84,11 @@ export default function AccountSignup() {
           </select>
           <button className={styles.submit} type="submit">Create account and continue <span>→</span></button>
         </Form>
-        <p className={styles.footnote}>Your password is encrypted with a one-way password hash. ProfitPilot never receives or stores your Shopify password.</p>
+        <p className={styles.footnote}>Your password is encrypted with a one-way password hash. Vexomera never receives or stores your Shopify password.</p>
         <div className={styles.divider}><span>ALREADY REGISTERED?</span></div>
         <a className={styles.secondary} href="/account/login">Sign in to your account <span>↗</span></a>
       </section>
     </section>
-    <footer className={styles.footer}><span>© 2026 ProfitPilot</span><div><a href="/billing">Pricing</a><a href="/">Home</a></div></footer>
+    <footer className={styles.footer}><span>© 2026 Vexomera</span><div><a href="/billing">Pricing</a><a href="/">Home</a></div></footer>
   </main>;
 }

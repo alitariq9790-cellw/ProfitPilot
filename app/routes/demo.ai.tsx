@@ -31,11 +31,11 @@ function readDemoSession(request: Request): DemoSession | null {
   }
 }
 
-export const meta: MetaFunction = () => [{ title: "ProfitPilot Gemini Demo" }];
+export const meta: MetaFunction = () => [{ title: "Vexomera Gemini Demo" }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const session = readDemoSession(request);
-  if (!session) throw new Response("Sign in to the ProfitPilot demo first.", { status: 401 });
+  if (!session) throw new Response("Sign in to the Vexomera demo first.", { status: 401 });
   return {
     plan: session.account === "automate" ? "Automate" : "Foundation",
     configured: Boolean(process.env.GEMINI_API_KEY),
@@ -87,7 +87,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       signal: AbortSignal.timeout(30000),
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: "You are ProfitPilot's ecommerce growth analyst. Analyze only the supplied fictional demo data. Clearly label it as sample data. Separate observed values from hypotheses. Do not invent data, claim causality, present ad-attributed sales as incremental, or claim to execute actions. Structure the answer: 1) diagnosis, 2) evidence and calculations, 3) three prioritized actions with risks, 4) missing data needed for a real recommendation. Be concise and practical." }] },
+        systemInstruction: { parts: [{ text: "You are Vexomera's ecommerce growth analyst. Analyze only the supplied fictional demo data. Clearly label it as sample data. Separate observed values from hypotheses. Do not invent data, claim causality, present ad-attributed sales as incremental, or claim to execute actions. Structure the answer: 1) diagnosis, 2) evidence and calculations, 3) three prioritized actions with risks, 4) missing data needed for a real recommendation. Be concise and practical." }] },
         contents: [{ role: "user", parts: [{ text: `Demo user question: ${question}\n\nFictional sample store data:\n${JSON.stringify(sampleStore)}` }] }],
         generationConfig: { temperature: 0.25, maxOutputTokens: 1100 },
       }),
@@ -100,7 +100,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         : response.status === 404 ? ` Check whether model ${model} is available to this key.`
         : response.status === 429 ? " Gemini quota or rate limit was reached."
         : " Check the Gemini API configuration and try again.";
-      console.error("ProfitPilot demo Gemini request failed:", response.status, raw.slice(0, 400));
+      console.error("Vexomera demo Gemini request failed:", response.status, raw.slice(0, 400));
       return { ok: false as const, message: `${detail || "Gemini could not complete the request."}${hint}` };
     }
     const result = await response.json() as any;
@@ -108,7 +108,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (!answer) return { ok: false as const, message: "Gemini returned an empty answer. Please try again." };
     return { ok: true as const, answer, model };
   } catch (error) {
-    console.error("ProfitPilot demo Gemini analysis failed:", error);
+    console.error("Vexomera demo Gemini analysis failed:", error);
     return { ok: false as const, message: "The Gemini request timed out or could not connect. Please try again." };
   }
 };
@@ -148,6 +148,6 @@ export default function DemoGemini() {
     <section style={{ maxWidth: 900, margin: "24px auto" }}>
       <p className={styles.muted}>Sample baseline: $84,290 net sales · $18,420 marketing spend · $26,170 estimated contribution profit · 1,246 orders. These are illustrative and not actual customer results.</p>
     </section>
-    <footer className={styles.footer}>ProfitPilot demo · Gemini API calls use server-side credentials · Sample data only.</footer>
+    <footer className={styles.footer}>Vexomera demo · Gemini API calls use server-side credentials · Sample data only.</footer>
   </main>;
 }

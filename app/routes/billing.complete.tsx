@@ -7,7 +7,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const rawReference = new URL(request.url).searchParams.get("reference");
   // Safepay may append its own return parameters using a second "?" rather
   // than "&". In that case URLSearchParams includes "?plan_id=..." in the
-  // reference value. Keep only the original ProfitPilot reference.
+  // reference value. Keep only the original Vexomera reference.
   const reference = rawReference?.split("?")[0]?.trim();
   if (!reference || !/^pp_[0-9a-f-]{36}$/i.test(reference)) {
     return { status: "NOT_FOUND" as const };
@@ -50,18 +50,18 @@ export default function BillingComplete() {
       <h1>{pending ? "Confirming your payment…" : failed ? "Payment could not be confirmed" : stopped ? "Subscription is not active" : "We couldn't find this checkout"}</h1>
       {pending ? (
         <>
-          <p>Your Safepay checkout has returned successfully. ProfitPilot is waiting for Safepay's secure payment confirmation. This page checks automatically every few seconds.</p>
+          <p>Your Safepay checkout has returned successfully. Vexomera is waiting for Safepay's secure payment confirmation. This page checks automatically every few seconds.</p>
           <p>Please keep this page open. Once payment is verified, we will take you directly to Shopify store configuration.</p>
           <p role="status" aria-live="polite" style={{ color: "#536985" }}>Current status: {status}</p>
         </>
       ) : failed ? (
         <>
-          <p>Safepay has not confirmed a successful payment. No ProfitPilot access has been enabled.</p>
+          <p>Safepay has not confirmed a successful payment. No Vexomera access has been enabled.</p>
           <a href="/billing">Return to plans and try checkout again</a>
         </>
       ) : stopped ? (
         <>
-          <p>This subscription is not active. Contact ProfitPilot support if you believe this is an error.</p>
+          <p>This subscription is not active. Contact Vexomera support if you believe this is an error.</p>
           <a href="/billing">View plans</a>
         </>
       ) : (

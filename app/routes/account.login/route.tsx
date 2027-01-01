@@ -5,8 +5,8 @@ import { customerSessionCookie, getCustomerUser, verifyCustomerPassword } from "
 import styles from "./styles.module.css";
 
 export const meta: MetaFunction = () => [
-  { title: "Sign in | ProfitPilot" },
-  { name: "description", content: "Sign in to your ProfitPilot account." },
+  { title: "Sign in | Vexomera" },
+  { name: "description", content: "Sign in to your Vexomera account." },
 ];
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -37,16 +37,16 @@ export default function AccountLogin() {
   return (
     <main className={styles.page}>
       <header className={styles.topbar}>
-        <a className={styles.brand} href="/" aria-label="ProfitPilot home"><span className={styles.brandMark}>P</span><span>profit<span className={styles.brandAccent}>pilot</span></span></a>
+        <a className={styles.brand} href="/" aria-label="Vexomera home"><span className={styles.brandMark}>V</span><span>Vexomera</span></a>
         <a className={styles.backLink} href="/">Back to website ↗</a>
       </header>
       <section className={styles.layout}>
         <div className={styles.story}>
           <div className={styles.eyebrow}><i /> YOUR PROFIT WORKSPACE</div>
           <h1>Welcome<br /><span>back.</span></h1>
-          <p>Sign in to your ProfitPilot account. After your subscription is verified, connect your Shopify store securely.</p>
+          <p>Sign in to your Vexomera account. After your subscription is verified, connect your Shopify store securely.</p>
           <div className={styles.features}>
-            <div><b>01</b><span><strong>Your account, your password</strong><small>ProfitPilot securely verifies your account password.</small></span></div>
+            <div><b>01</b><span><strong>Your account, your password</strong><small>Vexomera securely verifies your account password.</small></span></div>
             <div><b>02</b><span><strong>Shopify authorization</strong><small>Shopify handles store permissions separately.</small></span></div>
             <div><b>03</b><span><strong>Protected access</strong><small>Only an active, verified subscription can connect a store.</small></span></div>
           </div>
@@ -54,7 +54,7 @@ export default function AccountLogin() {
         <section className={styles.card} aria-labelledby="signin-title">
           <div className={styles.cardIcon}>P</div>
           <p className={styles.cardEyebrow}>PROFITPILOT ACCOUNT</p>
-          <h2 id="signin-title">Sign in to ProfitPilot</h2>
+          <h2 id="signin-title">Sign in to Vexomera</h2>
           <p className={styles.intro}>Use the email address and password you chose when creating your account.</p>
           {result?.error && <p role="alert" style={{color:"#ff9b9b",fontSize:12,lineHeight:1.6}}>{result.error}</p>}
           <Form method="post" className={styles.form}>
@@ -67,10 +67,10 @@ export default function AccountLogin() {
           <div className={styles.divider}><span>NEW TO PROFITPILOT?</span></div>
           <a className={styles.secondary} href="/account/signup">Create your account <span>↗</span></a>
           <a className={styles.secondary} href="/billing">View Foundation and Automate plans <span>↗</span></a>
-          <p className={styles.footnote}>This is your ProfitPilot password, not your Shopify password.</p>
+          <p className={styles.footnote}>This is your Vexomera password, not your Shopify password.</p>
         </section>
       </section>
-      <footer className={styles.footer}><span>© 2026 ProfitPilot</span><div><a href="/billing">Pricing</a><a href="/">Home</a></div></footer>
+      <footer className={styles.footer}><span>© 2026 Vexomera</span><div><a href="/billing">Pricing</a><a href="/">Home</a></div></footer>
     </main>
   );
 }
