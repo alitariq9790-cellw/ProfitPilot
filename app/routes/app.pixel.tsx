@@ -50,7 +50,7 @@ export default function AttributionPixelSettings() {
       <s-banner tone={config?.status === "active" ? "success" : "warning"} heading={config?.status === "active" ? "Pixel created" : "Pixel not installed"}>
         {config?.status === "active" ? `Pixel ID: ${config.pixelId}` : "Install the pixel to begin collecting new customer journeys. Historical journeys cannot be reconstructed."}
       </s-banner>
-      {!config?.pixelId && <Form method="post"><s-button variant="primary" submit>Install attribution pixel</s-button></Form>}
+      {!config?.pixelId && <Form method="post"><s-button variant="primary" type="submit">Install attribution pixel</s-button></Form>}
     </s-section>
     <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
       <s-grid-item><s-section heading="Events captured"><s-heading>{count.toLocaleString()}</s-heading><s-text>All-time stored touchpoints for this store</s-text></s-section></s-grid-item>
