@@ -6,7 +6,7 @@ import { getProfitSnapshot } from "../lib/profit.server";
 export const loader = async ({ request }: LoaderFunctionArgs) => { const { admin, session } = await authenticate.admin(request); return getProfitSnapshot(admin, session.shop); };
 export default function ProfitManager() {
   const data = useLoaderData<typeof loader>();
-  return <s-page heading="AI Profit Manager">
+  return <s-page heading="Profit insights">
     <s-section><s-banner tone="info" heading="Automated insights preview">These recommendations are currently generated from transparent rules, not a connected generative AI model. AI-powered chat and custom recommendations can be added after a provider is configured.</s-banner></s-section>
     <s-section heading="Recommendations">
       {data.insights.map((insight, index) => <s-section key={index}><s-text>{insight}</s-text></s-section>)}
