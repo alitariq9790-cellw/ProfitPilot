@@ -42,6 +42,7 @@ export default defineConfig({
   ssr: {
     noExternal: ["@prisma/client"],
   },
+  assetsInclude: ["**/*.wasm"],
   build: { assetsInlineLimit: 0 },
   optimizeDeps: { include: ["@shopify/app-bridge-react"] },
 }) satisfies UserConfig;
