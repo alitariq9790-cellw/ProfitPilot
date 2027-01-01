@@ -354,7 +354,8 @@ model Supplier {
   notes       String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  purchaseOrders PurchaseOrder[]\n  variantProfiles SupplierVariantProfile[]
+  purchaseOrders PurchaseOrder[]
+  variantProfiles SupplierVariantProfile[]
   @@unique([shop, name])
   @@index([shop, updatedAt])
 }
