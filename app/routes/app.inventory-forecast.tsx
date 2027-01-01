@@ -352,6 +352,7 @@ export default function InventoryForecast() {
         <s-paragraph>AI explanations are available only to active Automate subscribers. The model explains the highest-priority supplier-aware recommendations; it does not place orders.</s-paragraph>
         <aiFetcher.Form method="post">
           <input type="hidden" name="intent" value="explain" />
+          <input type="hidden" name="recommendations" value={JSON.stringify(reorderRows.slice(0, 20).map((row) => ({ product: row.title, variant: row.variantTitle, sku: row.sku, supplier: row.supplierName, availableStock: row.stock, forecastDailyUnits: Number(row.avgDaily.toFixed(3)), leadTimeDays: row.supplierLeadTime, safetyStock: row.safetyStock, reorderPoint: row.reorderPoint, suggestedOrderUnits: row.suggestedReorder, minimumOrderQuantity: row.supplierMoq, orderMultiple: row.supplierMultiple, unitCost: row.unitCost, currency: row.costCurrency, confidence: row.confidence })))}/>
           <s-button type="submit" disabled={aiFetcher.state !== "idle"}>Generate AI reorder explanation</s-button>
         </aiFetcher.Form>
         {aiFetcher.data?.explanation ? <s-paragraph>{aiFetcher.data.explanation}</s-paragraph> : null}
@@ -399,14 +400,18 @@ export const action = async ({ request }: LoaderFunctionArgs) => {
   const apiKey = process.env.AI_GATEWAY_API_KEY;
   const model = process.env.AI_REORDER_MODEL;
   if (!apiKey || !model) return Response.json({ error: "AI is not configured yet. Add AI_GATEWAY_API_KEY and AI_REORDER_MODEL in the deployment environment." }, { status: 503 });
-  const profiles = await prisma.supplierVariantProfile.findMany({ where: { shop: session.shop }, include: { supplier: true }, take: 100 });
-  const summary = profiles.map((p) => ({ sku: p.sku, supplier: p.supplier.name, leadTimeDays: p.leadTimeDays, minimumOrderQuantity: p.minimumOrderQuantity, orderMultiple: p.orderMultiple, unitCost: p.unitCost, currency: p.currency }));
+  let recommendations: unknown[] = [];
+  try {
+    const parsed = JSON.parse(String(form.get("recommendations") ?? "[]"));
+    if (Array.isArray(parsed)) recommendations = parsed.slice(0, 20).map((item: any) => ({ product: String(item.product ?? "").slice(0, 120), variant: String(item.variant ?? "").slice(0, 80), sku: String(item.sku ?? "").slice(0, 80), supplier: String(item.supplier ?? "").slice(0, 120), availableStock: Math.max(0, Number(item.availableStock) || 0), forecastDailyUnits: Math.max(0, Number(item.forecastDailyUnits) || 0), leadTimeDays: Math.min(180, Math.max(1, Number(item.leadTimeDays) || 14)), safetyStock: Math.max(0, Number(item.safetyStock) || 0), reorderPoint: Math.max(0, Number(item.reorderPoint) || 0), suggestedOrderUnits: Math.max(0, Number(item.suggestedOrderUnits) || 0), minimumOrderQuantity: Math.max(1, Number(item.minimumOrderQuantity) || 1), orderMultiple: Math.max(1, Number(item.orderMultiple) || 1), unitCost: item.unitCost == null ? null : Math.max(0, Number(item.unitCost) || 0), currency: String(item.currency ?? "").slice(0, 3), confidence: String(item.confidence ?? "Unknown").slice(0, 30) }));
+  } catch { return Response.json({ error: "Could not read the current recommendation details. Refresh the page and try again." }, { status: 400 });
+  }
   const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model, messages: [
       { role: "system", content: "You are Vexomera's inventory replenishment analyst. Explain supplier-aware reorder decisions using only supplied facts. Highlight lead time, MOQ, order multiples, unit cost and uncertainty. Never invent supplier facts or claim a purchase order was placed. If supplier profiles are missing, explicitly say so." },
-      { role: "user", content: JSON.stringify({ supplierProfiles: summary, instruction: "Explain what supplier data is configured and how it affects replenishment recommendations. Be concise and actionable." }) }
+      { role: "user", content: JSON.stringify({ currentPageRecommendations: recommendations, instruction: "Explain the highest-priority reorder recommendations: why each quantity is suggested, how supplier lead time, MOQ and order multiple affect it, estimated cost where known, and what uncertainty or missing supplier data the merchant should verify. Clearly distinguish calculated forecast estimates from facts. Do not recommend placing orders automatically." }) }
     ] }),
   });
   if (!response.ok) return Response.json({ error: "The AI provider could not generate an explanation. Try again later." }, { status: 502 });
