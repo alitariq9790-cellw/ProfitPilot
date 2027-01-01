@@ -8,7 +8,15 @@ import prisma from "../db.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
-  return getProfitSnapshot(admin, session.shop);
+  const snapshot = await getProfitSnapshot(admin, session.shop);
+  const shopResponse: any = await admin.graphql("#graphql query InsightsShopEmail { shop { email } }");
+  const shopBody: any = await shopResponse.json();
+  const shopEmail = shopBody.data?.shop?.email as string | undefined;
+  const subscription = shopEmail ? await prisma.billingSubscription.findFirst({
+    where: { customerEmail: shopEmail, planCode: "automate", status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+  }) : null;
+  return { ...snapshot, canUseAi: Boolean(subscription) };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -16,13 +24,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const shop = session.shop;
   const form = await request.formData();
   if (form.get("privacyConsent") !== "yes") return Response.json({ ok: false, error: "Please confirm that aggregated financial metrics will be sent to Google Gemini." }, { status: 400 });
-  const allowedShops = (process.env.GEMINI_FOUNDATION_SHOPS || "")
-    .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
-  if (!allowedShops.includes(shop.toLowerCase())) {
-    return Response.json({
-      ok: false,
-      error: "Gemini Insights is not enabled for this store's Foundation access. Configure its verified Shopify shop domain in GEMINI_FOUNDATION_SHOPS.",
-    }, { status: 403 });
+  const shopResponse: any = await admin.graphql("#graphql query InsightsShopEmail { shop { email } }");
+  const shopBody: any = await shopResponse.json();
+  const shopEmail = shopBody.data?.shop?.email as string | undefined;
+  const subscription = shopEmail ? await prisma.billingSubscription.findFirst({
+    where: { customerEmail: shopEmail, planCode: "automate", status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+  }) : null;
+  if (!subscription) {
+    return Response.json({ ok: false, error: "AI financial reports are available exclusively to active Automate subscribers." }, { status: 403 });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -98,10 +108,10 @@ export default function ProfitManager() {
   return <s-page heading="AI Profit Manager">
     <s-section>
       <s-banner tone="info" heading="Gemini-powered financial insights">Generate a concise report from this store's 30-day financial aggregates. ProfitPilot calculates the figures; Gemini explains the patterns and suggests actions. Google may use free-tier prompts and responses to improve its products. Do not use this free-tier integration for confidential or regulated financial data.</s-banner>
-      <Form method="post">
+      {data.canUseAi ? <Form method="post">
         <label style={{ display: "block", marginBottom: 12 }}><input type="checkbox" name="privacyConsent" value="yes" required /> I understand that aggregated store financial metrics will be sent to Google Gemini. The free-tier data handling terms apply.</label>
-        <s-button variant="primary" submit>Generate AI financial report</s-button>
-      </Form>
+        <s-button variant="primary" type="submit">Generate AI financial report</s-button>
+      </Form> : <s-banner tone="info">AI financial reports are exclusive to the Automate plan. Upgrade to Automate to unlock Gemini-powered analysis.</s-banner>}
       {result?.ok && <s-section heading="Your AI financial report">
         <s-banner tone="success">Report generated. {result.remainingToday} reports remaining today.</s-banner>
         <s-paragraph>{result.report}</s-paragraph>
