@@ -221,6 +221,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   return {
     currency,
+    suppliers,
+    canUseAi: Boolean(automateSubscription),
     leadTimeDays,
     targetCoverDays,
     serviceLevel,
