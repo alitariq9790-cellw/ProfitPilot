@@ -1,5 +1,5 @@
 // Use Shopify API's native Cloudflare Workers adapter instead of the Node runtime.
-import "@shopify/shopify-api/adapters/cf-worker";
+import "@shopify/shopify-api/adapters/node";
 import {
   ApiVersion,
   AppDistribution,
