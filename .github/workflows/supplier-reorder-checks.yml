@@ -1,0 +1,36 @@
+name: Supplier reorder checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/vexomera-automate-intelligence]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vexomera?sslmode=disable
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/vexomera?sslmode=disable
+      SHOPIFY_API_KEY: ci-placeholder
+      SHOPIFY_API_SECRET: ci-placeholder
+      SHOPIFY_APP_URL: https://example.invalid
+      SCOPES: read_orders,read_products,read_inventory
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate Prisma schema
+        run: npx prisma validate
+      - name: Test supplier reorder calculations
+        run: npm run test:supplier-reorder
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
