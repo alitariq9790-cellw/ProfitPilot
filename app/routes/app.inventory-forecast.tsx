@@ -2,7 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { useFetcher } from "react-router";
+import { Form, useFetcher } from "react-router";
 import prisma from "../db.server";
 
 const HISTORY_DAYS = 90;
@@ -313,15 +313,15 @@ export default function InventoryForecast() {
         {d.rows.length > 250 && <s-paragraph>Showing the 250 highest-priority variants. {d.rows.length - 250} additional tracked variants are included in summary totals.</s-paragraph>}
       </s-section>
       <s-section heading="Supplier profiles">
-        <form method="post">
+        <Form method="post">
           <input type="hidden" name="intent" value="create_supplier" />
           <label>New supplier name <input name="supplierName" required maxLength={120} placeholder="Supplier company" /></label>
           <label>Supplier currency <input name="supplierCurrency" defaultValue={d.currency} maxLength={3} /></label>
           <button type="submit">Add supplier</button>
-        </form>
+        </Form>
         <s-paragraph>Assign suppliers to variants and set their actual lead time, MOQ, order multiple and purchase unit cost. Supplier values are used in reorder quantities and cost estimates.</s-paragraph>
-        {d.suppliers.length === 0 ? <s-banner tone="info">Add suppliers before configuring supplier-aware reorder recommendations. Supplier records can be created in the Suppliers area when available.</s-banner> : null}
-        {reorderRows.slice(0, 30).map((row) => <s-section key={row.id} heading={row.title + (row.variantTitle ? " · " + row.variantTitle : "")}>
+        {d.suppliers.length === 0 ? <s-banner tone="info">Add suppliers before configuring supplier-aware reorder recommendations. Use the form above to create your first supplier, then assign it to any tracked variant below.</s-banner> : null}
+        {d.rows.slice(0, 100).map((row) => <s-section key={row.id} heading={row.title + (row.variantTitle ? " · " + row.variantTitle : "")}>
           <form method="post">
             <input type="hidden" name="intent" value="save_supplier_profile" />
             <input type="hidden" name="variantId" value={row.id} />
