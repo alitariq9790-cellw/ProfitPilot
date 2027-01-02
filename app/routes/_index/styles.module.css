@@ -79,3 +79,8 @@
 .loginCardTop small,.form>small{color:#64748b}
 .form input{background:#f8faff;border-color:#cbd7e7;color:#10213e}
 .footer{border-color:#dce5f2;color:#64748b}
+
+/* Clear, accessible sign-in action in the header on desktop and mobile. */
+.signInButton { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 16px; border:1px solid #9aaec8; border-radius:9px; color:#173b6d; background:#fff; text-decoration:none; font-size:12px; font-weight:750; transition:background .2s,border-color .2s,transform .2s; }
+.signInButton:hover { background:#eaf0f8; border-color:#315f9f; transform:translateY(-1px); }
+@media (max-width:640px) { .headerActions { gap:9px; } .signInButton { min-height:36px; padding:0 11px; font-size:11px; } }
