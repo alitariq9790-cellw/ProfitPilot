@@ -432,6 +432,9 @@ model Supplier {
   name        String
   email       String?
   currency    String   @default("USD")
+  leadTimeDays Int     @default(30)
+  minimumOrderQuantity Int @default(1)
+  orderMultiple Int     @default(1)
   notes       String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
