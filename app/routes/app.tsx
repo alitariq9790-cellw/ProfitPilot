@@ -41,6 +41,7 @@ export default function App() {
         <s-link href="/app/operations">Suppliers & payouts</s-link>
         <s-link href="/app/operations-intelligence">Operations &amp; financial control</s-link>
         <s-link href="/app/shipping">Shipping cost management</s-link>
+        <s-link href="/app/fulfillment-profitability">Fulfillment profitability</s-link>
         <s-link href="/app/integrations">Carrier &amp; financial integrations</s-link>
         <s-link href="/app/expenses">Expense manager</s-link>
         <s-link href="/app/insights">AI profit manager</s-link>
