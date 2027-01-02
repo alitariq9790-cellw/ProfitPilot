@@ -4,6 +4,7 @@ import { authenticate } from "../shopify.server.js";
 import prisma from "../db.server.js";
 import { syncProvider } from "../lib/ad-platforms.server";
 import { analyzeCreativePerformance } from "../lib/creative-intelligence.server";
+import { hasActiveAutomateSubscription, requireAutomateEntitlement } from "../lib/automate-entitlement.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -89,9 +90,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") || "");
+  if (intent === "analyze") requireAutomateEntitlement(await hasActiveAutomateSubscription(admin));
   if (intent === "analyze") {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return { ok: false, message: "AI recommendations need GEMINI_API_KEY configured in the Preview environment. Rule-based alerts remain available below.", intent: "analyze" as const };
