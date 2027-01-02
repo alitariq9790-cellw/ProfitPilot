@@ -3,6 +3,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useLoaderData } from "react-router";
 import prisma from "../db.server";
 import { Safepay } from "@sfpy/node-sdk";
+import { Environment } from "@sfpy/node-sdk/dist/utils";
 
 const cookieName = "pp_manual_billing_admin";
 const sessionHours = 8;
@@ -27,7 +28,7 @@ function getSafepayClient() {
   const apiKey = process.env.SAFEPAY_SECRET_KEY;
   if (!apiKey) throw new Error("Safepay secret key is not configured.");
   return new Safepay({
-    environment: process.env.SAFEPAY_ENV === "production" ? "production" : "sandbox",
+    environment: process.env.SAFEPAY_ENV === "production" ? Environment.Production : Environment.Sandbox,
     apiKey,
     v1Secret: process.env.SAFEPAY_V1_SECRET || "",
     webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET || "",
