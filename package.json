@@ -1,5 +1,15 @@
-[stdout cut: the last 4000 of 4404 bytes]
-pp env",
+{
+  "name": "profitpilot",
+  "private": true,
+  "scripts": {
+    "build": "prisma generate && prisma migrate deploy && react-router build",
+    "dev": "react-router dev",
+    "shopify:dev": "shopify app dev",
+    "config:link": "shopify app config link",
+    "generate": "shopify app generate",
+    "shopify:deploy": "shopify app deploy",
+    "config:use": "shopify app config use",
+    "env": "shopify app env",
     "start:node": "react-router-serve ./build/server/index.js",
     "docker-start": "npm run setup && npm run start:node",
     "setup": "prisma generate && prisma migrate deploy",
