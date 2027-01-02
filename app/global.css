@@ -1,0 +1,23 @@
+/* Consistent soft-grey canvas across every Vexomera route. */
+:root {
+  color-scheme: light;
+  background: #f1f3f5;
+}
+html,
+body {
+  min-height: 100%;
+  background: #f1f3f5 !important;
+}
+body {
+  margin: 0;
+  color: #10213e;
+}
+#app,
+#root,
+main,
+.Polaris-Page,
+.s-page,
+.app-wrapper,
+.page-shell {
+  background-color: #f1f3f5;
+}

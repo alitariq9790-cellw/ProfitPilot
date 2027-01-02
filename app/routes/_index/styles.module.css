@@ -46,3 +46,41 @@
 @media (max-width: 640px) { .header { height: 66px; padding: 0 5%; }.headerActions { gap: 12px; }.loginLink { display: none; }.headerCta { padding: 11px 13px; font-size: 10px; }.hero { padding: 65px 5% 65px; min-height: 0; }.hero h1 { font-size: 47px; letter-spacing: -2.7px; }.heroText { font-size: 13px; }.heroActions { gap: 15px; flex-wrap: wrap; }.heroProof { margin-top: 30px; }.heroVisual { padding: 13px; border-radius: 12px; }.metric { padding: 10px 7px; }.metric small { font-size: 7px; }.metric strong { font-size: 16px; }.metric em { font-size: 8px; }.chartPanel { padding: 11px 9px 6px; }.chart { height: 145px; }.chart svg { height: 125px; }.visualBottom { grid-template-columns: 1fr; }.aiCard { min-height: 65px; }.channelNames { justify-content: center; gap: 17px 24px; }.channelNames span { font-size: 11px; }.featureSection { padding: 75px 5% 65px; }.featureGrid { grid-template-columns: 1fr; }.featureCard { min-height: 315px; }.sectionIntro h2,.measureCopy h2 { font-size: 37px; }.measureSection { padding: 70px 5%; }.stackVisual { padding: 14px; }.stackRow { grid-template-columns: 25px 82px 1fr 30px; gap: 7px; }.stackRow b { font-size: 9px; }.ctaSection { padding: 75px 5%; grid-template-columns: 1fr; gap: 35px; }.ctaSection h2 { font-size: 42px; }.footer { padding: 22px 5%; flex-wrap: wrap; gap: 15px; }.footer>span:nth-child(2) { display: none; } }
 
 .brandLogo { display:block; width:166px; height:auto; max-height:42px; }.brandIcon { width:30px; height:30px; border-radius:9px; display:block; }
+:global(.account-shell){min-height:100vh;display:grid;place-items:center;padding:36px 18px;background:#f4f7fc;color:#10213e;font-family:Inter,system-ui,sans-serif}
+:global(.account-card){width:min(100%,490px);background:#fff;border:1px solid #dce5f2;border-radius:22px;padding:36px;box-shadow:0 24px 70px rgba(19,42,78,.10)}
+:global(.account-brand){display:inline-flex;margin-bottom:30px}:global(.account-brand) img{width:178px;max-height:48px;object-fit:contain;object-position:left center}
+:global(.account-eyebrow){color:#41669c;font-size:11px;font-weight:800;letter-spacing:.16em;margin:0 0 10px}:global(.account-card) h1{font-size:32px;line-height:1.15;margin:0 0 12px;color:#10213e}
+:global(.account-subtitle){color:#64748b;line-height:1.6;margin:0 0 25px}:global(.account-form){display:grid;gap:17px}:global(.account-form)>label{display:grid;gap:8px;font-size:13px;font-weight:700;color:#243b5d}
+:global(.account-form) input:not([type=radio]){width:100%;box-sizing:border-box;padding:14px 15px;border:1px solid #cbd7e7;border-radius:10px;background:#fbfdff;color:#10213e;font:inherit}
+:global(.account-form) fieldset{border:1px solid #dce5f2;border-radius:12px;padding:13px;display:grid;gap:10px}:global(.account-form) legend{font-size:13px;font-weight:800;color:#243b5d}.plan-choice{display:flex;gap:11px;align-items:flex-start;border:1px solid #e2eaf4;border-radius:9px;padding:12px;cursor:pointer}.plan-choice span{display:grid;gap:4px}.plan-choice b{font-size:14px;color:#17345d}.plan-choice small{font-size:12px;color:#64748b}
+:global(.account-form) button,:global(.account-card) button{border:0;border-radius:10px;padding:15px 18px;background:#173b6d;color:white;font-weight:800;cursor:pointer}:global(.account-switch){text-align:center;color:#64748b;margin:22px 0 0;font-size:13px}:global(.account-switch) a,:global(.account-next) a{color:#1f5796;font-weight:800;text-decoration:none}
+:global(.account-footnote){font-size:11px;text-align:center;color:#8794a8;margin:18px 0 0}:global(.account-error){padding:11px;background:#fff1f0;border:1px solid #ffd1cc;border-radius:9px;color:#a52a20;font-size:13px}:global(.account-next){margin:22px 0;padding:17px;border:1px solid #dce5f2;border-radius:12px;background:#f7faff}:global(.account-next) p{font-size:13px;color:#64748b}:global(.account-secondary){background:#e8eef7!important;color:#173b6d!important;width:100%}
+
+:global(body){background:#f4f7fc;color:#10213e}
+.site{background:#f4f7fc;color:#10213e;--muted:#64748b;--purple:#315f9f;--green:#2d927f}
+.header{border-bottom:1px solid #dce5f2}
+.brand{color:#10213e}
+.nav a,.loginLink{color:#425775}
+.nav a:hover,.loginLink:hover{color:#173b6d}
+.headerCta,.primaryCta{background:#173b6d;color:#fff;box-shadow:0 8px 25px rgba(23,59,109,.15)}
+.headerCta:hover,.primaryCta:hover{background:#244f87}
+.hero h1,.sectionIntro h2,.measureCopy h2,.ctaSection h2{color:#10213e}
+.heroText,.sectionIntro p,.measureCopy p,.measureCopy li span,.ctaSection p{color:#64748b}
+.heroVisual,.featureCard,.stackVisual,.loginCard{background:#fff;color:#10213e;border:1px solid #dce5f2;box-shadow:0 16px 45px rgba(19,42,78,.08)}
+.visualTop,.chartHeading,.stackHeader,.stackFooter{color:#425775}
+.metric small,.chartHeading small,.previewNote,.featureCard p{color:#64748b}
+.metric strong,.featureCard h3,.stackRow b{color:#10213e}
+.channelStrip{background:#eaf0f8;color:#173b6d}
+.channelStrip p,.channelNames span{color:#425775}
+.featureSection,.measureSection,.ctaSection{background:#f4f7fc}
+.featureNumber,.eyebrow{color:#315f9f}
+.loginCardTop{border-color:#dce5f2}
+.loginCardTop b{color:#10213e}
+.loginCardTop small,.form>small{color:#64748b}
+.form input{background:#f8faff;border-color:#cbd7e7;color:#10213e}
+.footer{border-color:#dce5f2;color:#64748b}
+
+/* Clear, accessible sign-in action in the header on desktop and mobile. */
+.signInButton { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 16px; border:1px solid #9aaec8; border-radius:9px; color:#173b6d; background:#fff; text-decoration:none; font-size:12px; font-weight:750; transition:background .2s,border-color .2s,transform .2s; }
+.signInButton:hover { background:#eaf0f8; border-color:#315f9f; transform:translateY(-1px); }
+@media (max-width:640px) { .headerActions { gap:9px; } .signInButton { min-height:36px; padding:0 11px; font-size:11px; } }

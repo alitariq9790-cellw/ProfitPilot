@@ -26,8 +26,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (existing?.pixelId) return { ok: true, message: "The attribution pixel is already installed." };
   const token = existing?.publicToken || randomBytes(32).toString("hex");
   const endpoint = `${process.env.SHOPIFY_APP_URL?.replace(/\/$/, "") || new URL(request.url).origin}/api/attribution-events`;
-  const response = await admin.graphql(CREATE_PIXEL, { variables: { settings: JSON.stringify({ endpoint, token }) } });
-  const body = await response.json();
+  const response: any = await admin.graphql(CREATE_PIXEL, { variables: { settings: JSON.stringify({ endpoint, token }) } });
+  const body: any = await response.json();
   const result = body.data?.webPixelCreate;
   if (body.errors?.length || result?.userErrors?.length || !result?.webPixel?.id) {
     const errors = [...(body.errors || []), ...(result?.userErrors || [])].map((e: any) => e.message).join("; ");
@@ -50,7 +50,7 @@ export default function AttributionPixelSettings() {
       <s-banner tone={config?.status === "active" ? "success" : "warning"} heading={config?.status === "active" ? "Pixel created" : "Pixel not installed"}>
         {config?.status === "active" ? `Pixel ID: ${config.pixelId}` : "Install the pixel to begin collecting new customer journeys. Historical journeys cannot be reconstructed."}
       </s-banner>
-      {!config?.pixelId && <Form method="post"><s-button variant="primary" submit>Install attribution pixel</s-button></Form>}
+      {!config?.pixelId && <Form method="post"><s-button variant="primary" type="submit">Install attribution pixel</s-button></Form>}
     </s-section>
     <s-grid gridTemplateColumns="repeat(2, minmax(0, 1fr))" gap="base">
       <s-grid-item><s-section heading="Events captured"><s-heading>{count.toLocaleString()}</s-heading><s-text>All-time stored touchpoints for this store</s-text></s-section></s-grid-item>

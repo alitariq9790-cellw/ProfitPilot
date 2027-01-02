@@ -34,3 +34,7 @@ shops.json
 .wrangler/
 .dev.vars*
 worker-configuration.d.ts
+
+# Local generated Prisma client and Vercel project metadata
+/app/generated/
+/.vercel/

@@ -10,7 +10,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         select: { status: true, planCode: true, customerEmail: true },
       })
     : null;
-  return Response.json({ subscription });
+  return { subscription };
 }
 
 export default function BillingSuccess() {

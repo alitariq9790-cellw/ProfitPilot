@@ -36,7 +36,7 @@ export default {
     const requestId = crypto.randomUUID();
 
     try {
-      return await requestHandler(request, { cloudflare: { env, ctx } });
+      return await requestHandler(request, { cloudflare: { env, ctx } } as any);
     } catch (error) {
       // Keep the full exception in Cloudflare observability logs, but do not
       // expose stack traces, environment variables, or connection strings.

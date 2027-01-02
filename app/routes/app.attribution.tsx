@@ -71,11 +71,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let after: string | null = null; let hasNext = true; let orderCount = 0; let totalRevenue = 0; const orderRefs: Array<{ id: string; revenue: number }> = [];
   let currency = "USD";
   while (hasNext && orderCount < 10000) {
-    const response = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
-    const body = await response.json();
+    const response: any = await admin.graphql(ORDERS_QUERY, { variables: { after, query } });
+    const body: any = await response.json();
     if (body.errors?.length) throw new Error(body.errors.map((e: any) => e.message).join("; "));
     currency = body.data?.shop?.currencyCode ?? currency;
-    const connection = body.data?.orders;
+    const connection: any = body.data?.orders;
     for (const edge of connection?.edges ?? []) {
       const order = edge.node; orderCount++;
       const revenue = Number(order.currentTotalPriceSet?.shopMoney?.amount ?? 0);
@@ -183,7 +183,7 @@ export default function AttributionReport() {
           <label>First touch (%) <input name="firstTouchWeight" type="number" min="0" max="100" defaultValue={d.weights.first} required /></label>
           <label>Middle touch (%) <input name="middleTouchWeight" type="number" min="0" max="100" defaultValue={d.weights.middle} required /></label>
           <label>Last touch (%) <input name="lastTouchWeight" type="number" min="0" max="100" defaultValue={d.weights.last} required /></label>
-          <s-button variant="primary" submit>Save weights</s-button>
+          <s-button variant="primary" type="submit">Save weights</s-button>
         </s-stack>
       </Form>
     </s-section>
