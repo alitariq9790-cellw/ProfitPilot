@@ -71,6 +71,24 @@ export const loader=async({request}:LoaderFunctionArgs)=>{
 export const action=async({request}:ActionFunctionArgs)=>{
  const {session}=await authenticate.admin(request);const shop=session.shop;const form=await request.formData();const intent=clean(form.get("intent"),40);
  try{
+  if(intent==="confirm-payout-match"){
+   const bankId=clean(form.get("bankId"),80),payoutId=clean(form.get("payoutId"),80);
+   if(!bankId||!payoutId)throw new Error("Choose both a bank transaction and payout.");
+   await prisma.$transaction(async(tx:any)=>{
+    const bank=await tx.bankTransaction.findFirst({where:{id:bankId,shop}});
+    const payout=await tx.settlementRecord.findFirst({where:{id:payoutId,shop}});
+    if(!bank||!payout)throw new Error("The selected bank transaction or payout was not found.");
+    if(bank.matchedPayoutRef||payout.status==="matched")throw new Error("This bank transaction or payout has already been matched.");
+    if(bank.currency!==payout.currency)throw new Error("Currencies must match before reconciliation.");
+    const tolerance=Math.max(1,Math.abs(bank.amount)*0.005);
+    if(Math.abs(bank.amount-payout.receivedAmount)>tolerance)throw new Error("Amounts differ by more than the allowed 0.5% / 1-unit tolerance.");
+    if(Math.abs(bank.postedAt.getTime()-payout.settlementDate.getTime())>5*86400000)throw new Error("Bank posting and payout dates must be within five days.");
+    const bankUpdate=await tx.bankTransaction.updateMany({where:{id:bank.id,shop,matchedPayoutRef:null},data:{matchedPayoutRef:payout.externalRef}});
+    const payoutUpdate=await tx.settlementRecord.updateMany({where:{id:payout.id,shop,status:{not:"matched"}},data:{status:"matched",notes:("Matched to bank transaction "+bank.externalId).slice(0,500)}});
+    if(bankUpdate.count!==1||payoutUpdate.count!==1)throw new Error("A concurrent reconciliation changed one of these records. Refresh and review before retrying.");
+   });
+   return {ok:true,message:"Payout matched to the bank transaction. Both records were updated atomically."};
+  }
   if(intent==="return-case"){
    const externalRef=clean(form.get("externalRef"),120),reason=clean(form.get("reason"),120),resolution=clean(form.get("resolution"),40),currency=clean(form.get("currency"),3).toUpperCase(),amount=Number(form.get("amount")),orderName=clean(form.get("orderName"),80),sku=clean(form.get("sku"),100),notes=clean(form.get("notes"),1000),occurredAt=dateValue(clean(form.get("occurredAt"),40))??new Date();
    if(!externalRef||!reason||!currency.match(/^[A-Z]{3}$/)||!Number.isFinite(amount)||amount<0)throw new Error("Enter a unique return reference, reason, valid amount and currency.");
@@ -133,7 +151,7 @@ export default function OperationsIntelligence(){
   <s-section heading="Financial reconciliation">
    <s-paragraph>Bank statement rows and payout records already imported into Operations are reconciled here. Suggested matches are candidate pairs only; confirm the amounts, date and currency in Operations before marking a payout matched.</s-paragraph>
    <s-grid gridTemplateColumns="repeat(2,minmax(0,1fr))" gap="base"><s-grid-item><s-section heading="Unmatched bank transactions"><s-heading>{d.bankUnmatched.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Payouts needing review"><s-heading>{d.payoutUnmatched.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Potential matches"><s-heading>{d.candidateMatches.length}</s-heading></s-section></s-grid-item><s-grid-item><s-section heading="Matched carrier spend"><s-heading>{money(d.linkedShipExpenses,d.currency)}</s-heading></s-section></s-grid-item></s-grid>
-   {d.candidateMatches.length>0?<s-table><s-table-header-row><s-table-header>Bank reference</s-table-header><s-table-header>Payout</s-table-header><s-table-header>Bank amount</s-table-header><s-table-header>Payout received</s-table-header><s-table-header>Difference</s-table-header></s-table-header-row><s-table-body>{d.candidateMatches.slice(0,30).map((m:any)=><s-table-row key={m.bank.id+":"+m.payout.id}><s-table-cell>{m.bank.externalId}</s-table-cell><s-table-cell>{m.payout.channel} · {m.payout.externalRef}</s-table-cell><s-table-cell>{money(m.bank.amount,m.bank.currency)}</s-table-cell><s-table-cell>{money(m.payout.receivedAmount,m.payout.currency)}</s-table-cell><s-table-cell>{money(m.difference,m.bank.currency)}</s-table-cell></s-table-row>)}</s-table-body></s-table>:<s-banner tone="info">No likely matches found in the currently imported records.</s-banner>}
+   {d.candidateMatches.length>0?<s-table><s-table-header-row><s-table-header>Bank reference</s-table-header><s-table-header>Payout</s-table-header><s-table-header>Bank amount</s-table-header><s-table-header>Payout received</s-table-header><s-table-header>Difference</s-table-header><s-table-header>Confirm</s-table-header></s-table-header-row><s-table-body>{d.candidateMatches.slice(0,30).map((m:any)=><s-table-row key={m.bank.id+":"+m.payout.id}><s-table-cell>{m.bank.externalId}</s-table-cell><s-table-cell>{m.payout.channel} · {m.payout.externalRef}</s-table-cell><s-table-cell>{money(m.bank.amount,m.bank.currency)}</s-table-cell><s-table-cell>{money(m.payout.receivedAmount,m.payout.currency)}</s-table-cell><s-table-cell>{money(m.difference,m.bank.currency)}</s-table-cell><s-table-cell><Form method="post"><input type="hidden" name="intent" value="confirm-payout-match"/><input type="hidden" name="bankId" value={m.bank.id}/><input type="hidden" name="payoutId" value={m.payout.id}/><s-button type="submit" variant="primary">Confirm match</s-button></Form></s-table-cell></s-table-row>)}</s-table-body></s-table>:<s-banner tone="info">No likely matches found in the currently imported records.</s-banner>}
    <s-button href="/app/operations">Open payout and bank import / manual matching</s-button>
   </s-section>
   <s-section heading="Inventory cash intelligence">
