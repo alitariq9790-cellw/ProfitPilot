@@ -25,6 +25,7 @@ export default function App() {
         <s-link href="/app/operations">Operations intelligence</s-link>
         <s-link href="/app/autopilot">Autopilot</s-link>
         <s-link href="/app/customers">Customer intelligence</s-link>
+        <s-link href="/app/customer-risk">Customer risk & returns</s-link>
         <s-link href="/app/marketing">Marketing analytics</s-link>
         <s-link href="/app/attribution">Marketing attribution</s-link>
         <s-link href="/app/ads">Ad platform connections</s-link>
@@ -37,7 +38,6 @@ export default function App() {
   );
 }
 
-// Shopify needs React Router to catch some thrown responses, so that their headers are included in the response.
 export function ErrorBoundary() {
   return boundary.error(useRouteError());
 }
