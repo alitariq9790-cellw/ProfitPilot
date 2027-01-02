@@ -340,7 +340,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         row.forecast30d = forecast30d;
         row.forecastDailyDemand = forecast30d / 30;
         row.daysRemaining = row.forecastDailyDemand > 0 ? row.inventoryPosition / row.forecastDailyDemand : null;
-        row.suggestedReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * row.reorderTargetDays - row.inventoryPosition)) : null;
+        const rawReorder = row.forecastDailyDemand > 0 ? Math.max(0, Math.ceil(row.forecastDailyDemand * row.reorderTargetDays - row.inventoryPosition)) : 0;
+        const multiple = row.supplierOrderMultiple ?? 1;
+        row.suggestedReorder = rawReorder > 0 ? Math.max(row.supplierMinimumOrderQuantity ?? 1, Math.ceil(rawReorder / multiple) * multiple) : 0;
         row.forecastLower = Math.max(0, forecast30d - lowerWidth * ratio);
         row.forecastUpper = forecast30d + upperWidth * ratio;
         aiRefinedVariants++;
@@ -404,6 +406,7 @@ export default function InventoryIntelligence() {
               <s-table-header>Planning range</s-table-header>
               <s-table-header>Demand trend</s-table-header>
               <s-table-header>Estimated days left</s-table-header>
+              <s-table-header>Preferred supplier</s-table-header>
               <s-table-header>Lead time</s-table-header>
               <s-table-header>Safety stock</s-table-header>
               <s-table-header>Reorder point</s-table-header>
@@ -425,7 +428,8 @@ export default function InventoryIntelligence() {
                   <s-table-cell>{row.forecastLower.toFixed(1)}–{row.forecastUpper.toFixed(1)}</s-table-cell>
                   <s-table-cell>{row.demandTrend == null ? "—" : `${row.demandTrend >= 0 ? "+" : ""}${row.demandTrend.toFixed(0)}%`}</s-table-cell>
                   <s-table-cell>{row.daysRemaining == null ? "No recent sales" : `${row.daysRemaining.toFixed(1)} days`}</s-table-cell>
-                  <s-table-cell>{row.hasLeadTimeHistory ? `${row.leadTimeDays} days` : "30d default"}</s-table-cell>
+                  <s-table-cell>{row.supplierName ?? "Not assigned"}</s-table-cell>
+                  <s-table-cell>{row.hasLeadTimeHistory ? `${row.leadTimeDays} days actual` : `${row.leadTimeDays} days estimated`}</s-table-cell>
                   <s-table-cell>{row.safetyStock.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.reorderPoint.toLocaleString()}</s-table-cell>
                   <s-table-cell>{row.suggestedReorder == null ? "Insufficient demand data" : row.suggestedReorder.toLocaleString()}</s-table-cell>
