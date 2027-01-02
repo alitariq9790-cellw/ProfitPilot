@@ -9,7 +9,7 @@ query FulfillmentProfitabilityOrders($after: String, $query: String!) {
   orders(first: 100, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) {
     edges { cursor node {
       id name createdAt
-      currentTotalPriceSet { shopMoney { amount currencyCode } }
+      totalPriceSet { shopMoney { amount currencyCode } }
       totalRefundedSet { shopMoney { amount currencyCode } }
       lineItems(first: 100) { edges { node {
         id title sku quantity currentQuantity
@@ -23,7 +23,7 @@ query FulfillmentProfitabilityOrders($after: String, $query: String!) {
 
 type OrderNode = {
   id: string; name: string; createdAt: string;
-  currentTotalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
+  totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
   totalRefundedSet: { shopMoney: { amount: string; currencyCode: string } };
   lineItems: { edges: { node: { id: string; title: string; sku: string | null; quantity: number; currentQuantity: number; variant: { inventoryItem: { unitCost: { amount: string; currencyCode: string } | null } | null } | null } }[] };
 };
@@ -72,7 +72,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     expensesByOrder.set(expense.orderId, (expensesByOrder.get(expense.orderId) || 0) + Math.max(0, expense.amount));
   }
   const rows = orders.map(order => {
-    const revenue = Number(order.currentTotalPriceSet?.shopMoney?.amount || 0);
+    const revenue = Number(order.totalPriceSet?.shopMoney?.amount || 0);
     const refunded = Number(order.totalRefundedSet?.shopMoney?.amount || 0);
     let cogs = 0, costedUnits = 0, totalUnits = 0;
     for (const edge of order.lineItems.edges) {
@@ -101,7 +101,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       cogs, costedUnits, totalUnits, costCoverage: totalUnits ? costedUnits / totalUnits * 100 : 0,
       shipmentCost, expenseCost, carrierCost, knownContribution,
       carrierSource: shipmentCost && expenseCost ? "Higher of label and linked expense totals (deduplicated)" : shipmentCost ? "Shipping label records" : expenseCost ? "Linked shipping expenses" : "No linked carrier cost",
-      currency: order.currentTotalPriceSet?.shopMoney?.currencyCode || currency,
+      currency: order.totalPriceSet?.shopMoney?.currencyCode || currency,
     };
   }).filter(row => row.currency === currency).sort((a, b) => b.knownContribution - a.knownContribution);
   const totalRevenue = rows.reduce((n, r) => n + r.revenue, 0);
@@ -110,7 +110,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const totalCarrierCost = rows.reduce((n, r) => n + r.carrierCost, 0);
   const totalCostedUnits = rows.reduce((n, r) => n + r.costedUnits, 0);
   const totalUnits = rows.reduce((n, r) => n + r.totalUnits, 0);
-  return { days, currency, rows, capped, scanned: orders.length, totalRevenue, totalRefunds, totalCogs, totalCarrierCost, knownContribution: totalRevenue - totalRefunds - totalCogs - totalCarrierCost, costCoverage: totalUnits ? totalCostedUnits / totalUnits * 100 : 0, ordersWithCarrierCost: rows.filter(r => r.carrierCost > 0).length };
+  return { days, currency, shopSlug: session.shop.replace(/\\.myshopify\\.com$/, ""), rows, capped, scanned: orders.length, totalRevenue, totalRefunds, totalCogs, totalCarrierCost, knownContribution: totalRevenue - totalRefunds - totalCogs - totalCarrierCost, costCoverage: totalUnits ? totalCostedUnits / totalUnits * 100 : 0, ordersWithCarrierCost: rows.filter(r => r.carrierCost > 0).length };
 };
 
 const money = (value: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
@@ -137,7 +137,7 @@ export default function FulfillmentProfitability() {
       {d.rows.length ? <s-table>
         <s-table-header-row><s-table-header>Order</s-table-header><s-table-header>Revenue</s-table-header><s-table-header>Refunds</s-table-header><s-table-header>Product cost</s-table-header><s-table-header>Carrier cost</s-table-header><s-table-header>Known contribution</s-table-header><s-table-header>Cost coverage</s-table-header></s-table-header-row>
         <s-table-body>{d.rows.slice(0,200).map(row => <s-table-row key={row.id}>
-          <s-table-cell><s-link href={`https://admin.shopify.com/store/${new URL("https://" + row.id.split("/")[2]).hostname.split(".")[0]}/orders/${row.id.split("/").pop()}`}>{row.name}</s-link><s-text>{new Date(row.createdAt).toLocaleDateString()}</s-text></s-table-cell>
+          <s-table-cell><s-link href={`https://admin.shopify.com/store/${d.shopSlug}/orders/${row.id.split("/").pop()}`}>{row.name}</s-link><s-text>{new Date(row.createdAt).toLocaleDateString()}</s-text></s-table-cell>
           <s-table-cell>{money(row.revenue,row.currency)}</s-table-cell><s-table-cell>{money(row.refunded,row.currency)}</s-table-cell><s-table-cell>{money(row.cogs,row.currency)}</s-table-cell><s-table-cell>{money(row.carrierCost,row.currency)}<s-text>{row.carrierSource}</s-text></s-table-cell><s-table-cell>{money(row.knownContribution,row.currency)}</s-table-cell><s-table-cell>{row.costCoverage.toFixed(0)}%</s-table-cell>
         </s-table-row>)}</s-table-body>
       </s-table> : <s-banner tone="info">No Shopify orders found in this reporting window.</s-banner>}
