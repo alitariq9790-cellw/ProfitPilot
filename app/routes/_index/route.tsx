@@ -24,7 +24,7 @@ export default function App() {
           <a href="#integrations">Integrations</a>
         </nav>
         <div className={styles.headerActions}>
-          <a className={styles.loginLink} href="/signin">Sign in</a>
+          <a className={styles.signInButton} href="/signin">Sign in</a>
           <a className={styles.loginLink} href="/billing">Plans</a>
           <a className={styles.headerCta} href="/signup">Create account <span>↗</span></a>
         </div>
