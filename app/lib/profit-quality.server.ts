@@ -29,7 +29,19 @@ export function assessProfitDataQuality(input: ProfitQualityInput) {
     && !input.refundDataIncomplete
     && !input.reachedSafetyLimit;
 
+  // A transparent coverage index, not an accounting accuracy rating. Missing
+  // expense completeness is unknown, so the score is deliberately capped.
+  const score = Math.round(
+    (costCoveragePercent ?? 0) * 0.65
+    + (input.refundDataIncomplete ? 0 : 15)
+    + (input.reachedSafetyLimit ? 0 : 10)
+    + (input.expenseCount > 0 ? 10 : 0),
+  );
+  const scoreLabel = score >= 90 ? "Strong source coverage" : score >= 70 ? "Moderate source coverage" : "Needs data review";
+
   return {
+    score,
+    scoreLabel,
     costCoveragePercent,
     knownCostUnits: input.knownCostUnits,
     totalCogsUnits: input.totalCogsUnits,

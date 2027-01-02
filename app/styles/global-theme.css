@@ -1,0 +1,343 @@
+/* ProfitPilot global design system: high-contrast white/navy light theme and readable dark theme. */
+:root{
+  color-scheme:light;
+  --pp-page:#ffffff;
+  --pp-surface:#ffffff;
+  --pp-surface-muted:#f3f6fb;
+  --pp-text:#142b49;
+  --pp-text-muted:#536985;
+  --pp-heading:#102744;
+  --pp-border:#d8e1ed;
+  --pp-link:#244f83;
+  --pp-input:#ffffff;
+  --pp-shadow:0 5px 20px rgba(18,43,73,.06);
+}
+html,body{min-height:100%;background:var(--pp-page);color:var(--pp-text)}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body :is(h1,h2,h3,h4,h5,h6,strong,b,label,legend,th){color:var(--pp-heading)}
+body :is(p,small,span,li,dt,dd,figcaption,td){color:inherit}
+body a{color:var(--pp-link)}
+body :is(input,textarea,select){background:var(--pp-input);color:var(--pp-text);border-color:var(--pp-border)}
+body :is(button){color:var(--pp-text)}
+/* Apply a consistent white/navy canvas to route-level page wrappers and common surfaces. */
+body [class*="page"],body [class*="Page"],body [class*="layout"],body [class*="Layout"],body [class*="workspace"],body [class*="Workspace"],body [class*="shell"],body [class*="Shell"]{
+  background-color:var(--pp-page);color:var(--pp-text)
+}
+body [class*="card"],body [class*="Card"],body [class*="panel"],body [class*="Panel"],body [class*="metric"],body [class*="Metric"],body [class*="feature"],body [class*="Feature"],body [class*="table"],body [class*="Table"],body [class*="callout"],body [class*="Callout"]{
+  color:var(--pp-text);border-color:var(--pp-border)
+}
+body :is(th){background:var(--pp-surface-muted);color:#405875}
+body :is(td){border-color:#e5ebf3;color:#29415f}
+body :is(hr){border-color:var(--pp-border)}
+body :is(input,textarea,select):focus-visible,body :is(button,a):focus-visible{outline-color:#7399c9}
+body :is(.muted,.subtle,.secondary,.description,.caption,.helperText){color:var(--pp-text-muted)}
+/* Login, signup, pricing and public pages also use the light palette. */
+body [class*="page"] :is(.card,.panel),body [class*="Page"] :is(.card,.panel){background:#fff;color:var(--pp-text);border-color:var(--pp-border);box-shadow:var(--pp-shadow)}
+.theme-global-toggle{position:fixed;right:18px;bottom:18px;z-index:9999;display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 15px;border:1px solid #cbd5e3;border-radius:999px;background:#fff;color:#193456;font:700 12px/1 Inter,system-ui,sans-serif;box-shadow:0 5px 22px rgba(12,31,58,.18);cursor:pointer}
+.theme-global-toggle:hover{transform:translateY(-1px);box-shadow:0 8px 26px rgba(12,31,58,.22)}
+.theme-global-toggle:focus-visible{outline:3px solid #78a5e5;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){.theme-global-toggle{transition:transform .15s ease,box-shadow .15s ease}}
+
+/* Dark mode: explicit text, controls, surfaces and semantic status colors for legibility. */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --pp-page:#0b1424;
+  --pp-surface:#111e32;
+  --pp-surface-muted:#1a2a42;
+  --pp-text:#e2eaf5;
+  --pp-text-muted:#b0bfd3;
+  --pp-heading:#f2f6fc;
+  --pp-border:#344966;
+  --pp-link:#a9c7f5;
+  --pp-input:#111e32;
+  --pp-shadow:0 6px 22px rgba(0,0,0,.2);
+  background:var(--pp-page)
+}
+html[data-theme="dark"] body{background:var(--pp-page)!important;color:var(--pp-text)!important}
+html[data-theme="dark"] body :is(h1,h2,h3,h4,h5,h6,strong,b,label,legend,th){color:var(--pp-heading)!important}
+html[data-theme="dark"] body :is(p,small,span,li,dt,dd,figcaption,td){color:inherit}
+html[data-theme="dark"] body a{color:var(--pp-link)}
+html[data-theme="dark"] body :is(input,textarea,select){background:var(--pp-input)!important;color:var(--pp-text)!important;border-color:var(--pp-border)!important}
+html[data-theme="dark"] body :is(button){color:var(--pp-text)}
+html[data-theme="dark"] body [class*="page"],html[data-theme="dark"] body [class*="Page"],html[data-theme="dark"] body [class*="layout"],html[data-theme="dark"] body [class*="Layout"],html[data-theme="dark"] body [class*="workspace"],html[data-theme="dark"] body [class*="Workspace"],html[data-theme="dark"] body [class*="shell"],html[data-theme="dark"] body [class*="Shell"]{
+  background-color:var(--pp-page)!important;color:var(--pp-text)!important
+}
+html[data-theme="dark"] body [class*="card"],html[data-theme="dark"] body [class*="Card"],html[data-theme="dark"] body [class*="panel"],html[data-theme="dark"] body [class*="Panel"],html[data-theme="dark"] body [class*="metric"],html[data-theme="dark"] body [class*="Metric"],html[data-theme="dark"] body [class*="feature"],html[data-theme="dark"] body [class*="Feature"],html[data-theme="dark"] body [class*="table"],html[data-theme="dark"] body [class*="Table"],html[data-theme="dark"] body [class*="callout"],html[data-theme="dark"] body [class*="Callout"]{
+  background-color:var(--pp-surface)!important;border-color:var(--pp-border)!important;color:var(--pp-text)!important;box-shadow:var(--pp-shadow)
+}
+html[data-theme="dark"] body [class*="nav"],html[data-theme="dark"] body [class*="Nav"],html[data-theme="dark"] body [class*="header"],html[data-theme="dark"] body [class*="Header"],html[data-theme="dark"] body [class*="footer"],html[data-theme="dark"] body [class*="Footer"]{
+  background-color:#0f1b2e!important;color:var(--pp-text)!important;border-color:#2a3d59!important
+}
+html[data-theme="dark"] body :is(th){background:var(--pp-surface-muted)!important;color:#c8d8ec!important}
+html[data-theme="dark"] body :is(td){border-color:#293b55!important;color:#dce6f3!important}
+html[data-theme="dark"] body :is(hr){border-color:#2a3d59!important}
+html[data-theme="dark"] body :is(.muted,.subtle,.secondary,.description,.caption,.helperText){color:var(--pp-text-muted)!important}
+html[data-theme="dark"] body :is(.positive,.success,.statusGood){color:#9be0c1!important}
+html[data-theme="dark"] body :is(.warning,.error,.statusWarn){color:#f1d18e!important}
+html[data-theme="dark"] .theme-global-toggle{background:#1a2b45;color:#f0f5fc;border-color:#466184}
+
+
+/* Unified ProfitPilot page polish: consistent white canvas, navy typography and blue actions. */
+:root{--pp-accent:#1d5b96;--pp-accent-strong:#173e70;--pp-accent-soft:#edf4fb;--pp-green:#16805e}
+body{margin:0}
+body :is(button,a,input,select,textarea){font-family:inherit}
+body :is(button,a){-webkit-tap-highlight-color:transparent}
+body :is(button,a):focus-visible,body :is(input,select,textarea):focus-visible{outline:3px solid #8bb6e3;outline-offset:3px}
+
+/* Customer sign-in and sign-up */
+body [class*="page__"]{background:#f5f8fc!important;color:#173354!important}
+body [class*="page__"] :is(h1,h2,h3,strong,b,label){color:#142f50!important}
+body [class*="page__"] :is(p,small,span,li){color:inherit}
+body [class*="page__"] [class*="topbar__"],body [class*="page__"] [class*="footer__"]{color:#536985!important}
+body [class*="page__"] [class*="brand__"]{color:#173354!important}
+body [class*="page__"] [class*="brandAccent__"]{color:#2563a6!important}
+body [class*="page__"] [class*="backLink__"],body [class*="page__"] [class*="footer__"] a{color:#315f8e!important}
+body [class*="page__"] [class*="eyebrow__"],body [class*="page__"] [class*="cardEyebrow__"]{color:#245f98!important}
+body [class*="page__"] [class*="story__"]>p,body [class*="page__"] [class*="intro__"]{color:#5c7088!important}
+body [class*="page__"] [class*="features__"] strong{color:#183653!important}
+body [class*="page__"] [class*="features__"] small{color:#61758d!important}
+body [class*="page__"] [class*="card__"]{background:#fff!important;border:1px solid #dce5ef!important;border-radius:18px!important;box-shadow:0 18px 55px rgba(18,43,73,.09)!important;color:#173354!important}
+body [class*="page__"] [class*="cardIcon__"],body [class*="page__"] [class*="brandMark__"]{background:#173e70!important;color:#fff!important}
+body [class*="page__"] [class*="card__"] h2{color:#142f50!important}
+body [class*="page__"] [class*="form__"] label{color:#294568!important}
+body [class*="page__"] [class*="form__"] :is(input,select){background:#fff!important;color:#173354!important;border:1px solid #cbd7e6!important;border-radius:9px!important;min-height:47px}
+body [class*="page__"] [class*="form__"] :is(input,select)::placeholder{color:#8999aa!important}
+body [class*="page__"] [class*="submit__"]{background:#173e70!important;color:#fff!important;border-radius:9px!important;min-height:49px;box-shadow:0 7px 18px rgba(23,62,112,.16)}
+body [class*="page__"] [class*="submit__"]:hover{background:#24588d!important}
+body [class*="page__"] [class*="secondary__"]{background:#f7faff!important;border:1px solid #d6e1ed!important;color:#244f83!important}
+body [class*="page__"] [class*="footnote__"]{color:#687d94!important}
+body [class*="page__"] [class*="planCard__"]>div{background:#f7faff!important;border:1px solid #d8e3ef!important}
+body [class*="page__"] [class*="planCard__"]>div+div{background:#edf4fb!important;border-color:#9bb8d8!important}
+body [class*="page__"] [class*="planCard__"] strong{color:#173e70!important}
+body [class*="page__"] [class*="planCard__"] p{color:#60758d!important}
+
+/* Demo workspace uses the same brand system, not a separate dark visual theme. */
+body [class*="workspace__"],body [class*="workspace__"] *{color:#173354}
+body [class*="workspace__"]{background:#f5f8fc!important;color:#173354!important}
+body [class*="workspace__"] [class*="brand__"]{color:#173354!important}
+body [class*="workspace__"] [class*="brand__"] span:last-child{color:#2563a6!important}
+body [class*="workspace__"] [class*="plan__"],body [class*="workspace__"] [class*="liveBadge__"]{background:#edf4fb!important;color:#24588c!important;border:1px solid #d6e3f0}
+body [class*="workspace__"] [class*="email__"],body [class*="workspace__"] [class*="dashIntro__"]>p{color:#647991!important}
+body [class*="workspace__"] [class*="metric__"],body [class*="workspace__"] [class*="panel__"],body [class*="workspace__"] [class*="tableWrap__"],body [class*="workspace__"] [class*="alertCard__"],body [class*="workspace__"] [class*="exploreCard__"]{background:#fff!important;border:1px solid #dce5ef!important;border-radius:13px!important;box-shadow:0 8px 24px rgba(18,43,73,.05)}
+body [class*="workspace__"] [class*="metric__"] :is(span,small),body [class*="workspace__"] [class*="panel__"] :is(p,small),body [class*="workspace__"] [class*="alertCard__"] p{color:#647991!important}
+body [class*="workspace__"] [class*="metric__"] strong,body [class*="workspace__"] [class*="panel__"] h2,body [class*="workspace__"] [class*="panel__"] h3{color:#173354!important}
+body [class*="workspace__"] [class*="demoNav__"]{background:rgba(245,248,252,.96)!important;border-color:#dce5ef!important}
+body [class*="workspace__"] [class*="demoNav__"] a{background:#fff!important;border-color:#d8e3ef!important;color:#315f8e!important}
+body [class*="workspace__"] [class*="demoNav__"] a:hover{background:#edf4fb!important;border-color:#8eafd2!important}
+body [class*="workspace__"] [class*="demoNotice__"],body [class*="workspace__"] [class*="warning__"]{background:#edf4fb!important;border-color:#c9d9ea!important;color:#31577f!important}
+body [class*="workspace__"] [class*="logout__"]{background:#fff!important;border-color:#cbd7e6!important;color:#315f8e!important}
+body [class*="workspace__"] [class*="tableWrap__"]{overflow-x:auto}
+body [class*="workspace__"] [class*="dataTable__"] th{background:#f0f4f9!important;color:#536985!important}
+body [class*="workspace__"] [class*="dataTable__"] td{border-color:#e5ebf3!important;color:#29415f!important}
+body [class*="workspace__"] [class*="statusGood__"]{background:#e8f6ef!important;color:#16734f!important}
+body [class*="workspace__"] [class*="statusWarn__"]{background:#fff5df!important;color:#875b12!important}
+body [class*="workspace__"] [class*="exploreCard__"]{color:#173354!important}
+body [class*="workspace__"] [class*="exploreCard__"]:hover{background:#f7faff!important;border-color:#9bb8d8!important}
+
+/* Billing and manual administration pages */
+body main[style*="background: rgb(255, 255, 255)"],body main[style*="background: #ffffff"]{background:#f5f8fc!important;color:#173354!important}
+body main[style*="background: rgb(255, 255, 255)"] h1,body main[style*="background: #ffffff"] h1{color:#142f50!important;letter-spacing:-1.5px}
+body main[style*="background: rgb(255, 255, 255)"] section,body main[style*="background: #ffffff"] section{box-shadow:0 8px 24px rgba(18,43,73,.05)}
+@media(max-width:760px){
+  body [class*="page__"] [class*="layout__"]{grid-template-columns:minmax(0,1fr)!important;gap:28px!important;padding:42px 0!important}
+  body [class*="page__"] [class*="card__"]{padding:23px 19px!important}
+  body [class*="workspace__"] [class*="metrics__"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@media(max-width:390px){
+  body [class*="workspace__"] [class*="metrics__"]{grid-template-columns:1fr 1fr!important}
+}
+
+
+/* Screenshot-driven mobile fixes: contain form controls and keep account pages high-contrast
+   even when the visitor's saved global preference is dark mode. */
+*,*::before,*::after{box-sizing:border-box}
+html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
+body [class*="page_"]{min-width:0;width:100%}
+body [class*="page_"] [class*="layout_"]{min-width:0;width:100%}
+body [class*="page_"] [class*="card_"]{min-width:0;width:100%}
+body [class*="page_"] [class*="form_"]{min-width:0;width:100%}
+body [class*="page_"] [class*="form_"] input,
+body [class*="page_"] [class*="form_"] select,
+body [class*="page_"] [class*="form_"] button{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+body [class*="page_"] [class*="planCard_"]{min-width:0}
+body [class*="page_"] [class*="planCard_"]>div{min-width:0}
+@media(max-width:760px){
+ body [class*="page_"]{padding-left:16px!important;padding-right:16px!important}
+ body [class*="page_"] [class*="layout_"]{grid-template-columns:minmax(0,1fr)!important;max-width:520px!important;margin-left:auto!important;margin-right:auto!important}
+ body [class*="page_"] [class*="card_"]{padding:24px 20px!important}
+ body [class*="page_"] [class*="story_"] h1{font-size:clamp(42px,12vw,56px)!important;letter-spacing:-2px!important}
+}
+/* Sign-up and sign-in remain light surfaces regardless of the dashboard theme preference. */
+html[data-theme="dark"] body main[class*="page_"]{
+ background:#f5f8fc!important;color:#173354!important
+}
+html[data-theme="dark"] body main[class*="page_"] :is(h1,h2,h3,strong,b,label){
+ color:#173354!important
+}
+html[data-theme="dark"] body main[class*="page_"] :is(p,small,span,li){color:inherit}
+html[data-theme="dark"] body main[class*="page_"] [class*="story_"]>p,
+html[data-theme="dark"] body main[class*="page_"] [class*="intro_"]{color:#536985!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="features_"] strong{color:#183653!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="features_"] small{color:#61758d!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="card_"]{
+ background:#fff!important;color:#173354!important;border-color:#dce5ef!important
+}
+html[data-theme="dark"] body main[class*="page_"] [class*="form_"] label{color:#294568!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="form_"] :is(input,select){
+ background:#fff!important;color:#173354!important;border:1px solid #cbd7e6!important
+}
+html[data-theme="dark"] body main[class*="page_"] [class*="form_"] input::placeholder{color:#8999aa!important;opacity:1}
+html[data-theme="dark"] body main[class*="page_"] [class*="submit_"]{background:#173e70!important;color:#fff!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="planCard_"] strong{color:#173e70!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="planCard_"] p{color:#60758d!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="footnote_"]{color:#687d94!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="secondary_"]{background:#f7faff!important;color:#244f83!important;border-color:#d6e1ed!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="brand_"]{color:#173354!important}
+html[data-theme="dark"] body main[class*="page_"] [class*="backLink_"],
+html[data-theme="dark"] body main[class*="page_"] [class*="footer_"] a{color:#315f8e!important}
+
+/* Shopify connection screen: readable labels and heading in either saved theme. */
+body main.shopifySetupPage{background:#f5f8fc!important;color:#173354!important;min-height:100vh}
+body main.shopifySetupPage>section{width:100%;max-width:560px;margin:0 auto;padding:clamp(22px,5vw,36px);background:#fff!important;color:#173354!important;border:1px solid #d8e1ed;border-radius:18px;box-shadow:0 18px 60px rgba(20,50,85,.08)}
+body main.shopifySetupPage h1{color:#173354!important;font-size:clamp(29px,7vw,36px)!important;line-height:1.18!important;letter-spacing:-.8px}
+body main.shopifySetupPage p{color:#536985!important}
+body main.shopifySetupPage p:first-of-type{color:#315f8e!important}
+body main.shopifySetupPage label{color:#294568!important}
+body main.shopifySetupPage input{width:100%;max-width:100%;min-width:0;min-height:54px;padding:14px;box-sizing:border-box;background:#fff!important;color:#173354!important;border:1px solid #cbd7e6!important;border-radius:10px}
+body main.shopifySetupPage input::placeholder{color:#8999aa!important;opacity:1}
+body main.shopifySetupPage button{width:100%;min-height:54px;padding:14px;background:#173e70!important;color:#fff!important;border-radius:10px}
+body main.shopifySetupPage a{color:#315f8e!important}
+html[data-theme="dark"] body main.shopifySetupPage{background:#f5f8fc!important;color:#173354!important}
+html[data-theme="dark"] body main.shopifySetupPage>section{background:#fff!important;color:#173354!important}
+html[data-theme="dark"] body main.shopifySetupPage :is(h1,h2,h3,strong,b,label){color:#173354!important}
+html[data-theme="dark"] body main.shopifySetupPage p{color:#536985!important}
+html[data-theme="dark"] body main.shopifySetupPage input{background:#fff!important;color:#173354!important;border-color:#cbd7e6!important}
+html[data-theme="dark"] body main.shopifySetupPage button{background:#173e70!important;color:#fff!important}
+@media(max-width:600px){
+ body main.shopifySetupPage{padding:28px 14px!important}
+ body main.shopifySetupPage>section{padding:24px 20px!important}
+}
+
+
+/* Accessible dark theme pass — overrides legacy page-specific light/dark rules consistently. */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --pp-page:#0b1424;
+  --pp-surface:#132238;
+  --pp-surface-muted:#1b2d46;
+  --pp-text:#e8eef7;
+  --pp-text-muted:#b8c6d9;
+  --pp-heading:#f7f9fd;
+  --pp-border:#354b68;
+  --pp-link:#a9c9fa;
+  --pp-input:#101d30;
+  --pp-shadow:0 8px 28px rgba(0,0,0,.28);
+}
+html[data-theme="dark"] body,
+html[data-theme="dark"] body main,
+html[data-theme="dark"] body [class*="page_"],
+html[data-theme="dark"] body [class*="Page_"],
+html[data-theme="dark"] body [class*="layout_"],
+html[data-theme="dark"] body [class*="Layout_"],
+html[data-theme="dark"] body [class*="shell_"],
+html[data-theme="dark"] body [class*="Shell_"],
+html[data-theme="dark"] body [class*="workspace_"],
+html[data-theme="dark"] body [class*="Workspace_"]{
+  background-color:var(--pp-page)!important;
+  color:var(--pp-text)!important;
+}
+html[data-theme="dark"] body :is(h1,h2,h3,h4,h5,h6,strong,b,label,legend,th),
+html[data-theme="dark"] body [class*="page_"] :is(h1,h2,h3,h4,h5,h6,strong,b,label),
+html[data-theme="dark"] body [class*="workspace_"] :is(h1,h2,h3,h4,h5,h6,strong,b,label){
+  color:var(--pp-heading)!important;
+}
+html[data-theme="dark"] body :is(p,small,span,li,dt,dd,figcaption,td),
+html[data-theme="dark"] body [class*="page_"] :is(p,small,span,li),
+html[data-theme="dark"] body [class*="workspace_"] :is(p,small,span,li){
+  color:var(--pp-text)!important;
+}
+html[data-theme="dark"] body :is(.muted,.subtle,.secondary,.description,.caption,.helperText),
+html[data-theme="dark"] body [class*="page_"] :is(.intro_,.footnote_,.story_>p,.features_ small),
+html[data-theme="dark"] body [class*="workspace_"] :is(.email_,.dashIntro_>p){
+  color:var(--pp-text-muted)!important;
+}
+html[data-theme="dark"] body a{color:var(--pp-link)}
+html[data-theme="dark"] body :is(input,textarea,select){
+  background:var(--pp-input)!important;color:var(--pp-text)!important;
+  border-color:var(--pp-border)!important;
+}
+html[data-theme="dark"] body :is(input,textarea,select)::placeholder{color:#9aabc2!important;opacity:1}
+html[data-theme="dark"] body [class*="card_"],
+html[data-theme="dark"] body [class*="Card_"],
+html[data-theme="dark"] body [class*="panel_"],
+html[data-theme="dark"] body [class*="Panel_"],
+html[data-theme="dark"] body [class*="metric_"],
+html[data-theme="dark"] body [class*="Metric_"],
+html[data-theme="dark"] body [class*="tableWrap_"],
+html[data-theme="dark"] body [class*="exploreCard_"]{
+  background:var(--pp-surface)!important;
+  color:var(--pp-text)!important;
+  border-color:var(--pp-border)!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"]>div{
+  background:#172a43!important;border:1px solid #405875!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"]>div+div{
+  background:#1d3554!important;border-color:#7397c5!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"] :is(span,strong){
+  color:#f4f7fc!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"] p,
+html[data-theme="dark"] body [class*="page_"] [class*="planCard_"] strong small{
+  color:#c1cee0!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="submit_"],
+html[data-theme="dark"] body [class*="workspace_"] [class*="primary_"]{
+  background:#8db8f0!important;color:#10223b!important;border-color:#8db8f0!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="secondary_"]{
+  background:#1a2b43!important;color:#dce9fb!important;border-color:#405875!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="demoNav_"] a{
+  background:#172a43!important;color:#dce9fb!important;border-color:#405875!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="dataTable_"] :is(th,td){
+  background:#132238!important;color:#e1eaf6!important;border-color:#354b68!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="statusGood_"]{
+  background:#123b32!important;color:#a8ebcf!important;
+}
+html[data-theme="dark"] body [class*="workspace_"] [class*="statusWarn_"]{
+  background:#473719!important;color:#ffe0a0!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="brand_"],
+html[data-theme="dark"] body [class*="page_"] [class*="backLink_"],
+html[data-theme="dark"] body [class*="page_"] [class*="footer_"] a{
+  color:#d5e4fa!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="brandAccent_"],
+html[data-theme="dark"] body [class*="page_"] [class*="story_"] h1 span{
+  color:#9fc4fa!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="features_"] b{color:#a9c9fa!important}
+html[data-theme="dark"] body [class*="page_"] [class*="features_"] small{color:#b8c6d9!important}
+html[data-theme="dark"] body [class*="page_"] [class*="cardIcon_"],
+html[data-theme="dark"] body [class*="page_"] [class*="brandMark_"]{
+  background:#8db8f0!important;color:#10223b!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="cardEyebrow_"],
+html[data-theme="dark"] body [class*="page_"] [class*="eyebrow_"]{color:#a9c9fa!important}
+html[data-theme="dark"] body [class*="page_"] [class*="form_"] label{color:#e2eaf5!important}
+html[data-theme="dark"] body [class*="page_"] [class*="form_"] input,
+html[data-theme="dark"] body [class*="page_"] [class*="form_"] select{
+  background:#101d30!important;color:#f2f6fc!important;border-color:#405875!important;
+}
+html[data-theme="dark"] body [class*="page_"] [class*="submit_"]{color:#10223b!important}
+html[data-theme="dark"] .theme-global-toggle{
+  background:#1a2b45!important;color:#f4f7fc!important;border-color:#466184!important;
+}
+html[data-theme="dark"] body :is(button,a):focus-visible,
+html[data-theme="dark"] body :is(input,select,textarea):focus-visible{
+  outline:3px solid #8db8f0!important;outline-offset:3px;
+}

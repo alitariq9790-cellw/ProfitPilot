@@ -98,6 +98,12 @@ function amount(money?: Money | null) {
   return Number.isFinite(value) ? value : 0;
 }
 
+function categoryTotal(expenses: Array<{ category: string; amount: number }>, terms: string[]) {
+  return expenses
+    .filter((expense) => terms.some((term) => expense.category.trim().toLowerCase().includes(term)))
+    .reduce((sum, expense) => sum + expense.amount, 0);
+}
+
 async function graphQL<T>(admin: any, query: string, variables: Record<string, unknown>) {
   const response = await admin.graphql(query, { variables });
   const body = (await response.json()) as GraphQLResult<T>;
@@ -116,8 +122,8 @@ async function getAllOrders(admin: any, query: string) {
   const maxOrders = 10000;
 
   while (hasNextPage && orders.length < maxOrders) {
-    const data = await graphQL<any>(admin, ORDER_QUERY, { query, after });
-    const connection = data.orders;
+    const data: any = await graphQL<any>(admin, ORDER_QUERY, { query, after });
+    const connection: any = data.orders;
     const edges = connection?.edges ?? [];
     for (const edge of edges) {
       const order = edge.node;
@@ -165,8 +171,8 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
   ]);
 
   const orders = orderResult.orders;
-  const expenses = allExpenses.filter((expense) => expense.incurredAt >= since);
-  const previousExpenses = allExpenses.filter((expense) => expense.incurredAt < since);
+  let expenses = allExpenses.filter((expense) => expense.incurredAt >= since);
+  let previousExpenses = allExpenses.filter((expense) => expense.incurredAt < since);
 
   // Persist the first observed unit cost per order line. New orders are also
   // captured by the orders/create webhook; this path backfills older orders.
@@ -219,6 +225,11 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
   } catch {
     // Keep the currency reported by the orders if the shop query is unavailable.
   }
+  // Exclude explicitly foreign-currency expenses from store-currency profit
+  // totals until a verified FX conversion is available. Legacy/manual rows
+  // without a currency continue to be treated as store currency.
+  expenses = expenses.filter((expense) => !expense.currencyCode || expense.currencyCode === currency);
+  previousExpenses = previousExpenses.filter((expense) => !expense.currencyCode || expense.currencyCode === currency);
   let revenue = 0;
   let grossProductSales = 0;
   let shopifySubtotalBenchmark = 0;
@@ -233,6 +244,10 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
   let skippedCancelledOrders = 0;
   let refundDataIncomplete = false;
   const productMap = new Map<string, ProductTotals>();
+  const orderContributionRows: Array<{
+    id: string; name: string; createdAt: string; revenue: number; shippingRevenue: number;
+    cogs: number; missingCostUnits: number; linkedShippingCost: number;
+  }> = [];
 
   for (const order of orders) {
     // Cancelled orders should not contribute sales or cost of goods sold.
@@ -255,10 +270,17 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
     const refundedByLine = refundReconciliation.refundedByLine;
     const nonRestockedRefundQtyByLine = refundReconciliation.nonRestockedRefundQtyByLine;
     const refundedShippingForOrder = refundReconciliation.refundedShipping;
+    let orderNetRevenue = 0;
+    let orderShippingRevenue = 0;
+    let orderCogs = 0;
+    let orderMissingCostUnits = 0;
     for (const edge of order.shippingLines?.edges ?? []) {
-      shippingRevenue += amount(edge.node.discountedPriceSet?.shopMoney);
+      const lineShipping = amount(edge.node.discountedPriceSet?.shopMoney);
+      shippingRevenue += lineShipping;
+      orderShippingRevenue += lineShipping;
     }
     shippingRevenue -= refundedShippingForOrder;
+    orderShippingRevenue = Math.max(0, orderShippingRevenue - refundedShippingForOrder);
 
     for (const line of order.allLineItems as any[]) {
       const soldQuantity = Number(line.quantity ?? 0);
@@ -289,20 +311,32 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
         units: 0,
         missingCostUnits: 0,
       };
-      item.revenue += Math.max(0, lineRevenue - (refundedByLine.get(line.id) ?? 0));
+      const netLineRevenue = Math.max(0, lineRevenue - (refundedByLine.get(line.id) ?? 0));
+      item.revenue += netLineRevenue;
+      orderNetRevenue += netLineRevenue;
       item.units += quantity;
       if (unitCost != null) {
         const lineCost = unitCost * cogsQuantity;
         item.cost += lineCost;
+        orderCogs += lineCost;
         cogs += lineCost;
         knownCostUnits += cogsQuantity;
       } else {
         item.missingCostUnits += cogsQuantity;
+        orderMissingCostUnits += cogsQuantity;
         missingCostUnits += cogsQuantity;
         missingCostLines += 1;
       }
       productMap.set(key, item);
     }
+    const linkedShippingCost = expenses
+      .filter((expense) => expense.orderId === order.id && isShippingExpenseCategory(expense.category))
+      .reduce((sum, expense) => sum + expense.amount, 0);
+    orderContributionRows.push({
+      id: String(order.id), name: String(order.name ?? order.id), createdAt: String(order.createdAt),
+      revenue: orderNetRevenue, shippingRevenue: orderShippingRevenue, cogs: orderCogs,
+      missingCostUnits: orderMissingCostUnits, linkedShippingCost,
+    });
   }
 
   revenue = Math.max(0, Array.from(productMap.values()).reduce((sum, item) => sum + item.revenue, 0));
@@ -329,16 +363,28 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
     .sort((a, b) => b.amount - a.amount);
 
   const estimatedProfit = revenue + shippingRevenue - cogs - expenseTotal;
+  const paymentFeeCategories = ["payment", "processing", "gateway"];
+  const isPaymentFee = (category: string) => paymentFeeCategories.some((name) => category.trim().toLowerCase().includes(name));
+  const unlinkedPaymentFees = expenses.filter((expense) => !expense.orderId && isPaymentFee(expense.category)).reduce((sum, expense) => sum + expense.amount, 0);
+  const orderAdAllocationPool = adSpend;
+  const orderPaymentFeeAllocationPool = unlinkedPaymentFees;
+  const orderContributions = orderContributionRows.map((order) => {
+    const revenueShare = revenue > 0 ? order.revenue / revenue : 0;
+    const directPaymentFees = expenses.filter((expense) => expense.orderId === order.id && isPaymentFee(expense.category)).reduce((sum, expense) => sum + expense.amount, 0);
+    const allocatedAdvertising = orderAdAllocationPool * revenueShare;
+    const allocatedPaymentFees = orderPaymentFeeAllocationPool * revenueShare;
+    const contribution = order.revenue + order.shippingRevenue - order.cogs - order.linkedShippingCost - directPaymentFees - allocatedAdvertising - allocatedPaymentFees;
+    return {
+      ...order, directPaymentFees, allocatedAdvertising, allocatedPaymentFees, contribution,
+      margin: order.revenue > 0 ? contribution / order.revenue * 100 : null,
+      costComplete: order.missingCostUnits === 0,
+    };
+  }).sort((left, right) => right.contribution - left.contribution);
   const products = allocateProductProfit(Array.from(productMap.values()), {
     revenue, shippingRevenue, expenses: expenseTotal,
   });
-  const shippingFeeCategories = ["shipping", "fulfillment", "fulfilment"];
-  const paymentFeeCategories = ["payment", "processing", "gateway"];
-  const categoryTotal = (items: typeof expenses, names: string[]) => items
-    .filter((item) => names.some((name) => item.category.trim().toLowerCase().includes(name)))
-    .reduce((sum, item) => sum + item.amount, 0);
-  const currentShippingFees = categoryTotal(expenses, shippingFeeCategories);
-  const previousShippingFees = categoryTotal(previousExpenses, shippingFeeCategories);
+  const currentShippingFees = expenses.filter((item) => isShippingExpenseCategory(item.category)).reduce((sum, item) => sum + item.amount, 0);
+  const previousShippingFees = previousExpenses.filter((item) => isShippingExpenseCategory(item.category)).reduce((sum, item) => sum + item.amount, 0);
   const currentPaymentFees = categoryTotal(expenses, paymentFeeCategories);
   const previousPaymentFees = categoryTotal(previousExpenses, paymentFeeCategories);
   const storeMargin = revenue > 0 ? estimatedProfit / revenue * 100 : 0;
@@ -365,6 +411,12 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
       shippingFees: currentShippingFees, paymentFees: currentPaymentFees,
       refundRate: grossProductSales > 0 ? refundedProductSales / grossProductSales : 0,
     },
+  });
+  const trendSnapshots = await prisma.profitTrendSnapshot.findMany({
+    where: { shop, rangeDays: Number(range) },
+    orderBy: { snapshotDate: "desc" },
+    take: 14,
+    select: { snapshotDate: true, revenue: true, estimatedProfit: true, margin: true, shippingFees: true, paymentFees: true, refundRate: true },
   });
   const recordedExpenseCount = expenses.length + (metaAdSpend > 0 ? 1 : 0);
   const profitDataQuality = assessProfitDataQuality({
@@ -460,12 +512,15 @@ async function computeProfitSnapshot(admin: any, shop: string, range: ProfitRang
     estimatedProfit,
     storeMargin,
     previousStoreMargin: previousSnapshot?.margin ?? null,
+    trendSnapshots: trendSnapshots.reverse().map((item) => ({ ...item, snapshotDate: item.snapshotDate.toISOString() })),
     currentShippingFees,
     previousShippingFees,
     currentPaymentFees,
     previousPaymentFees,
     currency,
     products,
+    orderContributions,
+    orderContributionMethod: "Order contribution includes net product sales, customer-paid shipping after refunds, known line COGS, order-linked shipping charges, directly linked payment fees, and revenue-share allocations of advertising and unlinked payment fees. It excludes unlinked overhead and other operating expenses; missing COGS makes the order estimate incomplete.",
     missingCostLines,
     missingCostUnits,
     totalCogsUnits,
@@ -499,6 +554,12 @@ function restoreSnapshotDates(payload: any) {
  * A database lease ensures only one request refreshes a cold/expired key.
  * Existing stale data is served while a refresh is in progress.
  */
+const isShippingExpenseCategory = (category: string) => {
+  const normalized = category.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  return ["shipping", "ship", "freight", "postage", "delivery", "carrier", "fulfillment", "fulfilment"]
+    .some((term) => normalized.includes(term));
+};
+
 export async function getProfitSnapshot(admin: any, shop: string, range: ProfitRange = "30") {
   const cacheKey = `${shop}:${range}`;
   const now = new Date();

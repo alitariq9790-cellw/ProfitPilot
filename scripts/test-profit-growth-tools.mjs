@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {calculateLandedUnitCost,compareSupplierCosts,recommendProfitFirstAdBudget,simulateMarketExpansion} from "../app/lib/profit-growth-tools.server.ts";
+const base={supplier:"A",reference:"1",currency:"USD",sku:"S",title:"Item",quantity:10,unitCost:5,freight:20,duties:10,otherCosts:0,orderSubtotal:50};
+assert.equal(calculateLandedUnitCost(base).landedUnitCost,8);
+const ranked=compareSupplierCosts([base,{...base,supplier:"B",unitCost:4,freight:0,duties:0,orderSubtotal:40}]);
+assert.equal(ranked[0].supplier,"B");
+const budget=recommendProfitFirstAdBudget({revenue:10000,cogs:3000,shippingFees:500,paymentFees:300,otherOperatingExpenses:0,currentAdSpend:5000,targetProfitMarginPercent:20});
+assert.equal(budget.maximumAffordableAdSpend,4200);assert.equal(budget.status,"reduce");assert.ok(Math.abs(budget.breakEvenRoas-10000/6200)<1e-10);
+const market=simulateMarketExpansion({sellingPrice:100,discountPercent:10,landedUnitCost:30,fulfillmentCost:8,paymentFeePercent:3,returnRatePercent:5,importDutyPercent:10,nonRecoverableTaxPercent:2,fxBufferPercent:1,targetProfitMarginPercent:20});
+assert.equal(market.expectedCollectedRevenue,85.5);assert.equal(market.duties,3);assert.equal(market.meetsTarget,true);
+assert.throws(()=>calculateLandedUnitCost({...base,quantity:0}),/invalid/);
+assert.throws(()=>simulateMarketExpansion({sellingPrice:0,discountPercent:0,landedUnitCost:0,fulfillmentCost:0,paymentFeePercent:0,returnRatePercent:0,importDutyPercent:0,nonRecoverableTaxPercent:0,fxBufferPercent:0,targetProfitMarginPercent:0}),/invalid/);
+console.log("Profit growth tools regression tests passed.");

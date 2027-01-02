@@ -25,7 +25,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const formData = await request.formData();
   const intent = String(formData.get("intent") ?? "create");
 
@@ -33,6 +33,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const id = String(formData.get("id") ?? "");
     await prisma.expense.deleteMany({ where: { id, shop: session.shop } });
     return { success: true, message: "Expense deleted." };
+  }
+
+  let currency = "USD";
+  try {
+    const response = await admin.graphql(`#graphql query ExpenseActionShopCurrency { shop { currencyCode } }`);
+    const body = await response.json();
+    currency = body.data?.shop?.currencyCode ?? currency;
+  } catch {
+    return { success: false, message: "Could not verify the Shopify store currency. Please retry." };
   }
 
   const description = String(formData.get("description") ?? "").trim();
@@ -44,13 +53,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { success: false, message: "Enter a description and a valid positive amount." };
   }
 
-  const incurredAt = dateValue ? new Date(`${dateValue}T12:00:00`) : new Date();
-  if (Number.isNaN(incurredAt.getTime())) {
-    return { success: false, message: "Enter a valid expense date." };
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  const incurredAt = dateValue ? new Date(`${dateValue}T12:00:00.000Z`) : new Date();
+  if (dateValue && (!datePattern.test(dateValue) || Number.isNaN(incurredAt.getTime()) || incurredAt.toISOString().slice(0, 10) !== dateValue)) {
+    return { success: false, message: "Enter a real calendar date in YYYY-MM-DD format." };
   }
 
   await prisma.expense.create({
-    data: { shop: session.shop, description, category, amount, incurredAt },
+    data: { shop: session.shop, description, category, amount, incurredAt, currencyCode: currency },
   });
   return { success: true, message: "Expense saved." };
 };
@@ -62,7 +72,9 @@ function money(value: number, currency: string) {
 export default function ExpensesPage() {
   const { expenses, currency } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const storeCurrencyExpenses = expenses.filter((expense) => !expense.currencyCode || expense.currencyCode === currency);
+  const foreignCurrencyExpenses = expenses.filter((expense) => expense.currencyCode && expense.currencyCode !== currency);
+  const total = storeCurrencyExpenses.reduce((sum, expense) => sum + expense.amount, 0);
 
   return (
     <s-page heading="Expenses">
@@ -79,14 +91,15 @@ export default function ExpensesPage() {
             <s-select label="Category" name="category" required>
               {categories.map((category) => <s-option key={category} value={category}>{category}</s-option>)}
             </s-select>
-            <s-number-field label={`Amount (${currency})`} name="amount" min="0.01" step="0.01" required />
+            <s-number-field label={`Amount (${currency})`} name="amount" min={0.01} step={0.01} required />
             <s-date-field label="Expense date" name="incurredAt" />
-            <s-button variant="primary" submit>Add expense</s-button>
+            <s-button variant="primary" type="submit">Add expense</s-button>
           </s-stack>
         </Form>
       </s-section>
 
       <s-section heading={`Recorded expenses · ${money(total, currency)}`}>
+        {foreignCurrencyExpenses.length > 0 && <s-banner tone="warning" heading="Foreign-currency expenses excluded">{foreignCurrencyExpenses.length} expense(s) use a different currency and are excluded from the store-currency total. No automatic exchange-rate conversion is applied.</s-banner>}
         {expenses.length === 0 ? (
           <s-paragraph>No expenses have been added yet. Add advertising, shipping, payment fees and other operating costs to improve your profit estimate.</s-paragraph>
         ) : (
@@ -104,12 +117,12 @@ export default function ExpensesPage() {
                   <s-table-cell>{expense.description}</s-table-cell>
                   <s-table-cell>{expense.category}</s-table-cell>
                   <s-table-cell>{expense.incurredAt.toLocaleDateString()}</s-table-cell>
-                  <s-table-cell>{money(expense.amount, currency)}</s-table-cell>
+                  <s-table-cell>{money(expense.amount, expense.currencyCode || currency)}</s-table-cell>
                   <s-table-cell>
                     <Form method="post">
                       <input type="hidden" name="intent" value="delete" />
                       <input type="hidden" name="id" value={expense.id} />
-                      <s-button variant="tertiary" tone="critical" submit>Delete</s-button>
+                      <s-button variant="tertiary" tone="critical" type="submit">Delete</s-button>
                     </Form>
                   </s-table-cell>
                 </s-table-row>
