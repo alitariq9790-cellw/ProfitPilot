@@ -63,7 +63,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const [openPurchaseOrders, historicalPurchaseOrders] = await Promise.all([
     prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received"] } }, select: { lines: { select: { variantId: true, quantity: true, receivedQuantity: true } } } }),
-    prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received", "received"] } }, select: { orderedAt: true, lines: { select: { variantId: true, receipts: { select: { receivedAt: true } } } } } }),
+    prisma.purchaseOrder.findMany({ where: { shop: session.shop, status: { in: ["ordered", "partially_received", "received"] } }, select: { orderedAt: true, supplier: { select: { name: true, leadTimeDays: true, minimumOrderQuantity: true, orderMultiple: true } }, lines: { select: { variantId: true, receipts: { select: { receivedAt: true } } } } } }),
   ]);
   const incomingByVariant = new Map<string, number>();
   for (const po of openPurchaseOrders) for (const line of po.lines) {
@@ -82,6 +82,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     leadTimeSamples.set(line.variantId, samples);
   }
   const leadTimeByVariant = new Map<string, number>();
+  const supplierPolicyByVariant = new Map<string, { name: string; leadTimeDays: number; minimumOrderQuantity: number; orderMultiple: number; orderedAt: Date }>();
+  for (const po of historicalPurchaseOrders) for (const line of po.lines) {
+    if (!line.variantId) continue;
+    const current = supplierPolicyByVariant.get(line.variantId);
+    if (!current || po.orderedAt > current.orderedAt) supplierPolicyByVariant.set(line.variantId, {
+      name: po.supplier.name,
+      leadTimeDays: Math.max(1, Math.min(180, po.supplier.leadTimeDays || 30)),
+      minimumOrderQuantity: Math.max(1, po.supplier.minimumOrderQuantity || 1),
+      orderMultiple: Math.max(1, po.supplier.orderMultiple || 1),
+      orderedAt: po.orderedAt,
+    });
+  }
   for (const [variantId, samples] of leadTimeSamples) {
     samples.sort((a, b) => a - b);
     const middle = Math.floor(samples.length / 2);
@@ -206,7 +218,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const incoming = incomingByVariant.get(variant.id) ?? 0;
       const inventoryPosition = available + incoming;
       const daysRemaining = forecastDailyDemand > 0 ? inventoryPosition / forecastDailyDemand : null;
-      const leadTimeDays = leadTimeByVariant.get(variant.id) ?? 30;
+      const supplierPolicy = supplierPolicyByVariant.get(variant.id);
+      const leadTimeDays = leadTimeByVariant.get(variant.id) ?? supplierPolicy?.leadTimeDays ?? 30;
       // Service-level reorder point: forecast demand through supplier lead time plus
       // 95% one-sided safety stock. Daily volatility is measured from the last 90 days.
       const demandMean = values.slice(-90).reduce((sum, value) => sum + value, 0) / 90;
@@ -227,7 +240,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const orderUpToLevel = reorderPlan.orderUpToLevel;
       const reorderTargetDays = leadTimeDays + reorderPlan.reviewPeriodDays;
       const demandTrend = baseline > 0 ? (recent / baseline - 1) * 100 : null;
-      const suggestedReorder = reorderPlan.suggestedReorder;
+      const rawSuggestedReorder = reorderPlan.suggestedReorder;
+      const orderMultiple = supplierPolicy?.orderMultiple ?? 1;
+      const minimumOrderQuantity = supplierPolicy?.minimumOrderQuantity ?? 1;
+      const suggestedReorder = rawSuggestedReorder > 0
+        ? Math.max(minimumOrderQuantity, Math.ceil(rawSuggestedReorder / orderMultiple) * orderMultiple)
+        : 0;
       const unitCost = variant.inventoryItem?.unitCost?.amount;
       const cost = unitCost == null ? null : Number(unitCost);
       let status = "Healthy";
@@ -252,6 +270,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         forecastDailyDemand,
         leadTimeDays,
         hasLeadTimeHistory: leadTimeByVariant.has(variant.id),
+        supplierName: supplierPolicy?.name ?? null,
+        supplierMinimumOrderQuantity: supplierPolicy?.minimumOrderQuantity ?? null,
+        supplierOrderMultiple: supplierPolicy?.orderMultiple ?? null,
         reorderTargetDays,
         safetyStock,
         reorderPoint,
