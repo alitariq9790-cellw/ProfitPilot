@@ -4,18 +4,21 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getProfitSnapshot } from "../lib/profit.server";
 import prisma from "../db.server";
+import { hasActiveAutomateSubscription, requireAutomateEntitlement } from "../lib/automate-entitlement.server";
 
 const money = (value: number, currency: string) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
+  requireAutomateEntitlement(await hasActiveAutomateSubscription(admin));
   const data = await getProfitSnapshot(admin, session.shop);
   return { ...data, aiConfigured: Boolean(process.env.GEMINI_API_KEY), aiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite" };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
+  requireAutomateEntitlement(await hasActiveAutomateSubscription(admin));
   const form = await request.formData();
   const question = String(form.get("question") ?? "").trim().slice(0, 500);
   if (!question) return { ok: false as const, message: "Enter a question about your store." };
