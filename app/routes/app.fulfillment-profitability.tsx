@@ -110,7 +110,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const totalCarrierCost = rows.reduce((n, r) => n + r.carrierCost, 0);
   const totalCostedUnits = rows.reduce((n, r) => n + r.costedUnits, 0);
   const totalUnits = rows.reduce((n, r) => n + r.totalUnits, 0);
-  return { days, currency, shopSlug: session.shop.replace(/\\.myshopify\\.com$/, ""), rows, capped, scanned: orders.length, totalRevenue, totalRefunds, totalCogs, totalCarrierCost, knownContribution: totalRevenue - totalRefunds - totalCogs - totalCarrierCost, costCoverage: totalUnits ? totalCostedUnits / totalUnits * 100 : 0, ordersWithCarrierCost: rows.filter(r => r.carrierCost > 0).length };
+  return { days, currency, shopSlug: session.shop.replace(/\.myshopify\.com$/, ""), rows, capped, scanned: orders.length, totalRevenue, totalRefunds, totalCogs, totalCarrierCost, knownContribution: totalRevenue - totalRefunds - totalCogs - totalCarrierCost, costCoverage: totalUnits ? totalCostedUnits / totalUnits * 100 : 0, ordersWithCarrierCost: rows.filter(r => r.carrierCost > 0).length };
 };
 
 const money = (value: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
