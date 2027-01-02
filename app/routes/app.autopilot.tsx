@@ -6,12 +6,14 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { getProfitSnapshot } from "../lib/profit.server";
+import { hasActiveAutomateSubscription, requireAutomateEntitlement } from "../lib/automate-entitlement.server";
 
 const money = (v: number, c: string) => new Intl.NumberFormat("en-US", { style: "currency", currency: c, maximumFractionDigits: 0 }).format(v);
 const clean = (v: FormDataEntryValue | null) => String(v ?? "").trim();
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
+  requireAutomateEntitlement(await hasActiveAutomateSubscription(admin));
   const shop = session.shop;
   const [snapshot, ads, competitorPrices, actions, inventoryResponse, permissions] = await Promise.all([
     getProfitSnapshot(admin, shop, "30"),
@@ -85,7 +87,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin, session } = await authenticate.admin(request); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"));
+  const { admin, session } = await authenticate.admin(request); requireAutomateEntitlement(await hasActiveAutomateSubscription(admin)); const shop = session.shop; const form = await request.formData(); const intent = clean(form.get("intent"));
   let executingActionId: string | null = null;
   try {
     if (intent === "inventory-permission") {
