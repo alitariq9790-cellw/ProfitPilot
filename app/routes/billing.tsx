@@ -11,8 +11,16 @@ const plans = {
   automate: { code: "automate", name: "Automate", amount: 54900, envKey: "SAFEPAY_AUTOMATE_PLAN_ID" },
 } as const;
 
+function isNoPaymentBranch() {
+  return process.env.VERCEL_GIT_COMMIT_REF === "test-mode-no-payments";
+}
+
+function isPaymentsEnabled() {
+  return !isNoPaymentBranch() && process.env.PAYMENTS_ENABLED !== "false";
+}
+
 function isManualBankMode() {
-  return process.env.PROFITPILOT_PAYMENT_MODE === "manual_bank";
+  return !isNoPaymentBranch() && process.env.PROFITPILOT_PAYMENT_MODE === "manual_bank";
 }
 
 function getBankInstructions() {
@@ -71,7 +79,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     selectedPlan,
     customer: user ? { firstName: user.firstName, lastName: user.lastName, email: user.email } : null,
     manualBankMode: isManualBankMode(),
-    paymentsEnabled: process.env.PAYMENTS_ENABLED !== "false",
+    paymentsEnabled: isPaymentsEnabled(),
     requestReference: params.get("request") || pending?.reference || "",
     bank: getBankInstructions(),
     subscriptions,
@@ -84,7 +92,10 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const form = await request.formData();
   const intent = String(form.get("intent") || "checkout");
-  if (process.env.PAYMENTS_ENABLED === "false" && intent !== "submit_transfer") {
+  if (isNoPaymentBranch()) {
+    return { error: "Payments are deliberately disabled on the test-mode-no-payments branch. No checkout or bank-transfer request can be started here." };
+  }
+  if (!isPaymentsEnabled() && intent !== "submit_transfer") {
     return { error: "Checkout is not enabled in this environment yet. Live payment setup must be completed first." };
   }
 
