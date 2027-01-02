@@ -4,6 +4,7 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { calculateReorderPlan } from "../lib/inventory-intelligence.server";
+import { hasActiveAutomateSubscription } from "../lib/automate-entitlement.server";
 
 const VARIANTS_QUERY = `#graphql
   query InventoryVariants($after: String) {
@@ -272,9 +273,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   let aiForecasting = false;
   let aiRefinedVariants = 0;
-  let aiForecastNote = "Seasonality-aware statistical model active; configure GEMINI_API_KEY for AI refinement.";
+  const automateActive = await hasActiveAutomateSubscription(admin);
+  let aiForecastNote = automateActive
+    ? "Seasonality-aware statistical model active; configure GEMINI_API_KEY for AI refinement."
+    : "Statistical forecasting is available. Gemini-powered forecast refinement is exclusive to an active Automate subscription.";
   const geminiKey = process.env.GEMINI_API_KEY;
-  if (geminiKey && rows.some((row) => row.unitsSold > 0)) {
+  if (automateActive && geminiKey && rows.some((row) => row.unitsSold > 0)) {
     try {
       const candidates = rows.filter((row) => row.unitsSold > 0).slice(0, 12);
       const payload = candidates.map((row) => ({
